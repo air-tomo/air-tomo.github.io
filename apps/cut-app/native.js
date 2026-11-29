@@ -37,6 +37,20 @@
     };
   }
 
+  // シミュレーターで画面を撮るとき（ios-sim.yml）だけネイティブ側から呼ばれる。ふだんは使われない
+  window.__uiDemo = function (step, path, size) {
+    const $ = (id) => document.getElementById(id);
+    const when = (sel, fn) => { const t = setInterval(() => { const el = document.querySelector(sel); if (el) { clearInterval(t); fn(el); } }, 200); };
+    if (step === 'guide') { $('fileLabel').click(); return; }
+    if (step === 'review' || step === 'done' || step === 'progress') {
+      window.CutApp.setFile(window.MP4.urlFile(C.convertFileSrc(path), size, 'match.mp4', 'video/mp4'));
+      setTimeout(() => {
+        $('loadBtn').click();
+        if (step === 'done') when('#stepReview:not([hidden])', () => setTimeout(() => $('exportBtn').click(), 500));
+      }, 300);
+    }
+  };
+
   // 大きな動画でもメモリを使いすぎないよう、4MB ずつ書く
   window.NativeSave = async function (file, onProgress) {
     const path = 'export/' + file.name, CH = 4 * 1024 * 1024;

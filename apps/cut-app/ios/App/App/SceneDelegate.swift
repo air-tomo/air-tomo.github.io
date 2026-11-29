@@ -29,6 +29,16 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 class AppBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(VideoPickerPlugin())
+        // シミュレーターで画面を撮るときだけ（起動引数 -uiDemo <画面>）。ふだんの起動では何もしない
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-uiDemo"), i + 1 < args.count {
+            let step = args[i + 1]
+            let video = FileManager.default.temporaryDirectory.appendingPathComponent("demo.mp4")
+            let size = (try? FileManager.default.attributesOfItem(atPath: video.path)[.size] as? NSNumber)?.int64Value ?? 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                self?.webView?.evaluateJavaScript("window.__uiDemo && window.__uiDemo('\(step)', '\(video.absoluteString)', \(size))")
+            }
+        }
     }
 }
 
