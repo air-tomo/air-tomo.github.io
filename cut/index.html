@@ -5,16 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="自動カット">
-<meta name="theme-color" content="#1f7a3d">
+<meta name="theme-color" content="#0a0d0b">
 <title>スイング・ラリー自動カット</title>
 <style>
+  /* 黒い背景で動画と数字を主役にするスポーツアプリの見た目。アクセントはテニスボールの黄緑 */
   :root {
-    --bg: #f4f6f3; --card: #fff; --text: #1d2420; --muted: #66706a;
-    --accent: #1f7a3d; --accent-text: #fff; --border: #d9dfda; --error: #b3261e; --off: #a7b0aa;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #121614; --card: #1c221f; --text: #e8ece9; --muted: #9aa59e;
-            --accent: #43b26a; --accent-text: #08130c; --border: #2e3732; --error: #ff8a80; --off: #59625c; }
+    --bg: #0a0d0b; --card: #141a16; --card2: #1c241f; --text: #f1f5f2; --muted: #8e9b93;
+    --accent: #d6f24a; --accent-text: #0a0d0b; --border: #263029; --error: #ff8a80; --off: #4d5650;
+    --court: #2a6b4a; --line: #e9f0eb;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body {
@@ -120,6 +119,67 @@
   .again { display: flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--muted); margin-top: 12px; }
   .again input { width: 20px; height: 20px; accent-color: var(--accent); }
   .sheet .link { margin: 4px auto 0; }
+
+  /* ---- 見た目の作り直し ---- */
+  body { font-feature-settings: "palt"; letter-spacing: .01em; }
+  h1 { font-size: 1.9rem; font-weight: 800; letter-spacing: -.01em; margin: 22px 0 6px; }
+  .lead { font-size: .95rem; }
+  .card { border-radius: 18px; }
+  .hero { position: relative; border-radius: 22px; overflow: hidden; margin: 6px 0 14px; background: radial-gradient(120% 90% at 50% 0%, #1f4d36 0%, #0f2219 55%, var(--card) 100%); border: 1px solid var(--border); }
+  .hero svg { display: block; width: 100%; height: auto; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+  .chips span { font-size: .78rem; color: var(--text); background: var(--card2); border: 1px solid var(--border); border-radius: 999px; padding: 6px 11px; }
+  #stepSelect > .card { background: transparent; border: 0; padding: 0; }
+  button.file-btn { min-height: 64px; border: 0; background: var(--accent); color: var(--accent-text) !important; font-weight: 800; font-size: 1.1rem !important; border-radius: 16px; }
+  button.file-btn::before { content: "＋"; margin-right: 8px; font-weight: 800; }
+  button.file-btn.selected { background: var(--card2); color: var(--text) !important; border: 1px solid var(--accent); font-weight: 600; font-size: .95rem !important; }
+  button.file-btn.selected::before { content: "🎾"; }
+  .primary { border-radius: 16px; font-weight: 800; padding: 16px; }
+  .primary:disabled { opacity: .3; }
+  .mode-tennis #loadBtn:disabled { display: none; }  /* 動画を選ぶまでは「選ぶ」ボタンだけ */
+  .secondary { border-radius: 16px; border-color: var(--border); color: var(--text); }
+  button.link { color: var(--accent); }
+  /* 処理中: 丸い進み具合 */
+  #stepProgress { text-align: center; padding: 28px 16px; margin-top: 18px; }
+  #stepProgress progress { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .ring { --p: 0; width: 180px; height: 180px; margin: 4px auto 14px; border-radius: 50%; display: grid; place-items: center;
+          background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--card2) 0); transition: background .3s; }
+  .ring > div { width: 150px; height: 150px; border-radius: 50%; background: var(--card); display: grid; place-items: center; }
+  .ring b { font-size: 2.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #stepProgress .status { justify-content: center; color: var(--muted); }
+  #stepProgress #pct { display: none; }
+  /* 確認・調整 */
+  .player { background: var(--bg); }
+  .player video { border-radius: 16px; }
+  .summary.card { background: transparent; border: 0; padding: 0; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 4px; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 12px 10px; }
+  .stat b { display: block; font-size: 1.55rem; white-space: nowrap; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text); }
+  .stat b.hi { color: var(--accent); }
+  .stat span { font-size: .72rem; color: var(--muted); }
+  details.settings { background: var(--card); }
+  .toolbar button { background: var(--card); border-radius: 12px; }
+  .clip { display: block; padding: 10px; border-radius: 16px; }
+  .clip.playing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .clip .top { gap: 12px; }
+  .thumb { position: relative; flex: none; width: 112px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--court); border: 0; padding: 0; cursor: pointer; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 1rem; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+  .thumb i { position: absolute; right: 5px; bottom: 4px; font-style: normal; font-size: .7rem; font-weight: 700; color: #fff; background: rgba(0,0,0,.65); border-radius: 5px; padding: 0 5px; font-variant-numeric: tabular-nums; z-index: 1; }
+  .clip .info b { font-size: 1rem; }
+  .clip .play { display: none; }
+  .clip input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 14px; background: var(--off); position: relative; cursor: pointer; transition: background .2s; }
+  .clip input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .clip input[type=checkbox]:checked { background: var(--accent); }
+  .clip input[type=checkbox]:checked::after { transform: translateX(18px); background: var(--accent-text); }
+  .clip input[type=checkbox]:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .bottom { background: rgba(10,13,11,.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  /* 完成 */
+  .result { background: var(--card); }
+  .result video { border-radius: 14px; }
+  .result .stats { margin: 4px 0 12px; }
+  .done-title { font-size: 1.3rem; font-weight: 800; margin: 2px 0 10px; }
+  @media (prefers-reduced-motion: reduce) { .ring, .clip input[type=checkbox], .clip input[type=checkbox]::after { transition: none; } }
 </style>
 </head>
 <body>
@@ -129,19 +189,29 @@
 
   <!-- 1. 動画を選ぶ -->
   <section id="stepSelect">
+    <div class="hero tennis-only" aria-hidden="true">
+      <svg viewBox="0 0 360 150">
+        <path d="M70 140 L290 140 L238 22 L122 22 Z" fill="#2a6b4a"/>
+        <path d="M70 140 L290 140 L238 22 L122 22 Z M92 140 L136 22 M268 140 L224 22 M98 116 L262 116 M130 40 L230 40 M180 116 L180 40" fill="none" stroke="#e9f0eb" stroke-width="1.6" opacity=".9"/>
+        <path d="M108 74 L252 74" stroke="#e9f0eb" stroke-width="2.4"/><path d="M108 74 L108 64 M252 74 L252 64 M108 64 L252 64" stroke="#e9f0eb" stroke-width="1" opacity=".7"/>
+        <path d="M150 128 Q 200 30 222 54" fill="none" stroke="#d6f24a" stroke-width="2" stroke-dasharray="3 5"/>
+        <circle cx="222" cy="54" r="5" fill="#d6f24a"/>
+      </svg>
+    </div>
+    <div class="chips tennis-only"><span>✂️ ポイントだけ自動で切り出し</span><span>🎞 画質そのまま</span><span>🔒 端末の中で処理</span></div>
     <div class="modes" id="modes">
       <button type="button" data-mode="golf">⛳ ゴルフ練習</button>
       <button type="button" data-mode="tennis">🎾 テニス試合</button>
     </div>
     <div class="card">
-      <button type="button" class="file-btn" id="fileLabel">タップして動画を選択</button>
+      <button type="button" class="file-btn" id="fileLabel">試合動画を選ぶ</button>
       <!-- QuickTime を明示すると、iPhone が選んだ動画を変換せずに渡しやすい -->
       <input type="file" id="file" accept="video/quicktime,video/mp4,video/x-m4v,video/*,.mov,.mp4,.m4v">
       <button type="button" class="link tennis-only" id="guideLink">📐 精度が上がる撮り方を見る</button>
       <p class="hint">🔒 動画は端末の外に送りません。<span class="web-only"><br>
         ⏱ 長い試合は、先に「写真」の共有 →「"ファイル"に保存」してから「ファイル」で選ぶと待ち時間が短くなります。</span></p>
     </div>
-    <button type="button" class="primary" id="loadBtn" disabled>読み込んで検出する</button>
+    <button type="button" class="primary" id="loadBtn" disabled>ポイントを検出する</button>
   </section>
 
   <!-- 撮り方ガイド（テニス・動画を選ぶ前） -->
@@ -189,6 +259,7 @@
 
   <!-- 処理中 -->
   <section class="card" id="stepProgress" hidden>
+    <div class="ring" id="ring"><div><b id="ringPct">0%</b></div></div>
     <progress id="bar" max="100" value="0"></progress>
     <p class="status"><span id="step">準備中</span><span id="pct">0%</span></p>
     <p class="hint" id="progressHint">処理が終わるまで、この画面を開いたままにしてください。</p>
@@ -228,8 +299,9 @@
   <!-- 3. 完成 -->
   <section id="stepDone" hidden>
     <div class="card result">
+      <p class="done-title">できました 🎾</p>
       <video id="outVideo" playsinline controls preload="metadata"></video>
-      <p class="summary" id="doneSummary"></p>
+      <div class="stats" id="doneSummary"></div>
       <button type="button" class="primary" id="shareBtn">写真に保存・共有</button>
       <a class="secondary" id="downloadLink" href="#" download>ファイルとしてダウンロード</a>
       <p class="hint">「写真に保存・共有」→「ビデオを保存」で写真アプリに保存できます。</p>

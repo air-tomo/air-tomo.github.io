@@ -47,6 +47,8 @@
   function setProgress(ratio, step) {
     $('bar').value = ratio * 100;
     $('pct').textContent = Math.floor(ratio * 100) + '%';
+    $('ringPct').textContent = Math.floor(ratio * 100) + '%';
+    $('ring').style.setProperty('--p', Math.floor(ratio * 100));
     if (step) $('step').textContent = step;
   }
 
@@ -80,6 +82,7 @@
       b.classList.toggle('active', b.getAttribute('data-mode') === mode);
     });
     renderSettings();
+    if (!state.file) setFile(null);
     if (state.prep) redetect();
   }
   document.querySelectorAll('.modes button').forEach(function (b) {
@@ -117,7 +120,7 @@
   window.CutApp = { setFile: function (f) { setFile(f); } };
   function setFile(f) {
     state.file = f || null;
-    $('fileLabel').textContent = f ? f.name + '（' + formatSize(f.size) + '）' : 'タップして動画を選択';
+    $('fileLabel').textContent = f ? f.name + '（' + formatSize(f.size) + '）' : (state.mode === 'tennis' ? '試合動画を選ぶ' : 'タップして動画を選択');
     $('fileLabel').classList.toggle('selected', !!f);
     $('loadBtn').disabled = !f;
   }
@@ -292,14 +295,22 @@
     const dur = state.info.duration;
     const el = $('summary');
     el.innerHTML = '';
-    const line1 = document.createElement('div');
-    line1.innerHTML = '<b></b> を検出 ／ 元の長さ <span></span>';
-    line1.querySelector('b').textContent = state.count + ' ' + state.unit;
-    line1.querySelector('span').textContent = fmt(dur);
-    const line2 = document.createElement('div');
-    line2.textContent = on.length + ' 本を書き出し・合計 ' + fmt(total) + '（' + Math.round(total / dur * 100) + '%）';
-    el.appendChild(line1);
-    el.appendChild(line2);
+    const stats = document.createElement('div');
+    stats.className = 'stats';
+    [[String(state.count), state.unit + 'を検出', true], [fmt(total), on.length + ' 本を書き出し', false],
+     [Math.round(total / dur * 100) + '%', '元 ' + fmt(dur) + ' から', false]].forEach(function (t) {
+      const d = document.createElement('div');
+      d.className = 'stat';
+      const b = document.createElement('b');
+      b.textContent = t[0];
+      if (t[2]) b.className = 'hi';
+      const sp = document.createElement('span');
+      sp.textContent = t[1];
+      d.appendChild(b);
+      d.appendChild(sp);
+      stats.appendChild(d);
+    });
+    el.appendChild(stats);
     if (state.keyframeSec > 0.6) {
       const note = document.createElement('div');
       note.className = 'hint';
@@ -309,6 +320,44 @@
     }
     $('exportBtn').textContent = '書き出す（' + on.length + ' 本・' + fmt(total) + '）';
     $('exportBtn').disabled = !on.length;
+  }
+
+  // ポイントのサムネイル: 見えない video でその時刻に移動して 1 コマ描く（1 つずつ順番に）
+  const thumbQueue = [];
+  let thumbVideo = null, thumbBusy = false;
+  function queueThumb(c, img) { thumbQueue.push([c, img]); if (!thumbBusy) nextThumb(); }
+  function nextThumb() {
+    const job = thumbQueue.shift();
+    if (!job || !state.srcUrl) { thumbBusy = false; return; }
+    thumbBusy = true;
+    const c = job[0], img = job[1];
+    if (c.thumb) { img.src = c.thumb; return nextThumb(); }
+    if (!thumbVideo || thumbVideo.dataset.src !== state.srcUrl) {
+      thumbVideo = document.createElement('video');
+      thumbVideo.muted = true; thumbVideo.playsInline = true; thumbVideo.preload = 'auto';
+      thumbVideo.src = state.srcUrl; thumbVideo.dataset.src = state.srcUrl;
+    }
+    const v = thumbVideo;
+    let done = false;
+    const finish = function () {
+      if (done) return; done = true;
+      v.removeEventListener('seeked', draw);
+      setTimeout(nextThumb, 0);
+    };
+    const draw = function () {
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = 224; cv.height = Math.round(224 * (v.videoHeight || 9) / (v.videoWidth || 16));
+        cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+        c.thumb = cv.toDataURL('image/jpeg', 0.7);
+        img.src = c.thumb;
+      } catch (e) { /* 描けなくても一覧は使える */ }
+      finish();
+    };
+    v.addEventListener('seeked', draw);
+    setTimeout(finish, 4000);
+    const go = function () { try { v.currentTime = Math.min(c.end, c.start + 1.5); } catch (e) { finish(); } };
+    if (v.readyState >= 1) go(); else v.addEventListener('loadedmetadata', go, { once: true });
   }
 
   function renderClips() {
@@ -345,7 +394,7 @@
     name.textContent = c.label;
     const detail = document.createElement('span');
     const updateDetail = function () {
-      detail.textContent = '元 ' + fmt(c.start) + '〜' + fmt(c.end) + '・' + (c.end - c.start).toFixed(1) + ' 秒・' + c.detail;
+      detail.textContent = c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end);
     };
     updateDetail();
     info.appendChild(name);
@@ -356,8 +405,21 @@
     play.textContent = '▶';
     play.setAttribute('aria-label', c.label + ' を再生');
     play.addEventListener('click', function () { startPreview([i]); });
-    top.appendChild(chk);
+    const thumb = document.createElement('button');
+    thumb.type = 'button';
+    thumb.className = 'thumb';
+    thumb.setAttribute('aria-label', c.label + ' を再生');
+    const img = document.createElement('img');
+    img.alt = '';
+    if (c.thumb) img.src = c.thumb; else queueThumb(c, img);
+    const len = document.createElement('i');
+    len.textContent = fmt(c.end - c.start);
+    thumb.appendChild(img);
+    thumb.appendChild(len);
+    thumb.addEventListener('click', function () { startPreview([i]); });
+    top.appendChild(thumb);
     top.appendChild(info);
+    top.appendChild(chk);
     top.appendChild(play);
 
     const trim = document.createElement('div');
@@ -524,7 +586,17 @@
     $('outVideo').src = state.outUrl;
     $('downloadLink').href = state.outUrl;
     $('downloadLink').download = file.name;
-    $('doneSummary').textContent = '完成: ' + fmt(stats.duration) + '・' + formatSize(file.size) + '（元 ' + fmt(state.info.duration) + '）';
+    const on = state.clips.filter(function (c) { return c.on; }).length;
+    const box = $('doneSummary');
+    box.className = 'stats';
+    box.innerHTML = '';
+    [[String(on), state.unit], [fmt(stats.duration), '元 ' + fmt(state.info.duration)], [formatSize(file.size), 'ファイル']].forEach(function (t, k) {
+      const d = document.createElement('div'); d.className = 'stat';
+      const b = document.createElement('b'); b.textContent = t[0]; if (!k) b.className = 'hi';
+      const sp = document.createElement('span'); sp.textContent = t[1];
+      d.appendChild(b); d.appendChild(sp); box.appendChild(d);
+    });
+    box.setAttribute('aria-label', '完成: ' + fmt(stats.duration) + '・' + formatSize(file.size) + '（元 ' + fmt(state.info.duration) + '）');
     show('stepDone');
   }
 

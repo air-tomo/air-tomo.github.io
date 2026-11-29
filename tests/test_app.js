@@ -53,7 +53,7 @@ async function run(page, pick) {
   if (review) {
     await page.click('#exportBtn');
     await page.waitForSelector('#stepDone:not([hidden]), #error:not([hidden])', { timeout: 120000 });
-    done = (await page.isVisible('#stepDone')) ? await page.textContent('#doneSummary') : 'error: ' + await page.textContent('#error');
+    done = (await page.isVisible('#stepDone')) ? await page.getAttribute('#doneSummary', 'aria-label') : 'error: ' + await page.textContent('#error');
   }
   return { review, label, done, errors };
 }
