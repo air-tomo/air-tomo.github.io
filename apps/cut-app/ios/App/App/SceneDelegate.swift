@@ -35,9 +35,15 @@ class AppBridgeViewController: CAPBridgeViewController {
             let step = args[i + 1]
             let video = FileManager.default.temporaryDirectory.appendingPathComponent("demo.mp4")
             let size = (try? FileManager.default.attributesOfItem(atPath: video.path)[.size] as? NSNumber)?.int64Value ?? 0
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-                self?.webView?.evaluateJavaScript("window.__uiDemo && window.__uiDemo('\(step)', '\(video.absoluteString)', \(size))")
+            let js = "(window.__uiDemo && window.CutApp) ? (window.__uiDemo('\(step)', '\(video.absoluteString)', \(size)), 'ok') : 'wait'"
+            func attempt(_ n: Int) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                    self?.webView?.evaluateJavaScript(js) { result, _ in
+                        if (result as? String) != "ok" && n < 30 { attempt(n + 1) }
+                    }
+                }
             }
+            attempt(0)
         }
     }
 }
