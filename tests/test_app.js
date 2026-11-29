@@ -74,6 +74,23 @@ async function run(page, pick) {
     const n = r.review ? +(/（(\d+) 本/.exec(r.label) || [0, 0])[1] : 0;
     check('detect (file input)', n === 3, r.label.trim());
     check('export (file input)', /^完成/.test(r.done), r.done.trim());
+    // 記録（試合のまとめ）・ホーム・成績・共有画像
+    const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('cut.history.v1') || '[]'));
+    const h0 = hist[0] || {};
+    check('match saved to history', hist.length === 1 && h0.points === 3 && h0.longest === 6 && (h0.shots || []).join() === '6,5,6',
+      JSON.stringify({ n: hist.length, points: h0.points, longest: h0.longest, shots: h0.shots }));
+    await page.click('#homeBtn');
+    const feed = await page.locator('#feed .match').count();
+    const week = await page.textContent('#weekStats');
+    check('home lists the match', feed === 1 && /試合1/.test(week), 'feed ' + feed + '・' + week.trim());
+    await page.click('#tabRecords');
+    const rec = await page.textContent('#recordsBody');
+    check('records page', /最長ラリー\s*6 打/.test(rec), rec.replace(/\s+/g, ' ').slice(0, 60));
+    await page.click('#tabHome');
+    await page.click('#feed .match .actions button:has-text("共有画像")');
+    await page.waitForSelector('#shareSheet:not([hidden])');
+    const png = await page.evaluate(() => new Promise((res) => { const i = document.getElementById('shareImg'); const f = () => res([i.naturalWidth, i.naturalHeight]); if (i.complete && i.naturalWidth) f(); else i.onload = f; }));
+    check('share image 9:16', png[0] === 1080 && png[1] === 1920, png.join('x'));
     check('no page errors', !r.errors.length, r.errors.join(' | ') || 'なし');
     await page.close();
 

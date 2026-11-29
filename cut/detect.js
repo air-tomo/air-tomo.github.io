@@ -134,7 +134,7 @@
       c.label = c.first === c.last ? 'スイング ' + (c.first + 1) : 'スイング ' + (c.first + 1) + '〜' + (c.last + 1);
       c.detail = '打球 ' + fmt(c.at);
     });
-    return { clips: clips, count: impacts.length, unit: 'スイング' };
+    return { clips: clips, count: impacts.length, unit: 'スイング', hitCount: impacts.length };
   }
 
   // ---- テニス ----
@@ -281,6 +281,8 @@
     clips.forEach(function (c) {
       const first = c.members[0], last = c.members[c.members.length - 1];
       const p = points[first[0]];
+      // この区間に入っている打球の数（画面の「打数」・ラリーの長さに使う）
+      c.hits = c.members.reduce(function (n, m) { return n + points[m[0]].parts[m[1]].hits; }, 0);
       if (first[0] !== last[0]) {
         c.label = 'ポイント ' + (first[0] + 1) + '〜' + (last[0] + 1);
         c.detail = 'ポイントの間が短いためつなげています';
@@ -293,7 +295,7 @@
         c.detail = p.hits + ' 打' + (p.parts.length > 1 ? '（フォルト→セカンドサーブ）' : p.hits === 1 ? '（サーブのみ）' : '');
       }
     });
-    return { clips: clips, count: points.length, unit: 'ポイント', points: points };
+    return { clips: clips, count: points.length, unit: 'ポイント', points: points, hitCount: hits.times.length };
   }
 
   const Detect = {

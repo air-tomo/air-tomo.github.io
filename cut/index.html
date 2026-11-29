@@ -5,216 +5,311 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="自動カット">
-<meta name="theme-color" content="#0a0d0b">
+<meta name="theme-color" content="#0A0A0A">
 <title>スイング・ラリー自動カット</title>
 <style>
-  /* 黒い背景で動画と数字を主役にするスポーツアプリの見た目。アクセントはテニスボールの黄緑 */
+  /* 黒 × 黄緑。大きな数字の上に小さな灰色のラベル。まとまりは箱ではなく細い線で区切る */
   :root {
-    --bg: #0a0d0b; --card: #141a16; --card2: #1c241f; --text: #f1f5f2; --muted: #8e9b93;
-    --accent: #d6f24a; --accent-text: #0a0d0b; --border: #263029; --error: #ff8a80; --off: #4d5650;
-    --court: #2a6b4a; --line: #e9f0eb;
+    --bg: #0A0A0A; --raise: #141414; --raise2: #1A1A1A; --line: #1F1F1F; --line2: #262626;
+    --text: #FFFFFF; --soft: #D6D6D6; --muted: #9A9A9A; --dim: #707070;
+    --accent: #C8F135; --accent-dim: #5E7A1F; --accent-text: #0A0A0A; --error: #FF8A80; --off: #333333;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
+  html { background: var(--bg); }
   body {
     margin: 0; background: var(--bg); color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
-    -webkit-text-size-adjust: 100%;
-    padding: env(safe-area-inset-top) 16px calc(96px + env(safe-area-inset-bottom));
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    -webkit-text-size-adjust: 100%; font-feature-settings: "palt";
+    padding: env(safe-area-inset-top) 16px calc(110px + env(safe-area-inset-bottom));
   }
   main { max-width: 600px; margin: 0 auto; }
-  h1 { font-size: 1.3rem; margin: 18px 0 4px; }
-  .lead { color: var(--muted); font-size: .88rem; margin: 0 0 14px; line-height: 1.55; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
-  .modes { display: flex; background: var(--border); border-radius: 12px; padding: 3px; margin-bottom: 12px; }
-  .modes button { flex: 1; background: transparent; color: var(--text); font-size: 1rem; font-weight: 600; padding: 10px; border: 0; border-radius: 9px; }
-  .modes button.active { background: var(--card); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
-  .file-btn {
-    display: flex; align-items: center; justify-content: center; min-height: 96px; cursor: pointer;
-    border: 2px dashed var(--border); border-radius: 12px; text-align: center; color: var(--muted); padding: 12px; word-break: break-all;
-  }
-  .file-btn.selected { border-style: solid; border-color: var(--accent); color: var(--text); }
+  [hidden] { display: none !important; }
+  button { font-family: inherit; }
+  .hint { color: var(--muted); font-size: .82rem; margin: 10px 0 0; line-height: 1.6; }
+  .error { color: var(--error); font-weight: 700; line-height: 1.6; }
   input[type=file] { display: none; }
-  .hint { color: var(--muted); font-size: .8rem; margin: 8px 0 0; line-height: 1.55; }
+
+  /* 見出し */
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0 12px; }
+  h1 { font-size: 28px; font-weight: 900; letter-spacing: -.02em; margin: 0; }
+  .lead { color: var(--muted); font-size: .9rem; margin: 6px 0 14px; line-height: 1.6; }
+  .icon-btn { width: 44px; height: 44px; border-radius: 22px; border: 0; background: var(--raise2); color: var(--text); display: grid; place-items: center; cursor: pointer; flex: none; }
+  .icon-btn svg { width: 20px; height: 20px; }
+  .section-title { font-size: 15px; font-weight: 800; margin: 0 0 8px; }
+  .label { font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .04em; }
+
+  /* 数字の並び（線で区切る） */
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 12px; }
+  .stat { min-width: 0; }
+  .stat:not(:nth-child(3n+1)) { border-left: 1px solid var(--line2); padding-left: 12px; }
+  .stat span { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .stat b { display: block; font-size: 24px; font-weight: 800; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .stat b small { font-size: 13px; font-weight: 700; margin-left: 2px; }
+  .stat b.hi { color: var(--accent); }
+  .stats.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats.two .stat:nth-child(2) { border-left: 1px solid var(--line2); padding-left: 14px; }
+  .stats.two .stat b { font-size: 32px; }
+
+  /* ボタン */
   button.primary, a.primary, button.secondary, a.secondary {
-    display: block; width: 100%; font-size: 1.05rem; font-weight: 600; padding: 14px; border-radius: 12px;
-    text-align: center; text-decoration: none; cursor: pointer; -webkit-appearance: none; font-family: inherit;
+    display: block; width: 100%; font-size: 1.02rem; font-weight: 900; height: 56px; line-height: 56px; padding: 0 16px; border-radius: 28px;
+    text-align: center; text-decoration: none; cursor: pointer; -webkit-appearance: none; font-family: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .primary { border: 0; background: var(--accent); color: var(--accent-text); }
-  .primary:disabled { opacity: .45; }
-  .secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); margin-top: 10px; }
-  progress { width: 100%; height: 14px; -webkit-appearance: none; appearance: none; border: 0; border-radius: 7px; overflow: hidden; background: var(--border); }
-  progress::-webkit-progress-bar { background: var(--border); }
-  progress::-webkit-progress-value { background: var(--accent); }
-  .status { display: flex; justify-content: space-between; gap: 8px; font-size: .9rem; margin: 8px 0 0; }
-  .error { color: var(--error); font-weight: 600; line-height: 1.55; }
-  [hidden] { display: none !important; }
+  .primary:disabled { opacity: .3; }
+  .secondary { background: transparent; color: var(--text); border: 1.5px solid var(--off); margin-top: 10px; font-weight: 800 !important; }
+  button.link { background: none; border: 0; color: var(--accent); font: inherit; font-size: .9rem; font-weight: 700; padding: 12px 0 0; cursor: pointer; display: block; }
+  .chip { height: 36px; border-radius: 18px; border: 1px solid var(--off); background: transparent; color: var(--text); font-size: 13px; font-weight: 700; padding: 0 14px; cursor: pointer; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 800; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 
-  /* 確認・調整 */
-  .player { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 8px 0; margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
-  .player video { width: 100%; max-height: 38vh; border-radius: 10px; background: #000; display: block; }
-  .player .now { font-size: .8rem; color: var(--muted); margin-top: 4px; min-height: 1.2em; }
-  .summary { font-size: .92rem; line-height: 1.6; }
-  .summary b { color: var(--accent); }
-  details.settings summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
-  .row:last-child { border-bottom: 0; }
-  .row label { font-size: .92rem; }
-  .row small { display: block; color: var(--muted); font-size: .74rem; margin-top: 2px; }
-  .row input[type=number] {
-    width: 76px; font-size: 16px; padding: 7px; border: 1px solid var(--border); border-radius: 8px;
-    background: var(--bg); color: var(--text); text-align: right;
+  /* 下のタブ（記録 ／ ＋ ／ 成績） */
+  .tabbar { display: none; }
+  body.tabs .tabbar {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--bg); border-top: 1px solid var(--line);
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
   }
-  .row > span { white-space: nowrap; flex: none; }
-  .row input[type=range] { width: 130px; accent-color: var(--accent); }
-  .row input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--accent); }
-  .toolbar { display: flex; gap: 8px; margin: 4px 0 10px; }
-  .toolbar button { flex: 1; font-size: .85rem; padding: 9px 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-family: inherit; }
-  ol.clips { list-style: none; margin: 0; padding: 0; }
-  .clip { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
-  .clip.off { opacity: .55; }
-  .clip.playing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .clip .top { display: flex; align-items: center; gap: 10px; }
-  .clip input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); flex: none; }
-  .clip .info { flex: 1; min-width: 0; font-size: .9rem; line-height: 1.4; }
-  .clip .info span { display: block; color: var(--muted); font-size: .78rem; }
-  .clip .play { flex: none; width: 44px; height: 44px; border-radius: 22px; border: 0; background: var(--accent); color: var(--accent-text); font-size: 1rem; }
-  .clip .trim { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: .78rem; color: var(--muted); flex-wrap: wrap; }
-  .clip .trim button { min-width: 44px; height: 34px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: .85rem; font-family: inherit; }
-  .clip .trim .gap { flex: 1; }
-  .clip .trim button.before { flex-basis: 100%; height: 30px; border-style: dashed; color: var(--muted); font-size: .78rem; }
-  .bottom {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; background: var(--bg); border-top: 1px solid var(--border);
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
-  }
-  .bottom .inner { max-width: 600px; margin: 0 auto; }
-  .result video { width: 100%; border-radius: 10px; background: #000; margin-bottom: 10px; }
-  .native-app #downloadLink { display: none; }  /* アプリでは「写真に保存・共有」だけ */
+  .tabbar .tab { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 0; color: var(--muted); font-size: 11px; font-weight: 700; min-height: 44px; cursor: pointer; }
+  .tabbar .tab svg { width: 24px; height: 24px; }
+  .tabbar .tab.active { color: var(--text); }
+  .tabbar .add { justify-self: center; width: 60px; height: 60px; margin-top: -26px; border-radius: 30px; border: 0; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; cursor: pointer; }
+  .tabbar .add svg { width: 26px; height: 26px; }
+
+  /* ホーム（記録） */
+  .week { padding-bottom: 16px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; border-bottom: 8px solid var(--raise); }
+  .week .stats { margin-top: 6px; }
+  .days { display: flex; gap: 6px; margin-top: 12px; }
+  .days div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--dim); }
+  .days div::before { content: ""; width: 100%; height: 6px; border-radius: 3px; background: var(--line2); }
+  .days div.on::before { background: var(--accent); }
+  .days div.today { color: var(--text); font-weight: 700; }
+  .feed { list-style: none; margin: 0; padding: 0; }
+  .match { padding: 16px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+  .match .who { display: flex; align-items: center; gap: 10px; }
+  .match .avatar { width: 36px; height: 36px; border-radius: 18px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; font-weight: 900; font-size: 15px; flex: none; }
+  .match .who b { display: block; font-size: 14px; }
+  .match .who span { display: block; font-size: 12px; color: var(--muted); }
+  .match .pic { position: relative; border-radius: 14px; overflow: hidden; background: #12321F; aspect-ratio: 16 / 9; }
+  .match .pic.nothumb { aspect-ratio: auto; height: 58px; background: var(--raise); }
+  .match .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .match .pic .bars { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 34px; padding: 4px; border-radius: 6px; background: rgba(10,10,10,.6); }
+  .match .actions { display: flex; gap: 18px; font-size: 13px; flex-wrap: wrap; }
+  .match .actions button { background: none; border: 0; padding: 0; min-height: 32px; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+  .match .actions span { color: var(--muted); align-self: center; }
+  .empty { padding: 28px 0; text-align: center; color: var(--muted); line-height: 1.7; font-size: .92rem; }
+  .empty b { display: block; color: var(--text); font-size: 1.05rem; margin-bottom: 4px; }
+
+  /* 棒グラフ（1 ポイント 1 本） */
+  .bars { display: flex; align-items: flex-end; gap: 3px; }
+  .bars i { flex: 1; min-width: 2px; max-width: 28px; background: var(--accent-dim); border-radius: 2px 2px 0 0; }
+  .bars i.top { background: var(--accent); }
+  .match .bars i { background: var(--accent); opacity: .85; }
+  .chart { height: 64px; }
+
+  /* 成績 */
+  .pb { margin: 0 0 4px; border-radius: 16px; background: var(--accent); color: var(--accent-text); padding: 14px 16px; display: flex; gap: 14px; align-items: center; }
+  .pb svg { width: 40px; height: 40px; flex: none; }
+  .pb small { display: block; font-size: 12px; font-weight: 800; }
+  .pb b { display: block; font-size: 20px; font-weight: 900; }
+  .pb span { display: block; font-size: 12px; }
+  .block { padding-top: 20px; }
+  .streak-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .streak-head span { font-size: 12px; color: var(--muted); }
+  .big { font-size: 40px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 16px; color: var(--muted); margin-left: 2px; }
+  .weeks { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+  .weeks i { height: 28px; border-radius: 6px; background: var(--line); }
+  .weeks i.on { background: var(--accent-dim); }
+  .weeks i.on.now { background: var(--accent); }
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .rows li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--soft); }
+  .rows li b { font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .badges { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .badge { display: flex; flex-direction: column; align-items: center; gap: 6px; opacity: .45; }
+  .badge.got { opacity: 1; }
+  .badge div { width: 56px; height: 56px; border-radius: 28px; border: 2px solid #555; display: grid; place-items: center; font-size: 15px; font-weight: 900; color: #777; }
+  .badge.got div { border-color: var(--accent); color: var(--accent); }
+  .badge span { font-size: 11px; color: var(--muted); text-align: center; }
+
+  /* 動画を選ぶ */
+  .modes { display: flex; background: var(--raise2); border-radius: 22px; padding: 3px; margin-bottom: 14px; }
+  .modes button { flex: 1; background: transparent; color: var(--muted); font-size: .95rem; font-weight: 800; height: 40px; border: 0; border-radius: 19px; cursor: pointer; }
+  .modes button.active { background: var(--accent); color: var(--accent-text); }
   .native-app #modes, .tennis-link #modes, .native-app #modes2, .tennis-link #modes2 { display: none; }  /* アプリはテニス専用 */
-  .native-app .web-only { display: none; }  /* ブラウザ版だけの説明 */
-  button.file-btn { width: 100%; background: transparent; font: inherit; font-size: 1rem; }
-  button.link { background: none; border: 0; color: var(--accent); font: inherit; font-size: .9rem; padding: 10px 0 0; cursor: pointer; display: block; }
+  .native-app .web-only, .native-app #downloadLink, .native-app #shareDl { display: none; }
   body:not(.mode-tennis) .tennis-only { display: none; }
+  body.mode-tennis .golf-only { display: none; }
+  .pick { padding: 4px 0 18px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  button.file-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 64px; border: 0; border-radius: 32px; background: var(--accent); color: var(--accent-text); font-size: 1.05rem; font-weight: 900; padding: 10px 20px; cursor: pointer; word-break: break-all; }
+  button.file-btn::before { content: "＋"; font-weight: 900; }
+  button.file-btn.selected { background: var(--raise2); color: var(--text); border: 1.5px solid var(--accent); font-weight: 700; font-size: .95rem; }
+  button.file-btn.selected::before { content: none; }
+  .mode-tennis #loadBtn:disabled { display: none; }  /* 動画を選ぶまでは「選ぶ」ボタンだけ */
+  .points-list { list-style: none; padding: 0; margin: 0 0 16px; }
+  .points-list li { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: .9rem; color: var(--soft); line-height: 1.5; }
+  .points-list li b { color: var(--text); }
+
   /* 撮り方ガイド（下から出るシート） */
-  .sheet-back { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
-  .sheet { background: var(--card); width: 100%; max-width: 600px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0;
+  .sheet-back { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: var(--raise); width: 100%; max-width: 600px; max-height: 92vh; overflow-y: auto; border-radius: 20px 20px 0 0;
            padding: 18px 18px calc(16px + env(safe-area-inset-bottom)); animation: up .22s ease-out; }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
-  .sheet h2 { font-size: 1.1rem; margin: 2px 0 12px; }
+  .sheet h2 { font-size: 1.1rem; font-weight: 900; margin: 2px 0 12px; }
   .guide-art { display: flex; gap: 8px; margin-bottom: 10px; }
   .guide-art figure { flex: 1; margin: 0; background: var(--bg); border-radius: 12px; padding: 6px 6px 8px; }
   .guide-art svg { width: 100%; height: auto; display: block; }
   .guide-art figcaption { font-size: .72rem; color: var(--muted); text-align: center; }
   .g-ground { stroke: var(--muted); stroke-width: 1.5; } .g-courtline { stroke: #2f6e9e; stroke-width: 5; } .g-netl { stroke: var(--text); stroke-width: 2; }
-  .g-screen { fill: #3b4a3f; } .g-court { fill: #2f6e9e; } .g-line { fill: none; stroke: #fff; stroke-width: 1.4; }
+  .g-screen { fill: #2a2a2a; } .g-court { fill: #2f6e9e; } .g-line { fill: none; stroke: #fff; stroke-width: 1.4; }
   .g-net { fill: none; stroke: #e8ece9; stroke-width: 1.6; } .g-pole { stroke: var(--muted); stroke-width: 3; }
   .g-phone { fill: var(--accent); } .g-view { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 3; }
   .g-dim { stroke: var(--accent); stroke-width: 1.2; } .g-txt { fill: var(--accent); font-size: 11px; font-weight: 700; }
   .g-small { fill: var(--muted); font-size: 8px; }
   .checks { list-style: none; padding: 0; margin: 0 0 4px; }
-  .checks li { position: relative; padding: 7px 0 7px 30px; border-bottom: 1px solid var(--border); font-size: .93rem; line-height: 1.45; }
-  .checks li::before { content: "✓"; position: absolute; left: 4px; top: 6px; width: 20px; height: 20px; border-radius: 10px; background: var(--accent);
+  .checks li { position: relative; padding: 8px 0 8px 30px; border-bottom: 1px solid var(--line); font-size: .93rem; line-height: 1.45; }
+  .checks li::before { content: "✓"; position: absolute; left: 4px; top: 8px; width: 20px; height: 20px; border-radius: 10px; background: var(--accent);
                        color: var(--accent-text); font-size: .75rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
-  .sheet .primary { margin-top: 12px; }
+  .sheet .primary { margin-top: 14px; }
   .again { display: flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--muted); margin-top: 12px; }
   .again input { width: 20px; height: 20px; accent-color: var(--accent); }
   .sheet .link { margin: 4px auto 0; }
 
-  /* ---- 見た目の作り直し ---- */
-  body { font-feature-settings: "palt"; letter-spacing: .01em; }
-  h1 { font-size: 1.9rem; font-weight: 800; letter-spacing: -.01em; margin: 22px 0 6px; }
-  .lead { font-size: .95rem; }
-  .card { border-radius: 18px; }
-  .hero { position: relative; border-radius: 22px; overflow: hidden; margin: 6px 0 14px; background: radial-gradient(120% 90% at 50% 0%, #1f4d36 0%, #0f2219 55%, var(--card) 100%); border: 1px solid var(--border); }
-  .hero svg { display: block; width: 100%; height: auto; }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
-  .chips span { font-size: .78rem; color: var(--text); background: var(--card2); border: 1px solid var(--border); border-radius: 999px; padding: 6px 11px; }
-  #stepSelect > .card { background: transparent; border: 0; padding: 0; }
-  button.file-btn { min-height: 64px; border: 0; background: var(--accent); color: var(--accent-text) !important; font-weight: 800; font-size: 1.1rem !important; border-radius: 16px; }
-  button.file-btn::before { content: "＋"; margin-right: 8px; font-weight: 800; }
-  button.file-btn.selected { background: var(--card2); color: var(--text) !important; border: 1px solid var(--accent); font-weight: 600; font-size: .95rem !important; }
-  button.file-btn.selected::before { content: "🎾"; }
-  .primary { border-radius: 16px; font-weight: 800; padding: 16px; }
-  .primary:disabled { opacity: .3; }
-  .mode-tennis #loadBtn:disabled { display: none; }  /* 動画を選ぶまでは「選ぶ」ボタンだけ */
-  .secondary { border-radius: 16px; border-color: var(--border); color: var(--text); }
-  button.link { color: var(--accent); }
-  /* 処理中: 丸い進み具合 */
-  #stepProgress { text-align: center; padding: 28px 16px; margin-top: 18px; }
-  #stepProgress progress { position: absolute; width: 1px; height: 1px; opacity: 0; }
-  .ring { --p: 0; width: 180px; height: 180px; margin: 4px auto 14px; border-radius: 50%; display: grid; place-items: center;
-          background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--card2) 0); transition: background .3s; }
-  .ring > div { width: 150px; height: 150px; border-radius: 50%; background: var(--card); display: grid; place-items: center; }
-  .ring b { font-size: 2.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-  #stepProgress .status { justify-content: center; color: var(--muted); }
-  #stepProgress #pct { display: none; }
-  /* 確認・調整 */
-  .player { background: var(--bg); }
-  .player video { border-radius: 16px; }
-  .summary.card { background: transparent; border: 0; padding: 0; }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 4px; }
-  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 12px 10px; }
-  .stat b { display: block; font-size: 1.55rem; white-space: nowrap; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text); }
-  .stat b.hi { color: var(--accent); }
-  .stat span { font-size: .72rem; color: var(--muted); }
-  details.settings { background: var(--card); }
-  .toolbar button { background: var(--card); border-radius: 12px; }
-  .clip { display: block; padding: 10px; border-radius: 16px; }
-  .clip.playing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .clip .top { gap: 12px; }
-  .thumb { position: relative; flex: none; width: 112px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--court); border: 0; padding: 0; cursor: pointer; }
-  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .thumb::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 1rem; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
-  .thumb i { position: absolute; right: 5px; bottom: 4px; font-style: normal; font-size: .7rem; font-weight: 700; color: #fff; background: rgba(0,0,0,.65); border-radius: 5px; padding: 0 5px; font-variant-numeric: tabular-nums; z-index: 1; }
-  .clip .info b { font-size: 1rem; }
-  .clip .play { display: none; }
-  .clip input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 14px; background: var(--off); position: relative; cursor: pointer; transition: background .2s; }
-  .clip input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; }
-  .clip input[type=checkbox]:checked { background: var(--accent); }
-  .clip input[type=checkbox]:checked::after { transform: translateX(18px); background: var(--accent-text); }
-  .clip input[type=checkbox]:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-  .bottom { background: rgba(10,13,11,.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  /* 処理中 */
+  #stepProgress { padding-top: 18px; }
+  .prog-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; }
+  .prog-top button { height: 44px; border: 0; background: transparent; color: var(--muted); font-size: 15px; font-weight: 700; padding: 0; cursor: pointer; }
+  .prog-top span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pct { font-size: 96px; font-weight: 800; letter-spacing: -.04em; line-height: 1; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .pct small { font-size: 40px; color: var(--muted); letter-spacing: 0; }
+  progress { display: block; width: 100%; height: 6px; margin-top: 18px; -webkit-appearance: none; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
+  progress::-webkit-progress-bar { background: var(--line); }
+  progress::-webkit-progress-value { background: var(--accent); }
+  progress::-moz-progress-bar { background: var(--accent); }
+  #stepProgress .stats { margin-top: 28px; }
+  .prog-note { margin-top: 48px; text-align: center; }
+
+  /* 試合の詳細（確認・調整） */
+  .player { position: sticky; top: 0; z-index: 2; background: var(--bg); margin: 0 -16px; padding: 0 0 10px; }
+  .player .frame { position: relative; }
+  .player video { width: 100%; max-height: 34vh; background: #000; display: block; }
+  .player .over { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; }
+  .player .over .icon-btn { pointer-events: auto; background: rgba(10,10,10,.6); }
+  .player .now { position: absolute; left: 12px; bottom: 10px; background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 800; border-radius: 6px; padding: 3px 8px; pointer-events: none; }
+  .player .now:empty { display: none; }
+  .meta { font-size: 12px; color: var(--muted); }
+  .match-title { font-size: 22px; font-weight: 900; margin: 2px 0 12px; }
+  .match-title:empty { display: none; }
+  #summary { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .panel { padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .panel .hint { margin-top: 8px; }
+  .thead, .clip .top { display: grid; grid-template-columns: minmax(0, 1fr) 44px 48px 44px; align-items: center; gap: 4px; }
+  body:not(.mode-tennis) .thead, body:not(.mode-tennis) .clip .top { grid-template-columns: minmax(0, 1fr) 48px 44px; }
+  body:not(.mode-tennis) .col-shots { display: none; }
+  .thead { font-size: 11px; color: var(--dim); padding: 14px 0 6px; border-bottom: 1px solid var(--line); }
+  ol.clips { list-style: none; margin: 0; padding: 0; }
+  .clip { border-bottom: 1px solid var(--raise2); }
+  .clip.off .top > :not(.tick) { opacity: .45; }
+  .clip.playing { box-shadow: inset 3px 0 0 var(--accent); }
+  .rowmain { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 0 4px 6px; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; min-width: 0; font-size: 14px; }
+  .rowmain .no { font-weight: 800; color: var(--muted); min-width: 22px; font-variant-numeric: tabular-nums; }
+  .clip.longest .rowmain .no { color: var(--accent); }
+  .rowmain .what { min-width: 0; }
+  .rowmain .what b { display: block; font-weight: 700; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rowmain .what small { display: block; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .col-shots { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
+  .col-len { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 14px; }
+  .tick { appearance: none; -webkit-appearance: none; width: 44px; height: 44px; margin: 0; border-radius: 22px; cursor: pointer; position: relative; background: transparent; }
+  .tick::before { content: ""; position: absolute; left: 11px; top: 11px; width: 22px; height: 22px; border-radius: 11px; background: var(--off); }
+  .tick:checked::before { background: var(--accent); }
+  .tick:checked::after { content: ""; position: absolute; left: 19px; top: 15px; width: 5px; height: 10px; border: solid var(--accent-text); border-width: 0 2.4px 2.4px 0; transform: rotate(45deg); }
+  .tick:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
+  details.adj summary { list-style: none; cursor: pointer; font-size: 12px; color: var(--dim); padding: 0 0 8px 38px; }
+  details.adj summary::-webkit-details-marker { display: none; }
+  details.adj[open] summary { color: var(--accent); }
+  .trim { display: flex; align-items: center; gap: 6px; padding: 0 0 10px 38px; font-size: .78rem; color: var(--muted); flex-wrap: wrap; }
+  .trim button { min-width: 44px; height: 34px; border-radius: 17px; border: 1px solid var(--off); background: transparent; color: var(--text); font-size: .85rem; cursor: pointer; }
+  .trim .gap { flex: 1; }
+  .trim button.before { flex-basis: 100%; border-style: dashed; color: var(--muted); font-size: .78rem; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
+  details.settings summary { cursor: pointer; font-weight: 800; padding: 2px 0; font-size: 15px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row label { font-size: .92rem; }
+  .row small { display: block; color: var(--muted); font-size: .74rem; margin-top: 2px; }
+  .row input[type=number] { width: 76px; font-size: 16px; padding: 7px; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg); color: var(--text); text-align: right; }
+  .row > span { white-space: nowrap; flex: none; }
+  .row input[type=range] { width: 130px; accent-color: var(--accent); }
+  .row input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--accent); }
+  .bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; background: rgba(10,10,10,.95); border-top: 1px solid var(--line); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .bottom .inner { max-width: 600px; margin: 0 auto; }
+
   /* 完成 */
-  .result { background: var(--card); }
-  .result video { border-radius: 14px; }
-  .result .stats { margin: 4px 0 12px; }
-  .done-title { font-size: 1.3rem; font-weight: 800; margin: 2px 0 10px; }
-  @media (prefers-reduced-motion: reduce) { .ring, .clip input[type=checkbox], .clip input[type=checkbox]::after { transition: none; } }
+  #stepDone { padding-top: 18px; }
+  .done-title { font-size: 28px; font-weight: 900; margin: 0 0 12px; }
+  #outVideo { width: 100%; border-radius: 14px; background: #000; display: block; margin-bottom: 14px; }
+  #doneSummary { padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+
+  /* 共有画像 */
+  .share-sheet { position: fixed; inset: 0; z-index: 12; background: var(--bg); display: flex; flex-direction: column; padding: calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+  .share-sheet .head { padding-top: 0; }
+  .share-sheet .head b { font-size: 15px; font-weight: 800; }
+  .share-sheet .pv { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .share-sheet img { max-width: 100%; max-height: 100%; border-radius: 20px; display: block; }
+  .share-sheet .btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; margin-top: 14px; max-width: 600px; width: 100%; align-self: center; }
+  .share-sheet .btns .secondary { margin-top: 0; }
+  @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 </style>
 </head>
 <body>
 <main>
-  <h1 id="title">⛳ ゴルフスイング自動切り抜き</h1>
-  <p class="lead" id="lead"></p>
+
+  <!-- ホーム: 記録 -->
+  <section id="stepHome" hidden>
+    <div class="head"><h1>記録</h1></div>
+    <div class="week">
+      <div class="label">今週</div>
+      <div class="stats" id="weekStats"></div>
+      <div class="days" id="weekDays"></div>
+    </div>
+    <ol class="feed" id="feed"></ol>
+  </section>
+
+  <!-- 成績 -->
+  <section id="stepRecords" hidden>
+    <div class="head"><h1>成績</h1></div>
+    <div id="recordsBody"></div>
+  </section>
 
   <!-- 1. 動画を選ぶ -->
   <section id="stepSelect">
-    <div class="hero tennis-only" aria-hidden="true">
-      <svg viewBox="0 0 360 150">
-        <path d="M70 140 L290 140 L238 22 L122 22 Z" fill="#2a6b4a"/>
-        <path d="M70 140 L290 140 L238 22 L122 22 Z M92 140 L136 22 M268 140 L224 22 M98 116 L262 116 M130 40 L230 40 M180 116 L180 40" fill="none" stroke="#e9f0eb" stroke-width="1.6" opacity=".9"/>
-        <path d="M108 74 L252 74" stroke="#e9f0eb" stroke-width="2.4"/><path d="M108 74 L108 64 M252 74 L252 64 M108 64 L252 64" stroke="#e9f0eb" stroke-width="1" opacity=".7"/>
-        <path d="M150 128 Q 200 30 222 54" fill="none" stroke="#d6f24a" stroke-width="2" stroke-dasharray="3 5"/>
-        <circle cx="222" cy="54" r="5" fill="#d6f24a"/>
-      </svg>
+    <div class="head tennis-only">
+      <button type="button" class="icon-btn" id="selectBack" aria-label="記録に戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     </div>
-    <div class="chips tennis-only"><span>✂️ ポイントだけ自動で切り出し</span><span>🎞 画質そのまま</span><span>🔒 端末の中で処理</span></div>
+    <h1 id="title" style="margin-top:18px">ゴルフスイング自動切り抜き</h1>
+    <p class="lead" id="lead"></p>
     <div class="modes" id="modes">
-      <button type="button" data-mode="golf">⛳ ゴルフ練習</button>
-      <button type="button" data-mode="tennis">🎾 テニス試合</button>
+      <button type="button" data-mode="golf">ゴルフ練習</button>
+      <button type="button" data-mode="tennis">テニス試合</button>
     </div>
-    <div class="card">
+    <ul class="points-list tennis-only">
+      <li><b>ポイントだけ</b>を打球音で見つけて、1 本の動画につなげます</li>
+      <li><b>画質そのまま</b>。再エンコードしません</li>
+      <li><b>端末の中だけ</b>で処理します。動画を外に送りません</li>
+    </ul>
+    <div class="pick">
       <button type="button" class="file-btn" id="fileLabel">試合動画を選ぶ</button>
       <!-- QuickTime を明示すると、iPhone が選んだ動画を変換せずに渡しやすい -->
       <input type="file" id="file" accept="video/quicktime,video/mp4,video/x-m4v,video/*,.mov,.mp4,.m4v">
-      <button type="button" class="link tennis-only" id="guideLink">📐 精度が上がる撮り方を見る</button>
-      <p class="hint">🔒 動画は端末の外に送りません。<span class="web-only"><br>
-        ⏱ 長い試合は、先に「写真」の共有 →「"ファイル"に保存」してから「ファイル」で選ぶと待ち時間が短くなります。</span></p>
+      <button type="button" class="link tennis-only" id="guideLink">精度が上がる撮り方を見る</button>
+      <p class="hint golf-only">動画は端末の外に送りません。</p>
+      <p class="hint web-only">長い試合は、先に「写真」の共有 →「"ファイル"に保存」してから「ファイル」で選ぶと待ち時間が短くなります。</p>
     </div>
     <button type="button" class="primary" id="loadBtn" disabled>ポイントを検出する</button>
   </section>
 
-  <!-- 撮り方ガイド（テニス・動画を選ぶ前） -->
+<!-- 撮り方ガイド（テニス・動画を選ぶ前） -->
   <div class="sheet-back" id="guide" hidden>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
       <h2 id="guideTitle">この撮り方で、精度がぐっと上がります</h2>
@@ -257,38 +352,72 @@
     </div>
   </div>
 
-  <!-- 処理中 -->
-  <section class="card" id="stepProgress" hidden>
-    <div class="ring" id="ring"><div><b id="ringPct">0%</b></div></div>
-    <progress id="bar" max="100" value="0"></progress>
-    <p class="status"><span id="step">準備中</span><span id="pct">0%</span></p>
-    <p class="hint" id="progressHint">処理が終わるまで、この画面を開いたままにしてください。</p>
+    <!-- 処理中 -->
+  <section id="stepProgress" hidden>
+    <div class="prog-top">
+      <button type="button" id="cancelBtn">キャンセル</button>
+      <span id="progFile"></span>
+    </div>
+    <div style="margin-top: 56px">
+      <div class="label" id="step">準備中</div>
+      <div class="pct"><span id="ringPct">0</span><small>%</small></div>
+      <progress id="bar" max="100" value="0"></progress>
+    </div>
+    <div class="stats two" id="liveStats">
+      <div class="stat"><span>見つけた打球</span><b id="liveHits">–</b></div>
+      <div class="stat"><span id="liveUnit">ポイント</span><b id="livePoints">–</b></div>
+    </div>
+    <p class="hint" id="liveNote">途中の数は目安です。最後まで読むと確定します。</p>
     <p class="error" id="error" hidden></p>
     <button type="button" class="secondary" id="retryBtn" hidden>最初に戻る</button>
+    <p class="hint prog-note" id="progressHint">動画はこの端末の中だけで処理しています。<br>終わるまで、この画面を開いたままにしてください。</p>
   </section>
 
-  <!-- 2. 確認・調整 -->
+  <!-- 2. 試合の詳細（確認・調整） -->
   <section id="stepReview" hidden>
     <div class="player">
-      <video id="srcVideo" playsinline controls preload="metadata"></video>
-      <div class="now" id="nowPlaying"></div>
+      <div class="frame">
+        <video id="srcVideo" playsinline controls preload="metadata"></video>
+        <div class="over">
+          <button type="button" class="icon-btn" id="reviewBack" aria-label="戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button type="button" class="icon-btn tennis-only" id="reviewShare" aria-label="共有画像を作る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
+        </div>
+        <div class="now" id="nowPlaying"></div>
+      </div>
     </div>
-    <div class="card summary" id="summary"></div>
-    <div class="modes" id="modes2">
-      <button type="button" data-mode="golf">⛳ ゴルフ</button>
-      <button type="button" data-mode="tennis">🎾 テニス</button>
+    <div class="meta" id="matchMeta"></div>
+    <div class="match-title" id="matchTitle"></div>
+    <div class="stats" id="summary"></div>
+    <div class="panel tennis-only">
+      <div class="section-title">ラリーの長さ</div>
+      <div class="bars chart" id="rallyChart" role="img"></div>
     </div>
-    <details class="card settings" id="settingsBox">
+    <div class="panel tennis-only">
+      <div class="section-title">ベストラリー</div>
+      <div class="chips">
+        <button type="button" class="chip" id="pickLongest">最長ラリーだけ</button>
+        <button type="button" class="chip" id="pickTop3">トップ 3</button>
+        <button type="button" class="chip" id="allOnBtn">すべて</button>
+      </div>
+      <p class="hint">選んだポイントを元の画角のまま書き出します。縦長（9:16）への切り抜きは画質を落とす再エンコードが必要なため、今は行いません。</p>
+    </div>
+    <div class="panel hint" id="keyNote" hidden></div>
+    <div class="thead"><span id="theadName">ポイント</span><span class="col-shots">打数</span><span>長さ</span><span></span></div>
+    <ol class="clips" id="clips"></ol>
+    <div class="panel toolbar">
+      <button type="button" class="chip" id="playAllBtn">▶ つなげて再生</button>
+      <button type="button" class="chip golf-only" id="allOnBtn2">すべて選択</button>
+      <button type="button" class="chip" id="allOffBtn">すべて解除</button>
+    </div>
+    <div class="modes" id="modes2" style="margin-top:14px">
+      <button type="button" data-mode="golf">ゴルフ</button>
+      <button type="button" data-mode="tennis">テニス</button>
+    </div>
+    <details class="panel settings" id="settingsBox">
       <summary>検出の設定</summary>
       <div id="settings"></div>
       <p class="hint">設定を変えると、すぐに検出し直します（手動の調整はリセットされます）。</p>
     </details>
-    <div class="toolbar">
-      <button type="button" id="playAllBtn">▶ つなげて再生</button>
-      <button type="button" id="allOnBtn">すべて選択</button>
-      <button type="button" id="allOffBtn">すべて解除</button>
-    </div>
-    <ol class="clips" id="clips"></ol>
     <div class="bottom">
       <div class="inner">
         <button type="button" class="primary" id="exportBtn">書き出す</button>
@@ -298,18 +427,38 @@
 
   <!-- 3. 完成 -->
   <section id="stepDone" hidden>
-    <div class="card result">
-      <p class="done-title">できました 🎾</p>
-      <video id="outVideo" playsinline controls preload="metadata"></video>
-      <div class="stats" id="doneSummary"></div>
-      <button type="button" class="primary" id="shareBtn">写真に保存・共有</button>
-      <a class="secondary" id="downloadLink" href="#" download>ファイルとしてダウンロード</a>
-      <p class="hint">「写真に保存・共有」→「ビデオを保存」で写真アプリに保存できます。</p>
-      <button type="button" class="secondary" id="backBtn">調整に戻る</button>
-      <button type="button" class="secondary" id="newBtn">別の動画を処理する</button>
-    </div>
+    <p class="done-title">できました</p>
+    <video id="outVideo" playsinline controls preload="metadata"></video>
+    <div class="stats" id="doneSummary"></div>
+    <button type="button" class="primary" id="shareBtn">写真に保存・共有</button>
+    <a class="secondary" id="downloadLink" href="#" download>ファイルとしてダウンロード</a>
+    <button type="button" class="secondary tennis-only" id="doneShareImg">共有画像を作る</button>
+    <p class="hint">「写真に保存・共有」→「ビデオを保存」で写真アプリに保存できます。</p>
+    <button type="button" class="secondary" id="backBtn">調整に戻る</button>
+    <button type="button" class="secondary golf-only" id="newBtn">別の動画を処理する</button>
+    <button type="button" class="secondary tennis-only" id="homeBtn">記録に戻る</button>
   </section>
 </main>
+
+<!-- 共有画像（9:16） -->
+<div class="share-sheet" id="shareSheet" role="dialog" aria-modal="true" aria-labelledby="shareTitle" hidden>
+  <div class="head">
+    <button type="button" class="icon-btn" id="shareClose" aria-label="閉じる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <b id="shareTitle">共有</b>
+    <div style="width:44px"></div>
+  </div>
+  <div class="pv"><img id="shareImg" alt="試合の数字をまとめた共有画像"></div>
+  <div class="btns">
+    <button type="button" class="primary" id="shareImgBtn">共有・保存</button>
+    <a class="secondary" id="shareDl" href="#" download="tennis-replay.png">ダウンロード</a>
+  </div>
+</div>
+
+<nav class="tabbar" aria-label="メイン">
+  <button type="button" class="tab" id="tabHome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>記録</button>
+  <button type="button" class="add" id="addBtn" aria-label="試合動画を追加"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button type="button" class="tab" id="tabRecords"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>成績</button>
+</nav>
 
 <script src="mp4.js"></script>
 <script src="detect.js"></script>
