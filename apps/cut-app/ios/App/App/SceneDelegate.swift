@@ -31,14 +31,18 @@ class AppBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(VideoPickerPlugin())
         // シミュレーターで画面を撮るときだけ（起動引数 -uiDemo <画面>）。ふだんの起動では何もしない
         let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-uiDemo"), i + 1 < args.count {
-            let step = args[i + 1]
+        var demoStep = ProcessInfo.processInfo.environment["UIDEMO"]
+        if let i = args.firstIndex(of: "-uiDemo"), i + 1 < args.count { demoStep = args[i + 1] }
+        NSLog("[uiDemo] args=%@ step=%@", args.joined(separator: " "), demoStep ?? "-")
+        if let step = demoStep {
             let video = FileManager.default.temporaryDirectory.appendingPathComponent("demo.mp4")
             let size = (try? FileManager.default.attributesOfItem(atPath: video.path)[.size] as? NSNumber)?.int64Value ?? 0
             let js = "(window.__uiDemo && window.CutApp) ? (window.__uiDemo('\(step)', '\(video.absoluteString)', \(size)), 'ok') : 'wait'"
             func attempt(_ n: Int) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                    self?.webView?.evaluateJavaScript(js) { result, _ in
+                    NSLog("[uiDemo] try %d webView=%@", n, self?.webView == nil ? "nil" : "ok")
+                    self?.webView?.evaluateJavaScript(js) { result, error in
+                        NSLog("[uiDemo] result=%@ error=%@", String(describing: result), String(describing: error))
                         if (result as? String) != "ok" && n < 30 { attempt(n + 1) }
                     }
                 }

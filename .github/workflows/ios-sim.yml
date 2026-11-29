@@ -44,12 +44,13 @@ jobs:
             for step in start:5 guide:6 progress:7 review:25 done:45; do
               name=${step%%:*}; wait=${step##*:}
               xcrun simctl terminate "$DEV" $ID 2>/dev/null || true
-              xcrun simctl launch "$DEV" $ID -uiDemo $name
+              SIMCTL_CHILD_UIDEMO=$name xcrun simctl launch "$DEV" $ID -uiDemo $name
               sleep $wait
               xcrun simctl io "$DEV" screenshot "shots/$mode-$name.png"
             done
           done
-          ls -la shots
+          ls -la shots; md5 shots/*.png
+          xcrun simctl spawn "$DEV" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "uiDemo"' | tail -n 60 || true
       - name: Publish screenshots to sim-shots branch
         run: |
           cd shots
