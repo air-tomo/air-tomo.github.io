@@ -37,20 +37,21 @@ jobs:
           xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
           xcrun simctl install "$DEV" "$APP"
           ID=io.github.airtomo.tennisreplay
-          cp "$RUNNER_TEMP/demo.mp4" "$(xcrun simctl get_app_container "$DEV" $ID data)/tmp/demo.mp4"
+          CACHE="$(xcrun simctl get_app_container "$DEV" $ID data)/Library/Caches"; mkdir -p "$CACHE"
+          cp "$RUNNER_TEMP/demo.mp4" "$CACHE/demo.mp4"
           mkdir -p shots
           for mode in dark light; do
             xcrun simctl ui "$DEV" appearance $mode
             for step in start:5 guide:6 progress:7 review:25 done:45; do
               name=${step%%:*}; wait=${step##*:}
               xcrun simctl terminate "$DEV" $ID 2>/dev/null || true
-              SIMCTL_CHILD_UIDEMO=$name xcrun simctl launch "$DEV" $ID -uiDemo $name
+              printf '%s' "$name" > "$CACHE/uidemo.txt"
+              xcrun simctl launch "$DEV" $ID
               sleep $wait
               xcrun simctl io "$DEV" screenshot "shots/$mode-$name.png"
             done
           done
           ls -la shots; md5 shots/*.png
-          xcrun simctl spawn "$DEV" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "uiDemo"' | tail -n 60 || true
       - name: Publish screenshots to sim-shots branch
         run: |
           cd shots

@@ -37,19 +37,25 @@
     };
   }
 
-  // シミュレーターで画面を撮るとき（ios-sim.yml）だけネイティブ側から呼ばれる。ふだんは使われない
-  window.__uiDemo = function (step, path, size) {
+  // シミュレーターで画面を撮るとき（.github/workflows/ios-sim.yml）だけ: キャッシュに uidemo.txt（画面の名前）があれば、
+  // その画面まで自動で進める。ふだんはこのファイルが無いので何もしない
+  (async function () {
+    let step;
+    try { step = (await Filesystem.readFile({ path: 'uidemo.txt', directory: 'CACHE', encoding: 'utf8' })).data.trim(); } catch (e) { return; }
     const $ = (id) => document.getElementById(id);
-    const when = (sel, fn) => { const t = setInterval(() => { const el = document.querySelector(sel); if (el) { clearInterval(t); fn(el); } }, 200); };
+    const until = (ok) => new Promise((res) => { const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 200); });
+    const t0 = Date.now();
+    await until(() => (window.CutApp && document.readyState === 'complete') || Date.now() - t0 > 15000);
+    if (!window.CutApp) { document.body.insertAdjacentHTML('afterbegin', '<p style="background:#c00;color:#fff;padding:8px">uidemo: CutApp=' + typeof window.CutApp + ' MP4=' + typeof window.MP4 + ' ready=' + document.readyState + '</p>'); return; }
     if (step === 'guide') { $('fileLabel').click(); return; }
-    if (step === 'review' || step === 'done' || step === 'progress') {
-      window.CutApp.setFile(window.MP4.urlFile(C.convertFileSrc(path), size, 'match.mp4', 'video/mp4'));
-      setTimeout(() => {
-        $('loadBtn').click();
-        if (step === 'done') when('#stepReview:not([hidden])', () => setTimeout(() => $('exportBtn').click(), 500));
-      }, 300);
-    }
-  };
+    if (step === 'start') return;
+    const uri = (await Filesystem.getUri({ path: 'demo.mp4', directory: 'CACHE' })).uri;
+    const size = (await Filesystem.stat({ path: 'demo.mp4', directory: 'CACHE' })).size;
+    window.CutApp.setFile(window.MP4.urlFile(C.convertFileSrc(uri), size, 'match.mp4', 'video/mp4'));
+    await new Promise((r) => setTimeout(r, 300));
+    $('loadBtn').click();
+    if (step === 'done') { await until(() => !$('stepReview').hidden); await new Promise((r) => setTimeout(r, 500)); $('exportBtn').click(); }
+  })();
 
   // 大きな動画でもメモリを使いすぎないよう、4MB ずつ書く
   window.NativeSave = async function (file, onProgress) {
