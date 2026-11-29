@@ -52,6 +52,7 @@ jobs:
             done
           done
           ls -la shots; md5 shots/*.png
+          xcrun simctl spawn "$DEV" log show --last 20m --style compact --predicate 'process == "App"' | grep -iE "uidemo|error|⚡" | tail -n 80 || true
       - name: Publish screenshots to sim-shots branch
         run: |
           cd shots

@@ -41,7 +41,8 @@
   // その画面まで自動で進める。ふだんはこのファイルが無いので何もしない
   (async function () {
     let step;
-    try { step = (await Filesystem.readFile({ path: 'uidemo.txt', directory: 'CACHE', encoding: 'utf8' })).data.trim(); } catch (e) { return; }
+    try { step = (await Filesystem.readFile({ path: 'uidemo.txt', directory: 'CACHE', encoding: 'utf8' })).data.trim(); } catch (e) { console.log('[uidemo] none: ' + (e && e.message)); return; }
+    console.log('[uidemo] step=' + step);
     const $ = (id) => document.getElementById(id);
     const until = (ok) => new Promise((res) => { const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 200); });
     const t0 = Date.now();
