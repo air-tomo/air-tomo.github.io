@@ -1,0 +1,7 @@
+*.npy
+*.npz
+*.json
+*.jpg
+*.txt
+fr/
+lk/

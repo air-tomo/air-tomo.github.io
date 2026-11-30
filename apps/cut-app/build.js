@@ -2,7 +2,7 @@
 // アプリの中身はページと同じなので、cut/ を直せばアプリも同じように直る。
 const fs = require('fs'), path = require('path');
 const SRC = path.join(__dirname, '..', '..', 'cut'), OUT = path.join(__dirname, 'www');
-const FILES = ['index.html', 'app.js', 'detect.js', 'mp4.js', 'worker.js'];
+const FILES = ['index.html', 'app.js', 'detect.js', 'mp4.js', 'worker.js', 'ball.js', 'motion.js'];
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 for (const f of FILES) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f));

@@ -19,8 +19,11 @@ const hits = [];
 rallies.forEach(([t0, n]) => { for (let i = 0; i < n; i++) hits.push(t0 + i * 2 + (i % 2 ? 0.1 : 0)); });
 const click = hits.map((h) => `between(t,${h},${(h + 0.012).toFixed(3)})*sin(2*PI*1800*t)*0.9`).join('+');
 const video = path.join(tmp, 'match.mp4');
+// 画面の下半分で人の大きさの四角が左右に動く（cut/motion.js が「人の動きなし」と判断しないように）
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x2f6e9e:s=640x360:r=30:d=60',
-  '-f', 'lavfi', '-i', `aevalsrc='${click}+0.004*(random(0)-0.5)':s=44100:d=60`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+  '-f', 'lavfi', '-i', 'color=c=white:s=40x90:r=30:d=60',
+  '-f', 'lavfi', '-i', `aevalsrc='${click}+0.004*(random(0)-0.5)':s=44100:d=60`,
+  '-filter_complex', "[0][1]overlay=x='300+250*sin(t*1.3)':y=250[v]", '-map', '[v]', '-map', '2:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
   '-c:a', 'aac', '-b:a', '128k', '-shortest', video]);
 
 execFileSync('node', [path.join(ROOT, 'apps', 'cut-app', 'build.js')]);
@@ -47,6 +50,7 @@ async function run(page, pick) {
   await pick(page);
   await page.click('#loadBtn');
   await page.waitForSelector('#stepReview:not([hidden]), #error:not([hidden])', { timeout: 120000 });
+  await page.waitForTimeout(2500);   // 人の動きのない区間の判定（cut/motion.js）が終わるのを待つ
   const review = await page.isVisible('#stepReview');
   const label = review ? await page.textContent('#exportBtn') : await page.textContent('#error');
   let done = '-';

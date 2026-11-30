@@ -293,6 +293,7 @@
       setProgress(0.97, '検出しています');
       await new Promise(function (r) { setTimeout(r, 0); });
       state.prep = Detect.prepare(Detect.envelope(acc));
+      state.emptyCache = {};
 
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = state.file.remote ? state.file.url : URL.createObjectURL(state.file);
@@ -373,6 +374,34 @@
     state.points = r.points || null;
     state.count = r.count;
     state.unit = r.unit;
+    applyEmpty();
+    renderClips();
+    checkEmpty();
+  }
+
+  // 人の動きのない区間（チェンジコート中・空のコート）は最初から外しておく（cut/motion.js）。外した区間も一覧に残るので、戻せる
+  const clipKey = function (c) { return c.start.toFixed(2) + '-' + c.end.toFixed(2); };
+  function applyEmpty() {
+    const cache = state.emptyCache || {};
+    state.clips.forEach(function (c) { if (cache[clipKey(c)] === true) { c.on = false; c.empty = true; } });
+  }
+  async function checkEmpty() {
+    if (state.mode !== 'tennis' || !window.Motion || !state.info || !state.reader) return;
+    state.emptyCache = state.emptyCache || {};
+    const token = state.emptyToken = (state.emptyToken || 0) + 1;
+    const todo = state.clips.filter(function (c) { return !(clipKey(c) in state.emptyCache); });
+    if (!todo.length) return;
+    let res;
+    try { res = await Motion.emptyClips(state.reader, state.info, todo); } catch (e) { console.warn(e); return; }
+    todo.forEach(function (c, i) { state.emptyCache[clipKey(c)] = res[i]; });
+    // 区間の 4 割以上が「動きなし」になるのは、カメラの位置が想定と違う（遠すぎる・人が下半分に映らない）とき。使わない
+    const judged = Object.keys(state.emptyCache).map(function (k) { return state.emptyCache[k]; }).filter(function (x) { return x !== null; });
+    if (judged.length >= 5 && judged.filter(Boolean).length > 0.4 * judged.length) {
+      Object.keys(state.emptyCache).forEach(function (k) { state.emptyCache[k] = null; });
+      return;
+    }
+    if (token !== state.emptyToken) return;
+    applyEmpty();
     renderClips();
   }
 
@@ -699,7 +728,7 @@
     const what = el('span', 'what');
     what.appendChild(el('b', '', isLongest ? c.label + '・最長ラリー' : c.label));
     const detail = el('small');
-    const updateDetail = function () { detail.textContent = c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end); };
+    const updateDetail = function () { detail.textContent = (c.empty ? '人の動きなし（外しました）・' : '') + c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end); };
     updateDetail();
     what.appendChild(detail);
     main.appendChild(what);
