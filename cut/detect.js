@@ -175,15 +175,16 @@
   }
 
   /* サーブ前のボールつきを除き、そこで区切る（フォルト後にボールをついてセカンドサーブを打つ場合も分かれる） */
-  function splitAtServes(g) {
+  // ボールつきは小さな音なので、大きな打球（loud 以上）が混じっていればボールつきではない（サーブ・バウンド・リターンも 1 秒未満で続く）
+  function splitAtServes(g, loud) {
     const out = [];
     let start = 0, i = 0;
     while (i < g.length) {
       let j = i;
       while (j + 1 < g.length && g[j + 1].t - g[j].t < BOUNCE_GAP_SEC) j++;
-      let loudest = -Infinity;
-      for (let k = i; k <= j; k++) loudest = Math.max(loudest, g[k].s);
-      if (j > i && j + 1 < g.length && loudest < g[j + 1].s - BOUNCE_QUIETER_DB) {
+      let loudest = -Infinity, loudestLv = -Infinity;
+      for (let k = i; k <= j; k++) { loudest = Math.max(loudest, g[k].s); loudestLv = Math.max(loudestLv, g[k].lv); }
+      if (j > i && j + 1 < g.length && loudest < g[j + 1].s - BOUNCE_QUIETER_DB && (loud == null || loudestLv < loud)) {
         if (i > start) out.push(g.slice(start, i));
         start = i = j + 1;
       } else {
@@ -226,7 +227,7 @@
     });
     const loud = levels.length ? percentile(levels, 90) - LOUD_BELOW_TOP_DB : 0;
     groups = [].concat.apply([], groups.map(function (g) { return splitAtPauses(g, loud); }));
-    groups = [].concat.apply([], groups.map(splitAtServes)).map(trimQuiet);
+    groups = [].concat.apply([], groups.map(function (g) { return splitAtServes(g, loud); })).map(trimQuiet);
 
     const multi = groups.filter(function (g) { return g.length >= Math.max(2, st.minHits); });
     // サーブだけの打球は、他のラリーの1打目（サーブ）並みに大きい音かで物音と区別する（奥側のサーブも拾えるよう小さめを基準に）

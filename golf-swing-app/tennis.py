@@ -57,10 +57,12 @@ def _trim_quiet(g):
     return g
 
 
-def _split_at_serves(g):
+def _split_at_serves(g, loud=None):
     """サーブ前のボールつきを取り除き、そこで区切る。
 
     ボールつきは 1 秒未満の間隔で 2 回以上続き、トスの間を空けて、それより大きなサーブの音が来る。
+    ボールつきは小さな音なので、大きな打球（loud 以上）が混じっていればボールつきではない。サーブ・バウンド・リターンも
+    1 秒未満で続くため、これがないと本物のサーブとリターンを消してしまう（公開試合 12 本で、サーブが切れた区間 22 → 16）。
     フォルトの後にボールをついてセカンドサーブを打つ場合も、ここでフォルトと分かれる。
     """
     out, start, i = [], 0, 0
@@ -68,7 +70,8 @@ def _split_at_serves(g):
         j = i
         while j + 1 < len(g) and g[j + 1][0] - g[j][0] < BOUNCE_GAP_SEC:
             j += 1
-        if j > i and j + 1 < len(g) and max(h[1] for h in g[i:j + 1]) < g[j + 1][1] - BOUNCE_QUIETER_DB:
+        if (j > i and j + 1 < len(g) and max(h[1] for h in g[i:j + 1]) < g[j + 1][1] - BOUNCE_QUIETER_DB
+                and (loud is None or max(h[2] for h in g[i:j + 1]) < loud)):
             if i > start:
                 out.append(g[start:i])
             start = i = j + 1
@@ -110,7 +113,7 @@ def find_points(times, strengths, settings, levels=None):
         else:
             groups.append([(t, st, lv)])
     loud = np.percentile(levels, 90) - LOUD_BELOW_TOP_DB if len(levels) else 0.0
-    groups = [_trim_quiet(part) for g in groups for p in _split_at_pauses(g, loud) for part in _split_at_serves(p)]
+    groups = [_trim_quiet(part) for g in groups for p in _split_at_pauses(g, loud) for part in _split_at_serves(p, loud)]
 
     multi = [g for g in groups if len(g) >= max(2, settings.min_hits)]
     # サーブだけの打球を物音と区別するため、他のラリーの1打目（サーブ）並みに大きい音かを見る。
