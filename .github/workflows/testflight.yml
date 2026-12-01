@@ -1,0 +1,29 @@
+# TestFlight の外部テスト: 最新ビルドを外部グループに入れて審査に出し、テスターを招待する。手動実行のみ。
+# メールアドレスは入力から読み、すぐマスクする（ログに出ない）。
+name: testflight-external
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: '招待するテスターのメール（空なら招待しない）'
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  external:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mask tester email
+        run: |
+          E=$(jq -r '.inputs.email // ""' "$GITHUB_EVENT_PATH")
+          if [ -n "$E" ]; then echo "::add-mask::$E"; echo "TESTER_EMAIL=$E" >> "$GITHUB_ENV"; fi
+      - run: pip install -q pyjwt cryptography
+      - name: Add latest build and tester to external testing
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 apps/cut-app/tools/asc_beta.py
