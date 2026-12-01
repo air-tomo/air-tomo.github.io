@@ -2,11 +2,12 @@
 
   python3 train_crops.py --train a.npz b.npz --val c.npz --hours 5 --out ball_small
 
-Random 160 x 256 windows of the 192 x 288 crops (the ball kept inside), brightness/contrast/flip augmentation, the same
+Random 160 x 256 windows of the 192 x 288 crops (the ball kept inside), brightness, flip, motion blur, downsampling and JPEG augmentation, the same
 weighted loss as train_small.py. Saves the best model on the validation crops (F1 with a 4 px tolerance) as OUT.pt and
 OUT.onnx (input "frames" (1, 9, H, W) float 0-1 BGR newest first, any H, W multiple of 8; output "heat" (1, H, W) 0-1).
 """
 import argparse, time
+import cv2
 import numpy as np, torch, torch.nn as nn
 from train_small import SmallNet, loss_fn, peak
 
@@ -33,6 +34,35 @@ print("train", len(Xt), "(ball %d)" % (Yt[:, 0] >= 0).sum(), "val", len(Xv), "(b
 yy, xx = np.mgrid[0:WH, 0:WW].astype(np.float32)
 
 
+
+def degrade_frames(window):
+    """Degrade all three frames consistently while preserving target coordinates."""
+    blur = rng.choice([0, 0, 0, 3, 5])
+    horizontal = rng.random() < 0.5
+    scale = rng.choice([1.0, 1.0, 1.0, 0.75, 0.5])
+    jpeg_quality = int(rng.integers(35, 90)) if rng.random() < 0.35 else None
+    if blur == 0 and scale == 1 and jpeg_quality is None:
+        return window
+    height, width = window.shape[:2]
+    kernel = (int(blur), 1) if horizontal else (1, int(blur))
+    frames = []
+    for offset in range(0, window.shape[2], 3):
+        frame = np.ascontiguousarray(window[:, :, offset:offset + 3])
+        if blur:
+            frame = cv2.blur(frame, kernel)
+        if scale != 1:
+            frame = cv2.resize(frame, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA)
+            frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_LINEAR)
+        if jpeg_quality is not None:
+            ok, data = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
+            if ok:
+                decoded = cv2.imdecode(data, cv2.IMREAD_COLOR)
+                if decoded is not None:
+                    frame = decoded
+        frames.append(frame)
+    return np.concatenate(frames, axis=2)
+
+
 def window(x, y, train):
     """a WH x WW window of one crop with the ball inside; returns (input 9xHxW float, target HxW)"""
     H, W = x.shape[:2]
@@ -42,7 +72,10 @@ def window(x, y, train):
         oy = rng.integers(lo_y, hi_y + 1) if train and hi_y >= lo_y else int(np.clip(y[1] - WH / 2, 0, H - WH))
     else:
         ox = rng.integers(0, W - WW + 1) if train else (W - WW) // 2; oy = rng.integers(0, H - WH + 1) if train else (H - WH) // 2
-    w = x[oy:oy + WH, ox:ox + WW].astype(np.float32) / 255
+    w = x[oy:oy + WH, ox:ox + WW]
+    if train:
+        w = degrade_frames(w)
+    w = w.astype(np.float32) / 255
     t = np.zeros((WH, WW), np.float32)
     if y[0] >= 0: t = np.exp(-((xx - (y[0] - ox)) ** 2 + (yy - (y[1] - oy)) ** 2) / (2 * SIG ** 2))
     if train:

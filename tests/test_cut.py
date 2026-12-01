@@ -1,8 +1,10 @@
 """切り出し（打球音）のテスト。動画は使わず、保存した音量の包絡線（tests/data/*_env.npz）だけで動く。
 
-1. ブラウザ版（cut/detect.js）と Python 版（golf-swing-app/tennis.py）が同じ区間を出すか（4 本）
+1. ブラウザ版（cut/detect.js）と Python 版（golf-swing-app/tennis.py）が同じ区間を出すか（5 本）
 2. IMG_1127（斜め後ろ・固定）: 目で確かめた正解（最初の 10.7 分、19 ポイント）を全部拾い、余計な区間がないか
 3. IMG_0131（真後ろ・低い位置）: ボール追跡で確かめたサーブ（41 ポイント）を全部区間に含むか、サーブのない区間が増えていないか
+4. IMG_4562（手持ち・ダブルス）/ IMG_8428（固定・練習ラリー）: Claude が 1 fps のコマで付けた正解（人未確認）で、
+   取りこぼし 0・余計が 2026-12 の値（2 / 1）より増えていないか
 """
 import json, os, subprocess, sys, tempfile
 import numpy as np
@@ -35,7 +37,7 @@ def ov(a, b): return max(0.0, min(a[1], b[1]) - max(a[0], b[0]))
 
 with tempfile.TemporaryDirectory() as tmp:
     js = os.path.join(tmp, "cut.js"); open(js, "w").write(JS)
-    for v in ("IMG_0131", "IMG_1127", "IMG_1128", "IMG_4562"):
+    for v in ("IMG_0131", "IMG_1127", "IMG_1128", "IMG_4562", "IMG_8428"):
         env = np.load(os.path.join(D, v + "_env.npz"))["env"].astype(np.float32)
         f = os.path.join(tmp, v + ".f32"); env.tofile(f)
         py = segments(env)
@@ -62,6 +64,20 @@ miss = [x for x in serves if not any(a <= x <= b for a, b in seg)]
 extra = [s for s in seg if s[0] >= 190 and not any(s[0] - 1 <= x <= s[1] for x in serves)]
 check("IMG_0131 serves", not miss, "サーブ %d、区間に入らない %d" % (len(serves), len(miss)))
 check("IMG_0131 non-points", len(extra) <= 8, "試合部分でサーブのない区間 %d（基準 8 以下）" % len(extra))
+
+def ign_score(v, max_false):
+    env = np.load(os.path.join(D, v + "_env.npz"))["env"]
+    T = json.load(open(os.path.join(D, v + "_truth.json")))
+    seg = [s for s in segments(env) if s[0] < T["checked_until_sec"]]
+    ign = T.get("ignore", [])
+    missed = [t for t in T["points"] if not any(ov(t, s) > 0 for s in seg)]
+    false = [s for s in seg if not any(ov(t, s) > 0 for t in T["points"]) and not any(ov(i, s) > 0 for i in ign)]
+    check(v + " truth (人未確認)", not missed and len(false) <= max_false,
+          "正解 %d、取りこぼし %d、余計 %d（基準 %d 以下）" % (len(T["points"]), len(missed), len(false), max_false))
+
+
+ign_score("IMG_4562", 2)
+ign_score("IMG_8428", 1)
 
 print("test_cut:", "OK" if not fails else "NG " + ", ".join(fails))
 sys.exit(1 if fails else 0)
