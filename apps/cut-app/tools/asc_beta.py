@@ -61,13 +61,16 @@ if g is None:
 gid = g['id']
 print('external group:', g['attributes']['name'])
 
-# 一番新しいビルド（処理が終わるまで最大 40 分待つ）
-for i in range(80):
-    s, d = call('GET', '/builds?filter[app]=%s&sort=-uploadedDate&limit=1&include=buildBetaDetail' % app)
+# 一番新しいビルド（BUILD を指定したらその番号が現れて処理が終わるまで、最大 60 分待つ）
+want = os.environ.get('BUILD', '').strip()
+for i in range(120):
+    s, d = call('GET', '/builds?filter[app]=%s&sort=-uploadedDate&limit=1' % app)
     b = d['data'][0]; a = b['attributes']
-    if a['processingState'] != 'PROCESSING': break
-    if i == 0: print('build', a['version'], 'processing... waiting')
+    if (not want or a['version'] == want) and a['processingState'] != 'PROCESSING': break
+    if i % 10 == 0: print('waiting for build', want or a['version'], '(latest:', a['version'], a['processingState'] + ')')
     time.sleep(30)
+else:
+    sys.exit('ビルドが現れない / 処理が終わらない')
 bid = b['id']
 print('build', a['version'], a['processingState'], 'expired' if a.get('expired') else '')
 if a['processingState'] != 'VALID': sys.exit('ビルドが使えない状態: ' + a['processingState'])
@@ -106,4 +109,4 @@ if email:
         if d2.get('data'):
             tid = d2['data'][0]['id']
             s, d = call('POST', '/betaGroups/%s/relationships/betaTesters' % gid, {'data': [{'type': 'betaTesters', 'id': tid}]})
-    print('tester added to external group:', s, '(Apple sends the invite once the build passes beta review)')
+    print('tester in external group:', 'already' if s == 409 else s, '(Apple sends the invite / new-build notice once the build passes beta review)')

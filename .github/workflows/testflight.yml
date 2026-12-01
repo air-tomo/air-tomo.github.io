@@ -8,12 +8,16 @@ on:
         description: '招待するテスターのメール（空なら招待しない）'
         required: false
         default: ''
+      build:
+        description: '待つビルド番号（空なら最新）'
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
   external:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - name: Mask tester email
@@ -26,4 +30,5 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD: ${{ inputs.build }}
         run: python3 apps/cut-app/tools/asc_beta.py
