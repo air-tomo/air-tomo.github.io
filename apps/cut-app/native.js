@@ -26,6 +26,10 @@
       const before = label.textContent;
       label.textContent = '写真ライブラリを開いています…';
       const sub = await Picker.addListener('loading', function () { label.textContent = '動画を読み込んでいます…'; });
+      // iCloud にしかない動画はダウンロードが入るので、% を出す
+      const sub2 = await Picker.addListener('progress', function (e) {
+        label.textContent = '動画を読み込んでいます… ' + e.percent + '%' + (e.percent < 100 ? '（iCloud の動画はダウンロードを含みます）' : '');
+      });
       try {
         const r = await Picker.pick();
         if (r.cancelled) { label.textContent = before; return; }
@@ -33,7 +37,7 @@
       } catch (err) {
         label.textContent = before;
         alert(err.message || String(err));
-      } finally { sub.remove(); }
+      } finally { sub.remove(); sub2.remove(); }
     };
   }
 

@@ -66,12 +66,16 @@ public class VideoPickerPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             return
         }
         notifyListeners("loading", data: [:])
-        provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, error in
+        let started = Date()
+        var observer: NSKeyValueObservation?
+        var lastSent = -1
+        let progress = provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, error in
+            observer?.invalidate()
             guard let url = url else {
                 call.reject("動画を読み込めませんでした: \(error?.localizedDescription ?? "")")
                 return
             }
-            // 渡された URL はこの中だけ有効なので、アプリの一時フォルダへ移す（同じ端末内のコピーなので速い）
+            // 渡された URL はこの中だけ有効なので、アプリの一時フォルダへ「移す」（コピーし直すと数 GB をもう一度書くので遅い）
             let fm = FileManager.default
             let dir = fm.temporaryDirectory.appendingPathComponent("picked", isDirectory: true)
             try? fm.removeItem(at: dir)
@@ -80,11 +84,20 @@ public class VideoPickerPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             let name = url.deletingPathExtension().lastPathComponent + "." + url.pathExtension.lowercased()
             let dest = dir.appendingPathComponent(name)
             do {
-                try fm.copyItem(at: url, to: dest)
+                do { try fm.moveItem(at: url, to: dest) } catch { try fm.copyItem(at: url, to: dest) }
                 let size = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.int64Value ?? 0
-                call.resolve(["path": dest.absoluteString, "name": name, "size": size])
+                call.resolve(["path": dest.absoluteString, "name": name, "size": size,
+                              "seconds": Date().timeIntervalSince(started)])
             } catch {
                 call.reject("動画をコピーできませんでした: \(error.localizedDescription)")
+            }
+        }
+        // iCloud からのダウンロードや端末内のコピーの進み具合（%）を画面に出す
+        observer = progress.observe(\.fractionCompleted, options: [.new]) { [weak self] p, _ in
+            let pct = Int(p.fractionCompleted * 100)
+            if pct != lastSent {
+                lastSent = pct
+                self?.notifyListeners("progress", data: ["percent": pct])
             }
         }
     }
