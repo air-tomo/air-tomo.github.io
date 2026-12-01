@@ -4,7 +4,7 @@
 2. IMG_1127（斜め後ろ・固定）: 目で確かめた正解（最初の 10.7 分、19 ポイント）を全部拾い、余計な区間がないか
 3. IMG_0131（真後ろ・低い位置）: ボール追跡で確かめたサーブ（41 ポイント）を全部区間に含むか、サーブのない区間が増えていないか
 4. IMG_4562（手持ち・ダブルス）/ IMG_8428（固定・練習ラリー）: Claude が 1 fps のコマで付けた正解（人未確認）で、
-   取りこぼし 0・余計が 2026-12 の値（2 / 1）より増えていないか
+   取りこぼし 0・余計が 2026-12-01 の値（0 / 1）より増えていないか
 """
 import json, os, subprocess, sys, tempfile
 import numpy as np
@@ -76,7 +76,7 @@ def ign_score(v, max_false):
           "正解 %d、取りこぼし %d、余計 %d（基準 %d 以下）" % (len(T["points"]), len(missed), len(false), max_false))
 
 
-ign_score("IMG_4562", 2)
+ign_score("IMG_4562", 0)
 ign_score("IMG_8428", 1)
 
 print("test_cut:", "OK" if not fails else "NG " + ", ".join(fails))
