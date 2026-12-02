@@ -51,7 +51,8 @@ app = d['data'][0]['id']
 print('app', d['data'][0]['attributes']['name'])
 
 s, d = call('GET', '/betaGroups?filter[app]=%s&limit=50' % app)
-groups = [g for g in d.get('data', []) if not g['attributes'].get('isInternalGroup')]
+d0 = d.get('data', [])
+groups = [g for g in d0 if not g['attributes'].get('isInternalGroup')]
 for g in d.get('data', []): print('group:', g['attributes']['name'], 'internal' if g['attributes'].get('isInternalGroup') else 'external')
 g = next((x for x in groups if x['attributes']['name'] == GROUP), groups[0] if groups else None)
 if g is None:
@@ -87,6 +88,11 @@ for loc in ('ja', 'en-US'):
     else:
         call('POST', '/betaBuildLocalizations', {'data': {'type': 'betaBuildLocalizations', 'attributes': {'locale': loc, 'whatsNew': WHAT},
                                                           'relationships': {'build': {'data': {'type': 'builds', 'id': bid}}}}}, ok=(201, 409))
+
+# 内部グループ（審査なしですぐ配信される）にも入れる
+for ig in [x for x in d0 if x['attributes'].get('isInternalGroup')]:
+    s, _ = call('POST', '/betaGroups/%s/relationships/builds' % ig['id'], {'data': [{'type': 'builds', 'id': bid}]})
+    print('build added to internal group', ig['attributes']['name'] + ':', s)
 
 s, d = call('POST', '/betaGroups/%s/relationships/builds' % gid, {'data': [{'type': 'builds', 'id': bid}]})
 print('build added to group:', s)
