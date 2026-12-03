@@ -86,23 +86,35 @@
     const P = clean(track), out = [];
     const loud = hits.filter(function (h) { return h.loud; }).map(function (h) { return h.t; });
     const allHits = hits.map(function (h) { return h.t; });
-    for (let i = 2; i < P.length - 2; i++) {
-      const a = P[i - 2], m = P[i], b = P[i + 2];
-      if (b[0] - a[0] > 0.3) continue;
-      const isV = m[2] >= P[i - 1][2] && m[2] >= P[i + 1][2] && m[2] - a[2] > 3 && m[2] - b[2] > 3;
-      // 手前のコートのバウンドは画面上で V 字にならず、下へ動く速さが急に落ちるだけのことが多い（跳ねた後も手前へ来るため）
-      let isKink = false;
-      if (!isV) {
-        const pre = P.slice(Math.max(0, i - 3), i + 1).filter(function (q) { return m[0] - q[0] < 0.16; });
-        const post = P.slice(i, i + 4).filter(function (q) { return q[0] - m[0] < 0.16; });
-        if (pre.length >= 3 && post.length >= 3) {
-          const sa = fit(pre, 2)[0], sb = fit(post, 2)[0];
-          if (sa > 60 && sa - sb > 600) { const gk = apply(court.Hinv, m[1], m[2]); isKink = gk[1] < NET_Y; }
-        }
-        if (!isKink) continue;
-        if (allHits.some(function (h) { return Math.abs(m[0] - h) < 0.1; })) continue;
-      }
-      if (loud.some(function (h) { return Math.abs(m[0] - h) < 0.07; })) continue;     // 手前の選手のラケット
+    // 球が下へ動く速さが急に落ちたところ（V 字・手前の折れ曲がりの両方）。公開データ（TrackNet、523 バウンド）で決めた
+    const slope = function (i, side) {
+      const q = [];
+      for (let j = i; j >= 0 && j < P.length && Math.abs(P[j][0] - P[i][0]) <= 0.16; j += side) q.push(P[j]);
+      return q.length >= 3 ? fit(q, 2)[0] : null;
+    };
+    const sc = P.map(function (m, i) {
+      const sa = slope(i, -1), sb = slope(i, 1);
+      return sa === null || sb === null ? { s: 0 } : { s: sa - sb, after: sb };
+    });
+    const cand = [];
+    for (let i = 0; i < P.length; i++) {
+      const m = P[i];
+      if (!(sc[i].s > 300)) continue;
+      let peak = true;
+      for (let j = Math.max(0, i - 3); j <= Math.min(P.length - 1, i + 3); j++) if (sc[j].s > sc[i].s) peak = false;
+      if (!peak) continue;
+      if (allHits.some(function (h) { return Math.abs(m[0] - h) < 0.08; })) continue;           // ラケットで打った瞬間
+      // 手前のコートで、跳ねた直後に上（奥）へ速く動くのは手前の選手の打球
+      if (sc[i].after < -600 && apply(court.Hinv, m[1], m[2])[1] < NET_Y) continue;
+      cand.push(i);
+    }
+    const picked = [];
+    cand.slice().sort(function (x, y) { return sc[y].s - sc[x].s; }).forEach(function (i) {
+      if (picked.every(function (j) { return Math.abs(P[i][0] - P[j][0]) >= 0.3; })) picked.push(i);
+    });
+    picked.sort(function (x, y) { return x - y; });
+    for (const i of picked) {
+      const m = P[i];
       let t1 = m[0], u1 = m[1], v1 = m[2];
       // 一番低いフレームを取り逃がしていることがあるので、落ちてくる線と上がっていく線の交点にする
       const pre = P.slice(Math.max(0, i - 3), i + 1).filter(function (q) { return t1 - q[0] < 0.25; });
@@ -117,12 +129,9 @@
       const g = apply(court.Hinv, u1, v1), x = g[0], y = g[1];
       if (Math.abs(x) > (doubles ? 6.4 : 5.0) || y < -1.5 || y > 25.0) continue;                           // コートの外の動き
       if (out.length && t1 - out[out.length - 1].t < 0.4) continue;
-      // サーブ前のボールつき: ベースライン近くで、最後の打球から 1.3 秒以上
-      const prev = allHits.filter(function (h) { return h < t1 - 0.05; });
-      if ((y > 22.3 || y < 2.0) && (prev.length ? t1 - prev[prev.length - 1] : 99) > 1.3) continue;
-      // 同じ球の 2 回目のバウンド（間に打球がない 1 秒以内）
-      const last = out[out.length - 1];
-      if (last && t1 - last.t < 1.0 && !allHits.some(function (h) { return h > last.t + 0.05 && h < t1 - 0.05; })) continue;
+      // サーブ前のボールつき: 最初の打球（サーブ）より前の、ベースライン近くのバウンド。
+      // 打球音を拾えなかった場面で本物のバウンドを消さないよう、2 回目のバウンドなどは打球音では外さない
+      if ((y > 22.3 || y < 2.0) && allHits.length && t1 < allHits[0] - 0.05) continue;
       out.push({ t: t1, u: u1, v: v1, x: x, y: y, call: call(x, y, doubles) });
     }
     return out;
@@ -305,13 +314,13 @@
     const Y = new Float32Array(w * h), m = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) {
       const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
-      Y[i] = (Math.max(r, g, b) - Math.min(r, g, b) < 60) ? (r + g + b) / 3 : 0;
+      Y[i] = Math.min(r, g, b);     // 白線は 3 色とも明るい（クレー・緑・青のコートはどれかの色が暗い）。土で汚れた線も拾える
     }
     const k = Math.max(2, Math.round(w / 240));
     for (let y = k; y < h - k; y++) for (let x = k; x < w - k; x++) {
       const i = y * w + x, v = Y[i];
-      if (v < 150) continue;
-      const hx = v - Math.max(Y[i - k], Y[i + k]) > 25, vy = v - Math.max(Y[i - k * w], Y[i + k * w]) > 25;
+      if (v < 120) continue;
+      const hx = v - Math.max(Y[i - k], Y[i + k]) > 22, vy = v - Math.max(Y[i - k * w], Y[i + k * w]) > 22;
       if (hx || vy) m[i] = 1;
     }
     return m;
@@ -404,5 +413,5 @@
   }
 
   O.autoCourt = autoCourt;
-  O.whiteMask = whiteMask; O._hough = hough;
+  O.whiteMask = whiteMask;
 })(typeof self !== 'undefined' ? self : this);

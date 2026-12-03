@@ -13,3 +13,10 @@
 データ（`tests/data/`）は音量の包絡線と、目で確かめた正解・測定値だけ。試合の動画そのものは入れない（公開リポジトリのため）。
 `BrianGuo011_ball_truth.json` はボール位置の正解（301 コマ、Claude が目で確認・人未確認）。`golf-swing-app/tools/court3d/eval_truth.py` で小さいモデルの F1 を測る。
 新しい試合で正解を作ったら `tests/data/<動画名>_truth.json` を足し、`test_cut.py` に採点を足す。
+
+## 公開データでの評価（ネットが要る・CI では動かさない）
+
+| スクリプト | 何を測るか | 結果（2026-12-03） |
+|---|---|---|
+| `tests/public/eval_bounces.py` | TrackNet の公開テニスデータ（10 試合・95 クリップ・バウンド 523 個）で、`cut/overlay.js` のバウンド検出と IN/OUT。コートは autoCourt で自動（8 試合で取れた） | 打球の時刻あり F1 0.88（前の版 0.63）、なし 0.84（前 0.57）。見つけたバウンドの IN/OUT の一致 0.99 |
+

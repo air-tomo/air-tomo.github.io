@@ -24,9 +24,13 @@ const s = b.map((x) => x.t.toFixed(2) + ' (' + x.x.toFixed(1) + ',' + x.y.toFixe
 check('bounces found', b.length === 3, s);
 check('IN / OUT', b.length === 3 && b[0].call === 'IN' && b[1].call === 'IN' && b[2].call === 'OUT', s);
 check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.length ? b[0].x.toFixed(2) + ', ' + b[0].y.toFixed(2) : '-');
-// 打球なしで 1 秒以内の 2 回目は同じ球のバウンドとして外す
-const b2 = O.findBounces(path(2.0, [1.0, 18.0], 8).concat(path(2.6, [1.2, 20.0], 8)), court, [{ t: 1.2, loud: false }]);
-check('second bounce of the same ball dropped', b2.length === 1, b2.length + ' bounce(s)');
+// 手前の選手が打った球（手前のコートで下へ来て、打たれて上へ速く戻る）はバウンドにしない（打球音がなくても）
+{
+  const p = O.apply(court.H, 1.0, 1.0), tr = [];
+  for (let i = -8; i <= 8; i++) tr.push([+(3 + i / 30).toFixed(4), p[0] + i * 3, i <= 0 ? p[1] + i * 6 : p[1] - i * 40]);
+  const b3 = O.findBounces(tr, court, []);
+  check('near player hit is not a bounce', b3.length === 0, b3.length + ' bounce(s)');
+}
 // 合成画像（緑の地面に白線）からコートの 4 隅を自動で見つける
 {
   const W = 480, Hh = 270, k = 1920 / W;
