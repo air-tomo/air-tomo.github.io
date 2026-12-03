@@ -7,7 +7,8 @@
  *   1. 1 秒ごとのキーフレームを 320×180 の白黒にし、1 秒前から変わった画素の割合をコートの 24 区画ごとに数える（コートの角から）
  *   2. 同じ 1 秒の打球音（数・強さ・音量）
  * の 29 個の数を、時間方向に畳み込む小さなモデル（重みは play_model.js）に入れて、1 秒ごとの「ポイント中」の確率を出す。
- * 確率が 0.6 を超えたところから 0.4 を下回るまでを 1 ポイントとし、前 2 秒・後 3 秒をつける。
+ * 確率が 0.5 を超えたところから 0.3 を下回るまでを 1 ポイントとし、前 2 秒・後 3 秒をつける。2 秒未満の短い山は、
+ * 強い打球音があるときだけ残す（エース・リターンミスなどの短いポイント）。
  *
  * 練習かどうか: 試合ではサーブの位置がポイントごとに左右交互に変わる（デュースサイド・アドサイド）。
  * 各区間の始めにベースライン付近で動いた場所の左右を見て、隣どうしの区間で左右が入れ替わる割合が 0.53 未満なら練習とみなす。
@@ -28,7 +29,7 @@
   const NB = 120;                    // サーブ位置の横方向のヒストグラムのビン数（-6〜6 m）
   const XB = [-9, -4.5, 0, 4.5, 9], YB = [-6, 0, 6.4, 11.885, 17.4, 23.77, 29.8];
   const DW = 5.485, CL = 23.77;      // シングルスコートの半幅・長さ (m)
-  const HI = 0.6, LO = 0.4, MERGE_SEC = 2, MIN_SEC = 2, PRE_SEC = 2, POST_SEC = 3;
+  const HI = 0.5, LO = 0.3, MERGE_SEC = 2, MIN_SEC = 2, PRE_SEC = 2, POST_SEC = 3;
   const PRACTICE_ALT = 0.53;
   const MAX_KEY_GAP = 1.5;           // キーフレームの間隔の中央値がこれより長い動画では使わない（1 秒ごとに見られない）
 
@@ -251,7 +252,8 @@
   }
 
   // ---- 区間 ----
-  function segment(steps, p) {
+  /* loud: 1 秒ごとの強い打球の数（無ければ短い山は全部捨てる） */
+  function segment(steps, p, loud) {
     const segs = [];
     let i = 0;
     while (i < p.length) {
@@ -267,7 +269,12 @@
       const last = merged[merged.length - 1];
       if (last && s[0] - last[1] <= MERGE_SEC) last[1] = s[1]; else merged.push(s.slice());
     });
-    const clips = merged.filter(function (s) { return s[1] - s[0] >= MIN_SEC; })
+    const clips = merged.filter(function (s) {
+      if (s[1] - s[0] >= MIN_SEC) return true;
+      if (!loud) return false;
+      for (let i = 0; i < steps.length; i++) if (steps[i] >= s[0] - 1 && steps[i] <= s[1] + 1 && loud[i] > 0) return true;
+      return false;
+    })
       .map(function (s) { return { start: s[0] - PRE_SEC, end: s[1] + POST_SEC, core: s.slice() }; });
     for (let k = 1; k < clips.length; k++) {
       if (clips[k].start < clips[k - 1].end) { const m = (clips[k].start + clips[k - 1].end) / 2; clips[k - 1].end = m; clips[k].start = m; }
@@ -304,7 +311,7 @@
     const mot = rows.map(function (r) { return r.mot; });
     const aud = audioFeatures(Detect, prep, steps);
     const p = predict(M, inputs(mot, aud));
-    const clips = segment(steps, p);
+    const clips = segment(steps, p, aud.map(function (r) { return r[3]; }));
     const alt = alternation(steps, mot, rows.map(function (r) { return r.hn; }), rows.map(function (r) { return r.hf; }), clips);
     return { p: p, clips: clips, alt: alt, practice: clips.length >= 4 && alt < PRACTICE_ALT };
   }

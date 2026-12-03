@@ -42,7 +42,7 @@ function synth(k) {
   let md = 0;
   for (let t = 0; t < p.length; t++) md = Math.max(md, Math.abs(p[t] - REF.p[t]));
   check('probabilities = Python (public match 002, ' + p.length + ' s)', p.length === REF.p.length && md < 2e-3, 'max diff ' + md.toExponential(2));
-  const clips = Play.segment(REF.steps, p);
+  const clips = Play.segment(REF.steps, p, REF.aud.map(function (r) { return r[3]; }));
   check('public match 002: clips', clips.length >= 28 && clips.length <= 40, clips.length + ' 区間（正解はポイント 23・フォルトのサーブ 12）');
 }
 
@@ -53,6 +53,10 @@ function synth(k) {
   const c = Play.segment(steps, p);
   check('segment: hysteresis + 2 s pre / 3 s post', c.length === 1 && c[0].start === 8 && c[0].end === 28,
     JSON.stringify(c.map(function (x) { return [x.start, x.end]; })) + '（40 秒の 1 秒だけの山は短すぎて外す）');
+  const loud = steps.map(function (s) { return s === 40 ? 1 : 0; });
+  const c2 = Play.segment(steps, p, loud);
+  check('segment: a short peak with a loud hit is kept (ace / return error)', c2.length === 2 && c2[1].start === 38 && c2[1].end === 43,
+    JSON.stringify(c2.map(function (x) { return [x.start, x.end]; })));
   // サーブの左右: 区間ごとに手前の左右へ動きを入れる
   const N = 60, mot = [], hn = [], hf = [];
   for (let s = 0; s < N; s++) { mot.push(new Float32Array(25)); hn.push(new Int32Array(Play.NB)); hf.push(new Int32Array(Play.NB)); }
