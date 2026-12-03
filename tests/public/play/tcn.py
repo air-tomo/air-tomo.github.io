@@ -2,10 +2,11 @@ import numpy as np,json,sys,torch,torch.nn as nn
 from train2 import labels
 from train import auc
 torch.set_num_threads(4)
-def base(n,ball=False):
+def base(n,ball=False,extra=False):
     d=np.load(f'F{n}.npz');m=d['mot'];a=d['aud'].copy()
     m=np.log1p(m/(np.median(m[:,-1])+1e-4));a[:,2]=a[:,2]-np.median(a[:,2])
     x=[m,a]
+    if extra: x.append(np.abs(np.r_[np.zeros((1,25)),np.diff(m,axis=0)]))   # change of motion from 1 s before
     if ball:
         from ballfeat import bfeat
         B=bfeat(n,d['steps'],d['corners']);x.append(B[:,:7] if B is not None else np.zeros((len(m),7)))

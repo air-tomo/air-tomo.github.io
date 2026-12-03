@@ -22,7 +22,7 @@ for k in range(1,3):
     mot=list(((np.array([(dd&m).sum() for m in ms]))/area))+[float((dd&~ov).mean())]
     d2=np.abs(b-a)>25
     rows.append({'mot':[float(x) for x in mot],'hn':np.bincount(bn[d2&near],minlength=120).tolist(),'hf':np.bincount(bn[d2&far],minlength=120).tolist()})
-d=np.load('F002.npz');x,_=tcn.base('002')
+d=np.load('F002.npz');x,_=tcn.base('002',extra=True)
 M=json.load(open('play_model.json'));nets=[]
 for s in range(len(M['nets'])):
     net=tcn.Net(x.shape[1]);net.load_state_dict(torch.load(f'final{s}.pt'));net.eval();nets.append(net)

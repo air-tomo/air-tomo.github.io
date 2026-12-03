@@ -58,9 +58,10 @@ function synth(k) {
   check('segment: a short peak with a loud hit is kept (ace / return error)', c2.length === 2 && c2[1].start === 38 && c2[1].end === 43,
     JSON.stringify(c2.map(function (x) { return [x.start, x.end]; })));
   // サーブの左右: 区間ごとに手前の左右へ動きを入れる
-  const N = 60, mot = [], hn = [], hf = [];
+  const N = 140, mot = [], hn = [], hf = [];
   for (let s = 0; s < N; s++) { mot.push(new Float32Array(25)); hn.push(new Int32Array(Play.NB)); hf.push(new Int32Array(Play.NB)); }
-  const clips = [0, 10, 20, 30, 40, 50].map(function (s) { return { start: s + 1, end: s + 8 }; });
+  // 20 秒ごとのポイント（サーブ 20 秒間隔）
+  let clips = [0, 20, 40, 60, 80, 100].map(function (s) { return { start: s + 1, end: s + 8 }; });
   const put = function (alternate) {
     for (let s = 0; s < N; s++) { mot[s].fill(0); hn[s].fill(0); hf[s].fill(0); }
     clips.forEach(function (c, k) {
@@ -74,6 +75,22 @@ function synth(k) {
   put(false);
   const a2 = Play.alternation(steps2, mot, hn, hf, clips);
   check('alternation: match (left/right every point) vs practice (same side)', a1 > 0.9 && a2 < 0.1, a1.toFixed(2) + ' / ' + a2.toFixed(2) + '（閾値 ' + Play.PRACTICE_ALT + '）');
+  // フォルトの後の 2nd サーブ（12 秒後に同じ側）は数えない
+  const pts = clips;
+  clips = [];
+  pts.forEach(function (c, k) { clips.push(c); if (k === 2) clips.push({ start: c.start + 12, end: c.start + 17 }); });
+  const put2 = function () {
+    for (let s = 0; s < N; s++) { mot[s].fill(0); hn[s].fill(0); hf[s].fill(0); }
+    let k = 0;
+    clips.forEach(function (c, i) {
+      if (i > 0 && c.start - clips[i - 1].start < 18) k--;   // 同じ側からもう一度
+      const right = k % 2 === 0; k++;
+      for (let j = c.start; j < c.start + 3; j++) { mot[j][right ? 2 : 1] = 0.3; hn[j][right ? 90 : 30] = 50; }
+    });
+  };
+  put2();
+  const a3 = Play.alternation(steps2, mot, hn, hf, clips);
+  check('alternation: a 2nd serve from the same side after a fault is not counted', a3 > 0.9, a3.toFixed(2));
 }
 
 // ---- 3. ブラウザ ----

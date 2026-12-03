@@ -26,8 +26,10 @@ class Vid2:
     def side_grid(s,start):
         i0=int(np.searchsorted(s.st,start+1.0));w=s.mot[max(0,i0-1):i0+2].sum(0)
         return np.sign((w[2]-w[1]) if (w[1]+w[2])>(w[21]+w[22]) else -(w[22]-w[21]))
-def alt(s):
-    x=[s[i]!=s[i-1] for i in range(1,len(s)) if s[i] and s[i-1]];return np.mean(x) if len(x)>=2 else 1.0
+def alt(s,starts=None,gap=18):
+    # pairs that start within `gap` s may be a fault and the 2nd serve from the same side: not counted
+    ok=lambda i: starts is None or starts[i]-starts[i-1]>=gap
+    x=[s[i]!=s[i-1] for i in range(1,len(s)) if s[i] and s[i-1] and ok(i)];return np.mean(x) if len(x)>=2 else 1.0
 NB=120  # gx histogram bins over [-6,6)
 class Vid3(Vid2):
     """per-step histograms of gx for changed pixels (thr 25) in near/far zones: what the app can keep while streaming"""

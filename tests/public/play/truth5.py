@@ -44,7 +44,7 @@ def build(n,dbg=False):
     # board shown without pulse but with new minimap shots -> point the pulse missed
     import os
     mp=f'mm{n}.json'
-    if False and os.path.exists(mp):
+    if os.path.exists(mp):
         ev=[e for e in json.load(open(mp))['ev'] if e[1]!='blue']
         runs=[];i=0
         while i<F:
@@ -57,9 +57,9 @@ def build(n,dbg=False):
         allseg=pts+faults
         for a,b in runs:
             if any(x[0]-1.5<b and x[1]+1.5>a for x in allseg): continue
-            E=[e[0] for e in ev if a-0.5<=e[0]<=b+4]
-            if E: pts.append([a,max(b,max(E)+1.0)])
-        pts.sort()
+            # a fault serve never becomes a live rally, so the board shows without pulsing; SwingVision marks it with a ring
+            if any(e[1]=='ring' and a-0.5<=e[0]<=b+3 for e in ev): faults.append([a,b])
+        faults.sort()
     return {'video':n,'points':pts,'faults':faults,'kind':'match' if len(pts)>=5 else 'practice','src':'pulse'}
 if __name__=='__main__':
     for n in [a for a in sys.argv[1:] if not a.startswith('-')]:

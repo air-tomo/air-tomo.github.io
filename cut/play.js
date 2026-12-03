@@ -6,16 +6,18 @@
  * 区切りがずれやすい。そこで、
  *   1. 1 秒ごとのキーフレームを 320×180 の白黒にし、1 秒前から変わった画素の割合をコートの 24 区画ごとに数える（コートの角から）
  *   2. 同じ 1 秒の打球音（数・強さ・音量）
- * の 29 個の数を、時間方向に畳み込む小さなモデル（重みは play_model.js）に入れて、1 秒ごとの「ポイント中」の確率を出す。
- * 確率が 0.5 を超えたところから 0.3 を下回るまでを 1 ポイントとし、前 2 秒・後 3 秒をつける。2 秒未満の短い山は、
- * 強い打球音があるときだけ残す（エース・リターンミスなどの短いポイント）。
+ *   3. 1 の 1 秒前からの変化の大きさ
+ * の 54 個の数を、時間方向に畳み込む小さなモデル（重みは play_model.js、8 つの平均）に入れて、1 秒ごとの「ポイント中」の確率を出す。
+ * 確率が 0.5 を超えたところから 0.3 を下回るまでを 1 区間とし、前 2 秒・後 3 秒をつける。2 秒未満の短い山は、
+ * 強い打球音があるときだけ残す（エース・リターンミスなどの短いポイント）。フォルトのサーブも 1 区間になる。
  *
  * 練習かどうか: 試合ではサーブの位置がポイントごとに左右交互に変わる（デュースサイド・アドサイド）。
- * 各区間の始めにベースライン付近で動いた場所の左右を見て、隣どうしの区間で左右が入れ替わる割合が 0.53 未満なら練習とみなす。
+ * 各区間の始めにベースライン付近で動いた場所の左右を見て、隣どうしの区間で左右が入れ替わる割合が 0.65 未満なら練習とみなす
+ * （始まりが 18 秒未満しか離れていない組は、フォルトの後の 2nd サーブで同じ側かもしれないので数えない）。
  *
  * 精度（公開されている一般の人の試合 11 本＋練習 2 本、学習に使っていない動画で評価。tests/public/play/README.md）:
- *   ポイントごとに 1 区間で過不足なく切り出せた割合 82%（打球音だけの方法は 58%）、
- *   区間ごとの「ポイント／ポイントでない（練習）」の正解率 92%（同 47%）、練習 2 本はどちらも練習と判定。
+ *   ポイントごとに 1 区間で過不足なく切り出せた割合 92.5%（打球音だけの方法は 66%）、
+ *   区間ごとの「サーブを含む（ポイント・フォルト）／含まない（練習・余計）」の正解率 95.5%（同 56%）、練習 2 本はどちらも練習と判定。
  * tests/public/play/ の Python と同じ計算（同じ入力なら同じ結果、tests/test_play.js で照合）。
  * 撮り方が想定と大きく違ってポイントをほとんど見つけられないとき（打球音の方法の 3 割未満）や、コートが見つからないときは、
  * 打球音だけの方法に戻る（cut/app.js）。
@@ -30,7 +32,8 @@
   const XB = [-9, -4.5, 0, 4.5, 9], YB = [-6, 0, 6.4, 11.885, 17.4, 23.77, 29.8];
   const DW = 5.485, CL = 23.77;      // シングルスコートの半幅・長さ (m)
   const HI = 0.5, LO = 0.3, MERGE_SEC = 2, MIN_SEC = 2, PRE_SEC = 2, POST_SEC = 3;
-  const PRACTICE_ALT = 0.53;
+  const PRACTICE_ALT = 0.65;
+  const SAME_SERVE_GAP = 18;         // 前の区間の始めからこれ未満で始まる区間は、フォルト後の 2nd サーブ（同じ側）かもしれないので数えない
   const MAX_KEY_GAP = 1.5;           // キーフレームの間隔の中央値がこれより長い動画では使わない（1 秒ごとに見られない）
 
   // ---- 幾何 ----
@@ -239,14 +242,18 @@
     });
     return p;
   }
-  /* 動き (T×25) と打球音 (T×4) をモデルの入力にする: 動きは動画全体の中央値で割って log(1+x)、音量は中央値を引く */
+  /* 動き (T×25) と打球音 (T×4) をモデルの入力にする: 動きは動画全体の中央値で割って log(1+x)、音量は中央値を引く。
+     続けて、動き 25 個の 1 秒前からの変化の大きさ（最初の 1 秒は 0）。モデルは先頭から自分の入力の数だけ使う */
   function inputs(mot, aud) {
     const base = median(mot.map(function (r) { return r[24]; })) + 1e-4;
     const am = median(aud.map(function (r) { return r[2]; }));
+    let prev = null;
     return mot.map(function (r, t) {
-      const x = new Array(29);
+      const x = new Array(54);
       for (let k = 0; k < 25; k++) x[k] = Math.log1p(r[k] / base);
       x[25] = aud[t][0]; x[26] = aud[t][1]; x[27] = aud[t][2] - am; x[28] = aud[t][3];
+      for (let k = 0; k < 25; k++) x[29 + k] = prev ? Math.abs(x[k] - prev[k]) : 0;
+      prev = x;
       return x;
     });
   }
@@ -300,7 +307,7 @@
     });
     const alt = function (s) {
       let n = 0, k = 0;
-      for (let i = 1; i < s.length; i++) if (s[i] && s[i - 1]) { n++; if (s[i] !== s[i - 1]) k++; }
+      for (let i = 1; i < s.length; i++) if (s[i] && s[i - 1] && clips[i].start - clips[i - 1].start >= SAME_SERVE_GAP) { n++; if (s[i] !== s[i - 1]) k++; }
       return n >= 2 ? k / n : 1;
     };
     return (alt(pix) + alt(grid)) / 2;
@@ -411,7 +418,7 @@
   }
 
   const Play = {
-    GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT,
+    GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, SAME_SERVE_GAP: SAME_SERVE_GAP,
     homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
     predict: predict, segment: segment, alternation: alternation, fromFeatures: fromFeatures, analyze: analyze
   };
