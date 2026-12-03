@@ -27,5 +27,24 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
 // 打球なしで 1 秒以内の 2 回目は同じ球のバウンドとして外す
 const b2 = O.findBounces(path(2.0, [1.0, 18.0], 8).concat(path(2.6, [1.2, 20.0], 8)), court, [{ t: 1.2, loud: false }]);
 check('second bounce of the same ball dropped', b2.length === 1, b2.length + ' bounce(s)');
+// 合成画像（緑の地面に白線）からコートの 4 隅を自動で見つける
+{
+  const W = 480, Hh = 270, k = 1920 / W;
+  const truth = [[-209, 938], [1905, 940], [1163, 355], [657, 347]];
+  const Hc = O.homography(O.CORNERS, truth.map((p) => [p[0] / k, p[1] / k]));
+  const img = new Uint8ClampedArray(W * Hh * 4);
+  for (let i = 0; i < W * Hh; i++) { img[i * 4] = 60; img[i * 4 + 1] = 110; img[i * 4 + 2] = 70; img[i * 4 + 3] = 255; }
+  const L = 23.77, D = 5.485, S = 4.115, SV = 6.40;
+  const segs = [[-D, 0, D, 0], [-D, L, D, L], [-D, 0, -D, L], [D, 0, D, L], [-S, 0, -S, L], [S, 0, S, L],
+    [-S, L / 2 - SV, S, L / 2 - SV], [-S, L / 2 + SV, S, L / 2 + SV], [0, L / 2 - SV, 0, L / 2 + SV]];
+  for (const l of segs) for (let j = 0; j <= 2000; j++) {
+    const p = O.apply(Hc, l[0] + (l[2] - l[0]) * j / 2000, l[1] + (l[3] - l[1]) * j / 2000);
+    const x = Math.round(p[0]), y = Math.round(p[1]);
+    if (x >= 0 && y >= 0 && x < W && y < Hh) { const i = (y * W + x) * 4; img[i] = img[i + 1] = img[i + 2] = 235; }
+  }
+  const r = O.autoCourt(img, W, Hh);
+  const err = r && r.corners ? Math.max(...r.corners.map((c, i) => Math.hypot(c[0] - truth[i][0], c[1] - truth[i][1]))) : Infinity;
+  check('auto court corners', err < 40, r ? 'score ' + r.score.toFixed(2) + ' err ' + err.toFixed(0) + 'px' : 'null');
+}
 console.log('test_overlay:', fails.length ? 'NG ' + fails.join(', ') : 'OK');
 process.exit(fails.length ? 1 : 0);

@@ -266,6 +266,15 @@
   .track-pick li { padding: 10px 0; border-bottom: 1px solid var(--line); }
   .track-pick label { display: block; }
   #stepReview { padding-bottom: 170px; }
+  .hl-bar { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+  .hl-bar[hidden] { display: none; }
+  .hl-bar #hlPos { font-size: 13px; font-weight: 800; color: var(--accent); }
+  .hl-btns { display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; }
+  .hl-btns .chip { margin: 0; justify-content: center; }
+  #hlToggle.on { background: var(--accent); color: var(--accent-text); }
+  .hl-start { padding-top: 0; }
+  .hl-start .primary { margin-top: 0; }
+  .clip.playing { scroll-margin-top: 260px; }
   .track-pick input { margin-right: 6px; accent-color: var(--accent); }
   .calib { position: fixed; inset: 0; z-index: 12; background: var(--bg); display: flex; flex-direction: column; padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
   .calib[hidden] { display: none; }
@@ -400,6 +409,15 @@
         <div class="now" id="nowPlaying"></div>
       </div>
     </div>
+    <div class="hl-bar" id="hlBar" hidden>
+      <span id="hlPos"></span>
+      <div class="hl-btns">
+        <button type="button" class="chip" id="hlPrev" aria-label="前のポイント">◀</button>
+        <button type="button" class="chip" id="hlToggle">このポイントを外す</button>
+        <button type="button" class="chip" id="hlNext" aria-label="次のポイント">▶</button>
+      </div>
+    </div>
+    <div class="panel tennis-only hl-start"><button type="button" class="primary" id="playAllBtnTop">▶ ハイライトを再生</button></div>
     <div class="meta" id="matchMeta"></div>
     <div class="match-title" id="matchTitle"></div>
     <div class="stats" id="summary"></div>

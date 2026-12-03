@@ -73,15 +73,16 @@
     const a = (n * stv - st * sv) / Math.max(1e-12, n * stt - st * st);
     return [a, (sv - a * st) / n];
   }
-  function call(x, y) {
+  function call(x, y, doubles) {
     if (Math.abs(y - NET_Y) < 0.8) return 'NET';
-    return Math.abs(x) <= HALF_S && y >= 0 && y <= L ? 'IN' : 'OUT';
+    return Math.abs(x) <= (doubles ? HALF_D : HALF_S) && y >= 0 && y <= L ? 'IN' : 'OUT';
   }
   /*
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  function findBounces(track, court, hits) {
+  function findBounces(track, court, hits, opts) {
+    const doubles = !!(opts && opts.doubles);
     const P = clean(track), out = [];
     const loud = hits.filter(function (h) { return h.loud; }).map(function (h) { return h.t; });
     const allHits = hits.map(function (h) { return h.t; });
@@ -114,7 +115,7 @@
         }
       }
       const g = apply(court.Hinv, u1, v1), x = g[0], y = g[1];
-      if (Math.abs(x) > 5.0 || y < -1.5 || y > 25.0) continue;                           // コートの外の動き
+      if (Math.abs(x) > (doubles ? 6.4 : 5.0) || y < -1.5 || y > 25.0) continue;                           // コートの外の動き
       if (out.length && t1 - out[out.length - 1].t < 0.4) continue;
       // サーブ前のボールつき: ベースライン近くで、最後の打球から 1.3 秒以上
       const prev = allHits.filter(function (h) { return h < t1 - 0.05; });
@@ -122,7 +123,7 @@
       // 同じ球の 2 回目のバウンド（間に打球がない 1 秒以内）
       const last = out[out.length - 1];
       if (last && t1 - last.t < 1.0 && !allHits.some(function (h) { return h > last.t + 0.05 && h < t1 - 0.05; })) continue;
-      out.push({ t: t1, u: u1, v: v1, x: x, y: y, call: call(x, y) });
+      out.push({ t: t1, u: u1, v: v1, x: x, y: y, call: call(x, y, doubles) });
     }
     return out;
   }
@@ -283,4 +284,125 @@
     clean: clean, findBounces: findBounces, call: call, drawFrame: drawFrame, render: render };
   if (typeof module !== 'undefined' && module.exports) module.exports = Overlay;
   else root.Overlay = Overlay;
+})(typeof self !== 'undefined' ? self : this);
+
+/*
+ * コートの自動検出: 1 枚のフレームから白線を拾い、直線を見つけて、コートの線の図と一番よく重なる射影変換を探す。
+ * 横向きの線 2 本（ベースライン・サービスラインのどれか）と、斜めの線 2 本（サイドラインのどれか）の組み合わせを全部試し、
+ * 図の線を画面に写したときに白線の上に乗る割合で選ぶ。戻り値: ダブルスの 4 隅（1920x1080 換算）と score、見つからなければ null
+ */
+(function (root) {
+  'use strict';
+  const O = typeof module !== 'undefined' && module.exports && module.exports.homography ? module.exports : root.Overlay;
+  const L = 23.77, D = 5.485, S = 4.115, SV = 6.40;
+  const HL = [0, L / 2 - SV, L / 2 + SV, L];                 // 横の線（手前ベースライン・手前/奥サービスライン・奥ベースライン）
+  const VL = [-D, -S, S, D];                                 // サイドライン
+  const MODEL = [[-D, 0, D, 0], [-D, L, D, L], [-D, 0, -D, L], [D, 0, D, L], [-S, 0, -S, L], [S, 0, S, L],
+    [-S, L / 2 - SV, S, L / 2 - SV], [-S, L / 2 + SV, S, L / 2 + SV], [0, L / 2 - SV, 0, L / 2 + SV]];
+
+  /* rgba（w x h）→ 白線の画素（明るく色が薄く、両隣より明るい細い線） */
+  function whiteMask(rgba, w, h) {
+    const Y = new Float32Array(w * h), m = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
+      Y[i] = (Math.max(r, g, b) - Math.min(r, g, b) < 60) ? (r + g + b) / 3 : 0;
+    }
+    const k = Math.max(2, Math.round(w / 240));
+    for (let y = k; y < h - k; y++) for (let x = k; x < w - k; x++) {
+      const i = y * w + x, v = Y[i];
+      if (v < 150) continue;
+      const hx = v - Math.max(Y[i - k], Y[i + k]) > 25, vy = v - Math.max(Y[i - k * w], Y[i + k * w]) > 25;
+      if (hx || vy) m[i] = 1;
+    }
+    return m;
+  }
+
+  /* ハフ変換で直線（rho, theta）を強い順に */
+  function hough(m, w, h, maxLines) {
+    const NT = 180, diag = Math.ceil(Math.hypot(w, h)), NR = diag * 2;
+    const acc = new Uint32Array(NT * NR), cs = [], sn = [];
+    for (let t = 0; t < NT; t++) { cs.push(Math.cos(t * Math.PI / NT)); sn.push(Math.sin(t * Math.PI / NT)); }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!m[y * w + x]) continue;
+      for (let t = 0; t < NT; t++) acc[t * NR + Math.round(x * cs[t] + y * sn[t]) + diag]++;
+    }
+    const lines = [], minVotes = Math.round(w / 12);
+    for (let n = 0; n < maxLines * 4 && lines.length < maxLines; n++) {
+      let best = 0, bi = -1;
+      for (let i = 0; i < acc.length; i++) if (acc[i] > best) { best = acc[i]; bi = i; }
+      if (best < minVotes) break;
+      const t = Math.floor(bi / NR), r = bi % NR - diag;
+      // 近い線をまとめて消す
+      for (let dt = -6; dt <= 6; dt++) for (let dr = -8; dr <= 8; dr++) {
+        const tt = (t + dt + NT) % NT, rr = (dt + t < 0 || dt + t >= NT ? -r : r) + dr + diag;
+        if (rr >= 0 && rr < NR) acc[tt * NR + rr] = 0;
+      }
+      lines.push({ theta: t * Math.PI / NT, rho: r, votes: best });
+    }
+    return lines;
+  }
+  function meet(a, b) {
+    const d = Math.cos(a.theta) * Math.sin(b.theta) - Math.sin(a.theta) * Math.cos(b.theta);
+    if (Math.abs(d) < 1e-6) return null;
+    return [(a.rho * Math.sin(b.theta) - b.rho * Math.sin(a.theta)) / d, (b.rho * Math.cos(a.theta) - a.rho * Math.cos(b.theta)) / d];
+  }
+
+  function score(H, m, w, h) {
+    let on = 0, n = 0;
+    for (const l of MODEL) {
+      const steps = 40;
+      for (let k = 0; k <= steps; k++) {
+        const p = O.apply(H, l[0] + (l[2] - l[0]) * k / steps, l[1] + (l[3] - l[1]) * k / steps);
+        const x = Math.round(p[0]), y = Math.round(p[1]);
+        if (!(x >= 1 && y >= 1 && x < w - 1 && y < h - 1)) continue;
+        n++;
+        if (m[y * w + x] || m[y * w + x + 1] || m[y * w + x - 1] || m[(y + 1) * w + x] || m[(y - 1) * w + x]) on++;
+      }
+    }
+    return n < 120 ? 0 : on / n * Math.min(1, n / 250);
+  }
+
+  function autoCourt(rgba, w, h) {
+    const m = whiteMask(rgba, w, h);
+    const lines = hough(m, w, h, 24);
+    // 横向き（|傾き| < 約 20°）と、それ以外（サイドライン）
+    const horiz = lines.filter(function (l) { return Math.abs(l.theta - Math.PI / 2) < 0.35; });
+    const side = lines.filter(function (l) { return Math.abs(l.theta - Math.PI / 2) >= 0.35; });
+    let best = null;
+    for (let a = 0; a < horiz.length; a++) for (let b = 0; b < horiz.length; b++) {
+      if (a === b) continue;
+      const ha = horiz[a], hb = horiz[b];
+      // a が画面の上（奥）
+      if (ha.rho / Math.sin(ha.theta) >= hb.rho / Math.sin(hb.theta)) continue;
+      for (let c = 0; c < side.length; c++) for (let d = 0; d < side.length; d++) {
+        if (c === d) continue;
+        const pts = [meet(hb, side[c]), meet(hb, side[d]), meet(ha, side[d]), meet(ha, side[c])];
+        if (pts.some(function (p) { return !p || Math.abs(p[0]) > 4 * w || Math.abs(p[1]) > 4 * h; })) continue;
+        if (pts[0][0] >= pts[1][0] || pts[3][0] >= pts[2][0]) continue;     // c が左
+        for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {          // 横: 手前 HL[i]、奥 HL[j]
+          for (let p = 0; p < 4; p++) for (let q = p + 1; q < 4; q++) {      // 縦: 左 VL[p]、右 VL[q]
+            if (VL[q] - VL[p] < 2) continue;
+            const H = O.homography([[VL[p], HL[i]], [VL[q], HL[i]], [VL[q], HL[j]], [VL[p], HL[j]]], pts);
+            if (!H) continue;
+            // 写したコートが、画面の中でそれらしい大きさ・形か（点に潰れた解などを除く）
+            const cq = O.CORNERS.map(function (cc) { return O.apply(H, cc[0], cc[1]); });
+            const farW = cq[2][0] - cq[3][0], nearW = cq[1][0] - cq[0][0];
+            if (!(farW > 0.15 * w && nearW >= farW && cq[3][1] > -0.1 * h && cq[2][1] > -0.1 * h)) continue;
+            // 手前の 2 角は奥の 2 角より十分下、ベースラインはほぼ水平、サイドラインは奥へすぼまる
+            if (Math.min(cq[0][1], cq[1][1]) - Math.max(cq[2][1], cq[3][1]) < 0.2 * h) continue;
+            if (Math.abs(cq[0][1] - cq[1][1]) > 0.12 * h || Math.abs(cq[2][1] - cq[3][1]) > 0.08 * h) continue;
+            if (!(cq[0][0] < cq[3][0] && cq[1][0] > cq[2][0])) continue;
+            const sc = score(H, m, w, h);
+            if (!best || sc > best.score) best = { score: sc, H: H };
+          }
+        }
+      }
+    }
+    if (!best || best.score < 0.5) return best ? { score: best.score, corners: null } : null;
+    const k = 1920 / w;
+    return { score: best.score, corners: O.CORNERS.map(function (c) { const p = O.apply(best.H, c[0], c[1]); return [p[0] * k, p[1] * k]; }) };
+  }
+
+  O.autoCourt = autoCourt;
+  O.whiteMask = whiteMask; O._hough = hough;
 })(typeof self !== 'undefined' ? self : this);
