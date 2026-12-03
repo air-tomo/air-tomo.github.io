@@ -81,6 +81,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
+  const BP = { ref: 100, th: 250, up: 600, hitWin: 0.08 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ
   function findBounces(track, court, hits, opts) {
     const doubles = !!(opts && opts.doubles);
     const P = clean(track), out = [];
@@ -92,20 +93,27 @@
       for (let j = i; j >= 0 && j < P.length && Math.abs(P[j][0] - P[i][0]) <= 0.16; j += side) q.push(P[j]);
       return q.length >= 3 ? fit(q, 2)[0] : null;
     };
+    // 画面上の速さを、その場所のコートの大きさ（1m が何画素か）で割って m/s 相当にする（奥のバウンドは画面上で小さい）
+    const ppm = function (m) {
+      const g = apply(court.Hinv, m[1], m[2]), a = apply(court.H, g[0] - 0.5, g[1]), b = apply(court.H, g[0] + 0.5, g[1]);
+      return Math.max(5, Math.hypot(b[0] - a[0], b[1] - a[1]));
+    };
     const sc = P.map(function (m, i) {
       const sa = slope(i, -1), sb = slope(i, 1);
-      return sa === null || sb === null ? { s: 0 } : { s: sa - sb, after: sb };
+      if (sa === null || sb === null) return { s: 0 };
+      const k = BP.ref / ppm(m);
+      return { s: (sa - sb) * k, after: sb * k };
     });
     const cand = [];
     for (let i = 0; i < P.length; i++) {
       const m = P[i];
-      if (!(sc[i].s > 300)) continue;
+      if (!(sc[i].s > BP.th)) continue;
       let peak = true;
       for (let j = Math.max(0, i - 3); j <= Math.min(P.length - 1, i + 3); j++) if (sc[j].s > sc[i].s) peak = false;
       if (!peak) continue;
-      if (allHits.some(function (h) { return Math.abs(m[0] - h) < 0.08; })) continue;           // ラケットで打った瞬間
+      if (allHits.some(function (h) { return Math.abs(m[0] - h) < BP.hitWin; })) continue;           // ラケットで打った瞬間
       // 手前のコートで、跳ねた直後に上（奥）へ速く動くのは手前の選手の打球
-      if (sc[i].after < -600 && apply(court.Hinv, m[1], m[2])[1] < NET_Y) continue;
+      if (sc[i].after < -BP.up && apply(court.Hinv, m[1], m[2])[1] < NET_Y) continue;
       cand.push(i);
     }
     const picked = [];
@@ -127,7 +135,7 @@
         }
       }
       const g = apply(court.Hinv, u1, v1), x = g[0], y = g[1];
-      if (Math.abs(x) > (doubles ? 6.4 : 5.0) || y < -1.5 || y > 25.0) continue;                           // コートの外の動き
+      if (Math.abs(x) > (doubles ? 8 : 7) || y < -6 || y > 30) continue;                           // コートの外の動き
       if (out.length && t1 - out[out.length - 1].t < 0.4) continue;
       // サーブ前のボールつき: 最初の打球（サーブ）より前の、ベースライン近くのバウンド。
       // 打球音を拾えなかった場面で本物のバウンドを消さないよう、2 回目のバウンドなどは打球音では外さない
@@ -289,7 +297,7 @@
     return { blob: new Blob([target.buffer], { type: 'video/mp4' }), duration: outT };
   }
 
-  const Overlay = { CORNERS: CORNERS, homography: homography, apply: apply, invert: invert, courtFromCorners: courtFromCorners,
+  const Overlay = { _bp: BP, CORNERS: CORNERS, homography: homography, apply: apply, invert: invert, courtFromCorners: courtFromCorners,
     clean: clean, findBounces: findBounces, call: call, drawFrame: drawFrame, render: render };
   if (typeof module !== 'undefined' && module.exports) module.exports = Overlay;
   else root.Overlay = Overlay;

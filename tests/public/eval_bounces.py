@@ -46,8 +46,8 @@ for(const mode of ['gthits','nohits']){
   const g=d.split('/').slice(-2)[0];if(!best[g])continue;const court=O.courtFromCorners(best[g].corners);
   const L=fs.readFileSync(d+'/Label.csv','utf8').trim().split('\n').slice(1).map(l=>l.split(','));
   const track=[],gt=[],hits=[];
-  L.forEach((r,i)=>{const t=i/30,v=r[1]==='1'&&r[2]!=='';track.push(v?[t,+r[2]*1.5,+r[3]*1.5]:[t,null,null]);
-   if(r[4]==='2'&&v)gt.push([t,+r[2]*1.5,+r[3]*1.5]);if(r[4]==='1')hits.push({t,loud:false});});
+  L.forEach((r,i)=>{const t=i/30,v=r[1]!=='0'&&r[2]!=='';track.push(v?[t,+r[2]*1.5,+r[3]*1.5]:[t,null,null]);
+   if(r[4]==='2'&&v&&!(gt.length&&t-gt[gt.length-1][0]<0.15))gt.push([t,+r[2]*1.5,+r[3]*1.5]);if(r[4]==='1')hits.push({t,loud:false});});
   const B=O.findBounces(track,court,mode==='nohits'?[]:hits),used=new Set();
   for(const b of B){const k=gt.findIndex((x,j)=>!used.has(j)&&Math.abs(x[0]-b.t)<=0.1);
    if(k<0){FP++;continue;}used.add(k);TP++;const q=O.apply(court.Hinv,gt[k][1],gt[k][2]);n++;if(O.call(q[0],q[1],false)===b.call)ok++;}
