@@ -32,13 +32,14 @@ FAULT_LOUDER_DB = 7.0  # 1st がこれより大きければ、後ろはセカン
 LOUD_BELOW_TOP_DB = 6.0  # 大きな打球: 動画内の打球の上位 10% の音量から、これ以内
 SERVE_PAUSE_SEC = 9.0  # ラリー中、手前の選手は 2〜4 秒ごとに打つ（弱い打球が続いても 8 秒未満だった）
 PRE_SERVE_SEC = 1.6  # 新しいポイントの大きな打球の直前、これ以内の小さな音は奥の選手のサーブとして残す
+JOIN_GAP_SEC = 6.0  # ラリー内の間（打球を拾えなかったとき）はこれ以下。ポイントの間はダブルスでもこれより長い
 RALLY_TAIL_SEC = 2.5  # 最後の大きな打球のあと、これ以内の小さな音は前のポイントの続き（奥の選手の最後の打球）
 
 
 @dataclass
 class TennisSettings:
     pre_sec: float = 1.5  # サーブの何秒前から残すか（トスからサーブを打つまで）
-    post_sec: float = 3.5  # 最後の打球の何秒後まで残すか（ボールがアウト・ネットになるところまで。奥の選手の最後の打球は音が小さく拾えないこともある）
+    post_sec: float = 3.0  # 最後の打球の何秒後まで残すか（ボールがアウト・ネットになるところまで。奥の選手の最後の打球は音が小さく拾えないこともある）
     sensitivity: int = 7  # 1(鈍い)〜10(敏感)。遠い側の選手の打球も拾うため、ゴルフより少し高め
     max_shot_gap_sec: float = 5.0  # 打球の間隔がこれ以下なら同じラリー（ロブや、奥の選手の小さな打球を拾えなかった場合を考えて長め）
     min_hits: int = 2  # ラリーとみなす最少の打球数（サーブ＋リターン）
@@ -152,7 +153,24 @@ def find_points(times, strengths, settings, levels=None):
         if keep:
             points.append({"start": part["start"], "end": part["end"], "hits": part["hits"], "parts": [part]})
         i += 1
-    return points
+    return _join_points(points)
+
+
+def _join_points(points):
+    """打球の間が 5 秒を少し超えただけで分かれたラリーを 1 つのポイントに戻す（フォルト→セカンドはそのまま）。"""
+    out = []
+    for p in points:
+        q = out[-1] if out else None
+        if q and len(p["parts"]) == 1 and p["start"] - q["end"] <= JOIN_GAP_SEC:
+            last = q["parts"][-1]
+            q["end"] = last["end"] = p["end"]
+            q["hits"] += p["hits"]
+            last["hits"] += p["hits"]
+        elif q and p["hits"] == 1 and p["start"] - q["end"] < 8:
+            pass  # ポイントが終わって 8 秒以内の 1 打だけ（ボールを返す音など）。次のサーブには早すぎる
+        else:
+            out.append(p)
+    return out
 
 
 def _part_name(point, part_index):
@@ -169,10 +187,17 @@ def build_segments(points, duration, settings):
         for ki, part in enumerate(p["parts"]):
             start = max(0.0, part["start"] - settings.pre_sec)
             end = min(duration, part["end"] + settings.post_sec)
-            if segments and start - segments[-1][1] < settings.merge_gap_sec:
+            same_point = bool(members) and members[-1][-1][0] == pi
+            if segments and same_point and start - segments[-1][1] < settings.merge_gap_sec:
                 segments[-1][1] = max(segments[-1][1], end)
                 members[-1].append((pi, ki))
             else:
+                # 別のポイントはつなげない。余白が重なるときは、前の最後の打球と次の最初の打球の真ん中で分ける
+                if segments and start < segments[-1][1]:
+                    pk = members[-1][-1]
+                    cut = (points[pk[0]]["parts"][pk[1]]["end"] + part["start"]) / 2
+                    segments[-1][1] = min(segments[-1][1], cut)
+                    start = max(start, cut)
                 segments.append([start, end])
                 members.append([(pi, ki)])
     labels = []

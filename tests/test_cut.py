@@ -79,5 +79,23 @@ def ign_score(v, max_false):
 ign_score("IMG_4562", 0)
 ign_score("IMG_8428", 1)
 
+
+def boundary(v, min_iou):
+    """切り抜きの細かさ: 1 つの区間に正解ポイントが 2 つ以上入らない（「ポイント 4〜6」のようにまとめない）、正解との重なり（IoU）の平均"""
+    env = np.load(os.path.join(D, v + "_env.npz"))["env"]
+    T = json.load(open(os.path.join(D, v + "_truth.json")))
+    seg = [s for s in segments(env) if s[0] < T["checked_until_sec"]]
+    multi = [s for s in seg if sum(1 for t in T["points"] if ov(t, s) > 0.5) > 1]
+    ious = []
+    for t in T["points"]:
+        best = max([ov(t, s) / (max(t[1], s[1]) - min(t[0], s[0])) for s in seg if ov(t, s) > 0] or [0])
+        ious.append(best)
+    m = float(np.mean(ious))
+    check(v + " boundaries", not multi and m >= min_iou, "2 ポイント以上をまとめた区間 %d、IoU 平均 %.2f（基準 %.2f 以上）" % (len(multi), m, min_iou))
+
+
+boundary("IMG_1127", 0.78)
+boundary("IMG_4562", 0.44)
+
 print("test_cut:", "OK" if not fails else "NG " + ", ".join(fails))
 sys.exit(1 if fails else 0)

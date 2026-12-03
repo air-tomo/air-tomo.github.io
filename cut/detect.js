@@ -145,8 +145,9 @@
   //    打つので音の大きさがほぼ同じ。セカンドサーブより明らかに小さい音（ボールつき・隣のコートの打球）はフォルトではない
   // 4. 各サーブのトス（約 1.5 秒前）から最後の打球の少し後までを残す
 
+  const JOIN_GAP_SEC = 6.0;  // ラリー内の間（打球を拾えなかったとき）はこれ以下。ポイントの間はダブルスでもこれより長い
   const TENNIS = {
-    preSec: 1.5, postSec: 3.5, sensitivity: 7, maxShotGapSec: 5, minHits: 2, keepServeOnly: true,
+    preSec: 1.5, postSec: 3.0, sensitivity: 7, maxShotGapSec: 5, minHits: 2, keepServeOnly: true,
     secondServeGapSec: 12, mergeGapSec: 3,
   };
   const HIT_MIN_GAP_SEC = 0.3; // これより近い打球音は同じ1打（反響など）
@@ -256,7 +257,23 @@
         points.push({ start: p.start, end: p.end, hits: p.hits, parts: [p] });
       }
     }
-    return points;
+    return joinPoints(points);
+  }
+
+  /* 打球の間が 5 秒を少し超えただけで分かれたラリー（ロブ・奥の打球を拾えなかった）を 1 つのポイントに戻す。
+     フォルト→セカンドサーブのポイントはそのまま */
+  function joinPoints(points) {
+    const out = [];
+    points.forEach(function (p) {
+      const q = out[out.length - 1];
+      if (q && p.parts.length === 1 && p.start - q.end <= JOIN_GAP_SEC) {
+        const last = q.parts[q.parts.length - 1];
+        q.end = last.end = p.end; q.hits += p.hits; last.hits += p.hits;
+      } else if (q && p.hits === 1 && p.start - q.end < 8) {
+        // ポイントが終わって 8 秒以内の 1 打だけ（ボールを返す音など）。次のサーブには早すぎる
+      } else out.push(p);
+    });
+    return out;
   }
 
   function tennisClips(prep, st) {
@@ -271,12 +288,21 @@
       p.parts.forEach(function (part, ki) {
         const start = Math.max(0, part.start - st.preSec), end = Math.min(prep.duration, part.end + st.postSec);
         const last = clips[clips.length - 1];
-        if (last && start - last.end < st.mergeGapSec) {
+        const samePoint = last && last.members[last.members.length - 1][0] === pi;
+        if (last && samePoint && start - last.end < st.mergeGapSec) {
           last.end = Math.max(last.end, end);
           last.members.push([pi, ki]);
         } else {
-          clips.push({ start: start, end: end, at: part.start, members: [[pi, ki]] });
+          // 別のポイントはつなげない。前後の余白が重なるときは、前の最後の打球と次の最初の打球の真ん中で分ける
+          let s0 = start;
+          if (last && s0 < last.end) {
+            const cut = (last.lastHit + part.start) / 2;
+            last.end = Math.min(last.end, cut);
+            s0 = Math.max(s0, cut);
+          }
+          clips.push({ start: s0, end: end, at: part.start, members: [[pi, ki]] });
         }
+        clips[clips.length - 1].lastHit = part.end;
       });
     });
     clips.forEach(function (c) {
