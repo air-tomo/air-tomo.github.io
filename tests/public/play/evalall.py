@@ -6,7 +6,7 @@ def alternation(n,C,st,mot):
     if n not in _V: _V[n]=Vid(n)
     v=_V[n]
     S=[c['start'] for c in C];return (_alt([v.side(c['start']) for c in C],S)+_alt([v.side_grid(c['start']) for c in C],S))/2
-def evaluate(P,pre='F',kw=None,prac=0.65,verbose=True):
+def evaluate(P,pre='F',kw=None,prac=0.60,verbose=True):
     kw=kw or dict(hi=0.6,lo=0.4,nohit=True,pp=2,pq=3,sm=0);A=[0,0];B=[0,0];rows=[]
     for n in sorted(P):
         T=json.load(open(f'truth{n}.json'));st=np.load(f'{pre}{n}.npz')['steps'];mot=np.load(f'F{n}.npz')['mot'];stF=np.load(f'F{n}.npz')['steps']

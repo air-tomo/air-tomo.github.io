@@ -19,7 +19,7 @@ class Net(nn.Module):
             L+=[nn.Conv1d(h,h,3,padding=dl,dilation=dl),nn.GELU(),nn.Dropout(0.2)]
         L+=[nn.Conv1d(h,1,1)];s.f=nn.Sequential(*L)
     def forward(s,x): return s.f(x.transpose(1,2)).squeeze(1)
-def train(D,ep=300,seed=0):
+def train(D,ep=300,seed=0,pw=1.0):
     torch.manual_seed(seed)
     X=np.concatenate([x for x,_ in D]);mu=X.mean(0);sd=X.std(0)+1e-6
     net=Net(X.shape[1]);opt=torch.optim.AdamW(net.parameters(),3e-3,weight_decay=1e-2)
@@ -29,7 +29,7 @@ def train(D,ep=300,seed=0):
         for x,y in seqs:
             T=len(x);L=min(T,240);i=np.random.randint(0,T-L+1)
             xx=x[i:i+L][None];yy=y[i:i+L][None]
-            loss=nn.functional.binary_cross_entropy_with_logits(net(xx),yy);opt.zero_grad();loss.backward();opt.step()
+            loss=nn.functional.binary_cross_entropy_with_logits(net(xx),yy,pos_weight=torch.tensor(pw));opt.zero_grad();loss.backward();opt.step()
     net.eval();return net,mu,sd
 def predict(M,x):
     net,mu,sd=M

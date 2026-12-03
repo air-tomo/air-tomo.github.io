@@ -31,7 +31,7 @@ def train(D,seed):
         for x,y in seqs:
             T=len(x);LL=min(T,L);i=np.random.randint(0,T-LL+1);xx=x[i:i+LL][None]
             if CFG.get('noise'): xx=xx+CFG['noise']*torch.randn_like(xx)
-            loss=nn.functional.binary_cross_entropy_with_logits(net(xx),y[i:i+LL][None]);opt.zero_grad();loss.backward();opt.step()
+            loss=nn.functional.binary_cross_entropy_with_logits(net(xx),y[i:i+LL][None],pos_weight=torch.tensor(CFG.get('pw',1.0)));opt.zero_grad();loss.backward();opt.step()
     net.eval();return net,mu,sd
 def job(args):
     hold,seed=args;D={n:feats(n) for n in M+PR}
