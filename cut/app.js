@@ -297,19 +297,39 @@
       state.keyframeSec = measureKeyframes(state.info.video);
       $('progFile').textContent = state.file.name + '・' + fmt(state.info.duration);
 
-      const acc = await extractAudio(function (r) { setProgress(r * 0.95, '打球音を探しています'); });
-      setProgress(0.97, '検出しています');
+      const tennisVideo = state.mode === 'tennis' && window.Play;
+      const audioPart = tennisVideo ? 0.5 : 0.95;
+      const acc = await extractAudio(function (r) { setProgress(r * audioPart, '打球音を探しています'); });
+      setProgress(audioPart + 0.01, '検出しています');
       await new Promise(function (r) { setTimeout(r, 0); });
       state.env = Detect.envelope(acc);
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
+      state.courtPx = null;
+      state.play = null;
+      if (tennisVideo) {
+        // 映像も 1 秒ごとに見て、ポイントの区間を決める（cut/play.js）。うまくいかない動画は打球音だけの方法に戻る
+        try {
+          state.play = await Play.analyze({
+            reader: state.reader, info: state.info, prep: state.prep,
+            onCourt: function (c) { state.courtPx = c; },
+            onProgress: function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); },
+            cancelled: function () { return state.cancelled; }
+          });
+        } catch (e) { console.warn(e); state.play = null; }
+        if (state.cancelled) throw new Error('cancelled');
+        // 撮り方がモデルの想定と大きく違うと、ポイントをほとんど見つけられない。打球音の方法の 3 割未満なら使わない
+        if (state.play && !state.play.practice) {
+          const audioCount = Detect.tennisClips(state.prep, state.settings.tennis).count;
+          if (state.play.clips.length < 0.3 * audioCount) { console.warn('Play: too few points', state.play.clips.length, audioCount); state.play = null; }
+        }
+      }
 
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = state.file.remote ? state.file.url : URL.createObjectURL(state.file);
       $('srcVideo').src = state.srcUrl;
       state.matchId = Date.now();
       state.matchThumb = null;
-      state.courtPx = null;
       releaseWake();
       state.autoPlay = state.mode === 'tennis';
       redetect();
@@ -380,8 +400,8 @@
     if (!state.prep) return;
     stopPreview();
     const st = state.settings[state.mode];
-    const r = state.mode === 'tennis' ? Detect.tennisClips(state.prep, st) : Detect.golfClips(state.prep, st);
-    state.clips = r.clips.map(function (c) { c.on = true; return c; });
+    const r = state.mode === 'tennis' ? (state.play ? playClips(state.play, st) : Detect.tennisClips(state.prep, st)) : Detect.golfClips(state.prep, st);
+    state.clips = r.clips.map(function (c) { if (c.on === undefined) c.on = true; return c; });
     state.points = r.points || null;
     state.count = r.count;
     state.unit = r.unit;
@@ -390,6 +410,21 @@
     renderClips();
     checkEmpty();
     if (state.autoPlay) { state.autoPlay = false; setTimeout(playHighlights, 300); }
+  }
+
+  // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
+  function playClips(pl, st) {
+    const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times, dur = state.prep.duration;
+    const clips = pl.clips.map(function (c, k) {
+      const a = Math.max(0, c.start), b = Math.min(dur, c.end);
+      const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
+      return {
+        start: a, end: b, at: c.core[0], hits: n, on: !pl.practice, practice: !!pl.practice, practiceKind: pl.practice ? '練習' : null,
+        label: 'ポイント ' + (k + 1), detail: n + ' 打'
+      };
+    });
+    const points = clips.map(function (c) { return { hits: c.hits, parts: [{ start: c.at, end: c.end, hits: c.hits }] }; });
+    return { clips: clips, count: pl.practice ? 0 : clips.length, unit: 'ポイント', points: points };
   }
 
   // サーブ練習: 打球 1〜2 回の短い区間が、短い間隔（開始どうし 30 秒以内）で 5 回以上続く（うち 4 回以上はサーブだけ）。
@@ -534,6 +569,7 @@
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
         court: state.courtPx || null,
+        play: state.play || null,
       });
     }, 400);
   }
@@ -662,6 +698,7 @@
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
       state.courtPx = rec.court || null;
+      state.play = rec.play || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);
       $('srcVideo').src = state.srcUrl;
@@ -847,7 +884,7 @@
     const what = el('span', 'what');
     what.appendChild(el('b', '', isLongest ? c.label + '・最長ラリー' : c.label));
     const detail = el('small');
-    const updateDetail = function () { detail.textContent = (c.empty ? '人の動きなし（外しました）・' : '') + (c.practice ? 'サーブ練習（外しました）・' : '') + c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end); };
+    const updateDetail = function () { detail.textContent = (c.empty ? '人の動きなし（外しました）・' : '') + (c.practice ? (c.practiceKind || 'サーブ練習') + '（外しました）・' : '') + c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end); };
     updateDetail();
     what.appendChild(detail);
     main.appendChild(what);

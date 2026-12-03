@@ -1,0 +1,136 @@
+/*
+ * 映像でポイントを決める処理（cut/play.js）の確認。
+ *   1. Python（tests/public/play/）と同じ数になるか: 合成した白黒画像の動き・サーブ位置のヒストグラム、
+ *      公開されている試合 1 本（BrianGuo/Tennis_Data 002）の 1 秒ごとの特徴からの確率（tests/data/play_ref.json）
+ *   2. 区間の作り方・練習の判定（合成した確率・サーブ位置）
+ *   3. 本物のブラウザで合成動画（コートの白線・動く四角）から最後まで動くか（キーフレームのデコード・コートの角・確率の長さ）
+ *   node tests/test_play.js       （3 は ffmpeg と playwright が必要）
+ */
+const fs = require('fs'), path = require('path'), os = require('os'), http = require('http');
+const { execFileSync } = require('child_process');
+const ROOT = path.resolve(__dirname, '..');
+const Play = require(path.join(ROOT, 'cut', 'play.js'));
+const PlayModel = require(path.join(ROOT, 'cut', 'play_model.js'));
+const Detect = require(path.join(ROOT, 'cut', 'detect.js'));
+const fails = [];
+function check(name, ok, msg) { console.log((ok ? '  ok   ' : '  FAIL ') + name + ': ' + msg); if (!ok) fails.push(name); }
+
+const REF = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'play_ref.json')));
+
+// ---- 1. Python と同じ数 ----
+function synth(k) {
+  const g = new Float32Array(Play.GW * Play.GH);
+  for (let y = 0; y < Play.GH; y++) for (let x = 0; x < Play.GW; x++) {
+    g[y * Play.GW + x] = Math.fround(128 + 100 * Math.sin(x * 0.07 * (k + 1) + y * 0.05 * (k + 2)) * Math.cos(y * 0.031 * (k + 1)));
+  }
+  return g;
+}
+{
+  const geo = Play.geometry(REF.corners), step = Play.stepper(geo);
+  step(synth(0));
+  let md = 0, hd = 0;
+  REF.synth.forEach(function (r, i) {
+    const o = step(synth(i + 1));
+    for (let k = 0; k < 25; k++) md = Math.max(md, Math.abs(o.mot[k] - r.mot[k]));
+    for (let b = 0; b < Play.NB; b++) hd += Math.abs(o.hn[b] - r.hn[b]) + Math.abs(o.hf[b] - r.hf[b]);
+  });
+  check('motion rows = Python', md < 0.01, 'max diff ' + md.toFixed(4) + '（画素の境目の丸めの差まで）');
+  check('serve-side histograms = Python', hd <= 4, 'L1 ' + hd);
+}
+{
+  const p = Play.predict(PlayModel, Play.inputs(REF.mot, REF.aud));
+  let md = 0;
+  for (let t = 0; t < p.length; t++) md = Math.max(md, Math.abs(p[t] - REF.p[t]));
+  check('probabilities = Python (public match 002, ' + p.length + ' s)', p.length === REF.p.length && md < 2e-3, 'max diff ' + md.toExponential(2));
+  const clips = Play.segment(REF.steps, p);
+  check('public match 002: clips', clips.length >= 28 && clips.length <= 40, clips.length + ' 区間（正解はポイント 23・フォルトのサーブ 12）');
+}
+
+// ---- 2. 区間・練習 ----
+{
+  const steps = [], p = [];
+  for (let s = 1; s <= 60; s++) { steps.push(s); p.push((s >= 10 && s <= 15) || (s >= 18 && s <= 25) ? 0.9 : (s === 16 ? 0.45 : s === 40 ? 0.7 : 0.1)); }
+  const c = Play.segment(steps, p);
+  check('segment: hysteresis + 2 s pre / 3 s post', c.length === 1 && c[0].start === 8 && c[0].end === 28,
+    JSON.stringify(c.map(function (x) { return [x.start, x.end]; })) + '（40 秒の 1 秒だけの山は短すぎて外す）');
+  // サーブの左右: 区間ごとに手前の左右へ動きを入れる
+  const N = 60, mot = [], hn = [], hf = [];
+  for (let s = 0; s < N; s++) { mot.push(new Float32Array(25)); hn.push(new Int32Array(Play.NB)); hf.push(new Int32Array(Play.NB)); }
+  const clips = [0, 10, 20, 30, 40, 50].map(function (s) { return { start: s + 1, end: s + 8 }; });
+  const put = function (alternate) {
+    for (let s = 0; s < N; s++) { mot[s].fill(0); hn[s].fill(0); hf[s].fill(0); }
+    clips.forEach(function (c, k) {
+      const right = alternate ? k % 2 === 0 : true;
+      for (let j = c.start; j < c.start + 3; j++) { mot[j][right ? 2 : 1] = 0.3; hn[j][right ? 90 : 30] = 50; }
+    });
+  };
+  const steps2 = []; for (let s = 1; s <= N; s++) steps2.push(s);
+  put(true);
+  const a1 = Play.alternation(steps2, mot, hn, hf, clips);
+  put(false);
+  const a2 = Play.alternation(steps2, mot, hn, hf, clips);
+  check('alternation: match (left/right every point) vs practice (same side)', a1 > 0.9 && a2 < 0.1, a1.toFixed(2) + ' / ' + a2.toFixed(2) + '（閾値 ' + Play.PRACTICE_ALT + '）');
+}
+
+// ---- 3. ブラウザ ----
+let chromium = null;
+try { chromium = require('playwright').chromium; } catch (e) { /* なし */ }
+(async () => {
+  if (!chromium) { console.log('  skip browser test (no playwright)'); return finish(); }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'play-'));
+  const video = path.join(tmp, 'p.mp4');
+  // 緑の地面に白いコートの線（tests/test_overlay.js と同じ形）、20〜40 秒だけ人くらいの四角が手前のベースラインの上を動く
+  const O = require(path.join(ROOT, 'cut', 'overlay.js'));
+  const W = 1280, Hh = 720, k = 1920 / W, truth = [[-209, 938], [1905, 940], [1163, 355], [657, 347]];
+  const Hc = O.homography(O.CORNERS, truth.map((p) => [p[0] / k, p[1] / k]));
+  const img = Buffer.alloc(W * Hh * 3);
+  for (let i = 0; i < W * Hh; i++) { img[i * 3] = 60; img[i * 3 + 1] = 110; img[i * 3 + 2] = 70; }
+  const L = 23.77, D = 5.485, S = 4.115, SV = 6.40;
+  const segs = [[-D, 0, D, 0], [-D, L, D, L], [-D, 0, -D, L], [D, 0, D, L], [-S, 0, -S, L], [S, 0, S, L],
+    [-S, L / 2 - SV, S, L / 2 - SV], [-S, L / 2 + SV, S, L / 2 + SV], [0, L / 2 - SV, 0, L / 2 + SV]];
+  for (const l of segs) for (let j = 0; j <= 6000; j++) {
+    const p = O.apply(Hc, l[0] + (l[2] - l[0]) * j / 6000, l[1] + (l[3] - l[1]) * j / 6000);
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const x = Math.round(p[0]) + dx, y = Math.round(p[1]) + dy;
+      if (x >= 0 && y >= 0 && x < W && y < Hh) { const i = (y * W + x) * 3; img[i] = img[i + 1] = img[i + 2] = 235; }
+    }
+  }
+  const court = path.join(tmp, 'court.ppm');
+  fs.writeFileSync(court, Buffer.concat([Buffer.from('P6\n' + W + ' ' + Hh + '\n255\n'), img]));
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-loop', '1', '-framerate', '30', '-t', '60', '-i', court,
+    '-f', 'lavfi', '-i', 'color=c=0xd04040:s=40x110:r=30:d=60',
+    '-filter_complex', "[0][1]overlay=x='if(between(t,20,40),300+mod(t*120,600),-200)':y=520",
+    '-c:v', 'libx264', '-g', '15', '-keyint_min', '15', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', '-t', '60', video]);
+  const server = http.createServer((req, res) => {
+    const name = decodeURIComponent(req.url.split('?')[0]).slice(1);
+    const p = name === 'p.mp4' ? video : name === 'page.html' ? null : path.join(ROOT, 'cut', name);
+    if (p === null) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end('<!doctype html>' + ['mp4.js', 'detect.js', 'ball.js', 'overlay.js', 'play_model.js', 'play.js'].map(function (f) { return '<script src="' + f + '"></script>'; }).join(''));
+    }
+    if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : 'video/mp4' }); fs.createReadStream(p).pipe(res);
+  }).listen(0);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto('http://127.0.0.1:' + server.address().port + '/page.html');
+    const r = await page.evaluate(async function () {
+      const blob = await (await fetch('p.mp4')).blob();
+      const reader = MP4.fileReader(blob), info = await MP4.parse(reader);
+      // 音: 静か（打球なし）
+      const env = new Float32Array(Math.ceil(60 / Detect.HOP_SEC)).fill(-60);
+      const prep = Detect.prepare(env);
+      let court = null;
+      const res = await Play.analyze({ reader: reader, info: info, prep: prep, onCourt: function (c) { court = c; } });
+      return res && { n: res.p.length, want: Math.floor(prep.duration) - 1, court: court, clips: res.clips.length, pmax: Math.max.apply(null, Array.from(res.p)) };
+    });
+    check('browser: runs to the end on a synthetic video', !!r && r.n === r.want, r ? r.n + ' 秒分の確率・区間 ' + r.clips : 'null');
+    check('browser: court corners found from keyframes', !!(r && r.court), r && r.court ? JSON.stringify(r.court.map(function (p) { return p.map(Math.round); })) : 'none');
+  } finally { await browser.close(); server.close(); }
+  finish();
+})().catch(function (e) { console.error(e); fails.push('exception'); finish(); });
+
+function finish() {
+  if (fails.length) { console.log('FAILED: ' + fails.join(', ')); process.exitCode = 1; } else console.log('all play tests passed');
+}

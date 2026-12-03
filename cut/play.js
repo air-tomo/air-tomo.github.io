@@ -1,0 +1,413 @@
+/*
+ * テニス: 動画全体を 1 秒ごとに見て「ポイント中」かどうかを判定し、ポイントの区間を切り出す。
+ * 練習（ラリー練習・サーブ練習）の動画なら、区間を全部外す。
+ *
+ * 打球音だけで区切ると、ポイントの間の打球（ボール出し・隣のコート）や、短いポイント（エース・リターンミス）の扱いで
+ * 区切りがずれやすい。そこで、
+ *   1. 1 秒ごとのキーフレームを 320×180 の白黒にし、1 秒前から変わった画素の割合をコートの 24 区画ごとに数える（コートの角から）
+ *   2. 同じ 1 秒の打球音（数・強さ・音量）
+ * の 29 個の数を、時間方向に畳み込む小さなモデル（重みは play_model.js）に入れて、1 秒ごとの「ポイント中」の確率を出す。
+ * 確率が 0.6 を超えたところから 0.4 を下回るまでを 1 ポイントとし、前 2 秒・後 3 秒をつける。
+ *
+ * 練習かどうか: 試合ではサーブの位置がポイントごとに左右交互に変わる（デュースサイド・アドサイド）。
+ * 各区間の始めにベースライン付近で動いた場所の左右を見て、隣どうしの区間で左右が入れ替わる割合が 0.53 未満なら練習とみなす。
+ *
+ * 精度（公開されている一般の人の試合 11 本＋練習 2 本、学習に使っていない動画で評価。tests/public/play/README.md）:
+ *   ポイントごとに 1 区間で過不足なく切り出せた割合 82%（打球音だけの方法は 58%）、
+ *   区間ごとの「ポイント／ポイントでない（練習）」の正解率 92%（同 47%）、練習 2 本はどちらも練習と判定。
+ * tests/public/play/ の Python と同じ計算（同じ入力なら同じ結果、tests/test_play.js で照合）。
+ * 撮り方が想定と大きく違ってポイントをほとんど見つけられないとき（打球音の方法の 3 割未満）や、コートが見つからないときは、
+ * 打球音だけの方法に戻る（cut/app.js）。
+ */
+(function (root) {
+  'use strict';
+
+  const GW = 320, GH = 180;          // 白黒画像の大きさ
+  const DIFF = 18;                   // 明るさがこれ以上変われば「動いた」画素
+  const SIDE_DIFF = 25;              // サーブ位置を見るときの閾値
+  const NB = 120;                    // サーブ位置の横方向のヒストグラムのビン数（-6〜6 m）
+  const XB = [-9, -4.5, 0, 4.5, 9], YB = [-6, 0, 6.4, 11.885, 17.4, 23.77, 29.8];
+  const DW = 5.485, CL = 23.77;      // シングルスコートの半幅・長さ (m)
+  const HI = 0.6, LO = 0.4, MERGE_SEC = 2, MIN_SEC = 2, PRE_SEC = 2, POST_SEC = 3;
+  const PRACTICE_ALT = 0.53;
+  const MAX_KEY_GAP = 1.5;           // キーフレームの間隔の中央値がこれより長い動画では使わない（1 秒ごとに見られない）
+
+  // ---- 幾何 ----
+  function solve(A, b) {
+    const n = b.length, M = A.map(function (r, i) { return r.concat([b[i]]); });
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      const tmp = M[c]; M[c] = M[p]; M[p] = tmp;
+      if (Math.abs(M[c][c]) < 1e-12) return null;
+      for (let r = 0; r < n; r++) {
+        if (r === c) continue;
+        const f = M[r][c] / M[c][c];
+        for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+      }
+    }
+    return M.map(function (r, i) { return r[n] / r[i]; });
+  }
+  /* src の点を dst に写す 3×3 行列 */
+  function homography(src, dst) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const x = src[i][0], y = src[i][1], u = dst[i][0], v = dst[i][1];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    const h = solve(A, b);
+    return h && [[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1]];
+  }
+  function apply(H, x, y) {
+    const w = H[2][0] * x + H[2][1] * y + H[2][2];
+    return [(H[0][0] * x + H[0][1] * y + H[0][2]) / w, (H[1][0] * x + H[1][1] * y + H[1][2]) / w];
+  }
+  function inv3(m) {
+    const a = m[0][0], b = m[0][1], c = m[0][2], d = m[1][0], e = m[1][1], f = m[1][2], g = m[2][0], h = m[2][1], i = m[2][2];
+    const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+    return [[A / det, -(b * i - c * h) / det, (b * f - c * e) / det],
+            [B / det, (a * i - c * g) / det, -(a * f - c * d) / det],
+            [C / det, -(a * h - b * g) / det, (a * e - b * d) / det]];
+  }
+  /* 凸四角形の中（辺の上を含む）か */
+  function inQuad(q, x, y) {
+    let sgn = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = q[i], b = q[(i + 1) % 4];
+      const cr = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+      if (Math.abs(cr) < 1e-9) continue;
+      const s = cr > 0 ? 1 : -1;
+      if (sgn && s !== sgn) return false;
+      sgn = s;
+    }
+    return true;
+  }
+
+  /* corners: コートの角 [手前左, 手前右, 奥右, 奥左]（幅 1920 に換算した画素） */
+  function geometry(corners) {
+    const H = homography([[-DW, 0], [DW, 0], [DW, CL], [-DW, CL]], corners);
+    if (!H) return null;
+    const s = GW / 1920, N = GW * GH;
+    // 画面の隅の重ね表示（スコア・ロゴなど）は見ない
+    const over = new Uint8Array(N);
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      if ((y < Math.floor(GH * 0.27) && x < Math.floor(GW * 0.27)) || (y < Math.floor(GH * 0.45) && x >= Math.floor(GW * 0.84)) ||
+          (y >= Math.floor(GH * 0.85) && x >= Math.floor(GW * 0.72))) over[y * GW + x] = 1;
+    }
+    const cells = [], area = [];
+    for (let yi = 0; yi < YB.length - 1; yi++) for (let xi = 0; xi < XB.length - 1; xi++) {
+      const q = [[XB[xi], YB[yi]], [XB[xi + 1], YB[yi]], [XB[xi + 1], YB[yi + 1]], [XB[xi], YB[yi + 1]]].map(function (p) {
+        const r = apply(H, p[0], p[1]); return [r[0] * s, r[1] * s];
+      });
+      const idx = [];
+      let x0 = GW, x1 = 0, y0 = GH, y1 = 0;
+      q.forEach(function (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+      for (let y = Math.max(0, Math.floor(y0) - 1); y <= Math.min(GH - 1, Math.ceil(y1)); y++) {
+        for (let x = Math.max(0, Math.floor(x0) - 1); x <= Math.min(GW - 1, Math.ceil(x1)); x++) {
+          if (!over[y * GW + x] && inQuad(q, x + 0.5, y + 0.5)) idx.push(y * GW + x);
+        }
+      }
+      cells.push(Int32Array.from(idx)); area.push(Math.max(1, idx.length));
+    }
+    // サーブ位置: 各画素の地面の横位置 (m)、手前・奥のベースライン付近
+    const Hi = inv3(H), bin = new Int16Array(N).fill(-1), zone = new Uint8Array(N);
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const g = apply(Hi, (x + 0.5) * 6, (y + 0.5) * 6), gx = g[0], gy = g[1];
+      if (!(Math.abs(gx) < 6)) continue;
+      const z = gy > -8 && gy < 1.5 ? 1 : gy > 22.3 && gy < 34 ? 2 : 0;
+      if (!z) continue;
+      zone[y * GW + x] = z;
+      bin[y * GW + x] = Math.min(NB - 1, Math.max(0, Math.floor((gx + 6) / 12 * NB)));
+    }
+    return { cells: cells, area: area, bin: bin, zone: zone, over: over };
+  }
+
+  /* 1 秒ごとの白黒画像（Float32Array, GW×GH）を順に入れると、動きの 25 個の数とサーブ位置のヒストグラムを返す */
+  function stepper(geo) {
+    let prev = null;
+    return function (g) {
+      const mot = new Float32Array(25), hn = new Int32Array(NB), hf = new Int32Array(NB);
+      if (prev) {
+        const N = GW * GH, moved = new Uint8Array(N);
+        let total = 0;
+        for (let i = 0; i < N; i++) {
+          const d = Math.abs(g[i] - prev[i]);
+          if (d > DIFF) moved[i] = 1;
+          if (d > SIDE_DIFF && geo.zone[i]) (geo.zone[i] === 1 ? hn : hf)[geo.bin[i]]++;
+        }
+        geo.cells.forEach(function (c, k) {
+          let n = 0;
+          for (let j = 0; j < c.length; j++) n += moved[c[j]];
+          mot[k] = n / geo.area[k];
+        });
+        // 全体: 重ね表示の部分を除いた動いた画素 / 全画素
+        for (let i = 0; i < N; i++) if (moved[i] && !geo.over[i]) total++;
+        mot[24] = total / N;
+      }
+      prev = g;
+      return { mot: mot, hn: hn, hf: hf };
+    };
+  }
+
+  function median(arr) {
+    if (!arr.length) return NaN;
+    const s = Float64Array.from(arr).sort(), m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  function percentile(arr, q) {
+    const s = Float64Array.from(arr).sort(), pos = (s.length - 1) * q / 100, lo = Math.floor(pos), hi = Math.ceil(pos);
+    return s[lo] + (s[hi] - s[lo]) * (pos - lo);
+  }
+
+  /* 打球音の 4 個の数（1 秒ごと）: 数・最大の強さ・音量の中央値・強い打球の数 */
+  function audioFeatures(Detect, prep, steps) {
+    const env = prep.env, HS = Detect.HOP_SEC;
+    const hits = Detect.detectHits(prep, 7, 0.3).times;
+    const hl = hits.map(function (t) { return env[Math.min(env.length - 1, Math.round(t / HS - 0.5))]; });
+    const loud = hl.length ? percentile(hl, 90) - 6 : 0;
+    return steps.map(function (T) {
+      let n = 0, mx = -Infinity, nl = 0;
+      for (let i = 0; i < hits.length; i++) {
+        if (hits[i] >= T - 0.5 && hits[i] < T + 0.5) { n++; mx = Math.max(mx, hl[i] - loud); if (hl[i] >= loud) nl++; }
+      }
+      const e = env.subarray(Math.max(0, Math.floor((T - 0.5) / HS)), Math.max(0, Math.floor((T + 0.5) / HS)));
+      return [n, n ? mx : -30, e.length ? median(e) : -60, nl];
+    });
+  }
+
+  // ---- モデル ----
+  function f32(b64) {
+    const bin = typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('binary');
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return new Float32Array(u.buffer);
+  }
+  let cached = null;
+  function loadModel(M) {
+    if (cached && cached.src === M) return cached;
+    cached = {
+      src: M, mu: f32(M.mu), sd: f32(M.sd),
+      nets: M.nets.map(function (L) { return L.map(function (l) { return { o: l.o, i: l.i, k: l.k, d: l.d, w: f32(l.w), b: f32(l.b) }; }); })
+    };
+    return cached;
+  }
+  function erf(x) {
+    const s = x < 0 ? -1 : 1; x = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * x);
+    return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x));
+  }
+  /* x: チャンネル×時間 (Float32Array の配列) */
+  function conv(l, x, T) {
+    const pad = l.d * (l.k - 1) / 2, out = [];
+    for (let o = 0; o < l.o; o++) {
+      const y = new Float32Array(T).fill(l.b[o]);
+      for (let i = 0; i < l.i; i++) {
+        const xi = x[i];
+        for (let k = 0; k < l.k; k++) {
+          const w = l.w[(o * l.i + i) * l.k + k], off = k * l.d - pad;
+          if (!w) continue;
+          const t0 = Math.max(0, -off), t1 = Math.min(T, T - off);
+          for (let t = t0; t < t1; t++) y[t] += w * xi[t + off];
+        }
+      }
+      out.push(y);
+    }
+    return out;
+  }
+  function gelu(x) {
+    x.forEach(function (y) { for (let t = 0; t < y.length; t++) y[t] = 0.5 * y[t] * (1 + erf(y[t] / Math.SQRT2)); });
+    return x;
+  }
+  /* X: 時間×29 の配列（正規化前） → 1 秒ごとの確率 */
+  function predict(M, X) {
+    const m = loadModel(M), T = X.length, C = m.mu.length, p = new Float32Array(T);
+    const x0 = [];
+    for (let c = 0; c < C; c++) {
+      const a = new Float32Array(T);
+      for (let t = 0; t < T; t++) a[t] = (X[t][c] - m.mu[c]) / m.sd[c];
+      x0.push(a);
+    }
+    m.nets.forEach(function (L) {
+      let x = x0;
+      L.forEach(function (l, li) {
+        x = conv(l, x, T);
+        if (li > 0 && li < L.length - 1) x = gelu(x);
+      });
+      for (let t = 0; t < T; t++) p[t] += 1 / (1 + Math.exp(-x[0][t])) / m.nets.length;
+    });
+    return p;
+  }
+  /* 動き (T×25) と打球音 (T×4) をモデルの入力にする: 動きは動画全体の中央値で割って log(1+x)、音量は中央値を引く */
+  function inputs(mot, aud) {
+    const base = median(mot.map(function (r) { return r[24]; })) + 1e-4;
+    const am = median(aud.map(function (r) { return r[2]; }));
+    return mot.map(function (r, t) {
+      const x = new Array(29);
+      for (let k = 0; k < 25; k++) x[k] = Math.log1p(r[k] / base);
+      x[25] = aud[t][0]; x[26] = aud[t][1]; x[27] = aud[t][2] - am; x[28] = aud[t][3];
+      return x;
+    });
+  }
+
+  // ---- 区間 ----
+  function segment(steps, p) {
+    const segs = [];
+    let i = 0;
+    while (i < p.length) {
+      if (p[i] >= HI) {
+        let a = i, b = i;
+        while (a > 0 && p[a - 1] >= LO) a--;
+        while (b + 1 < p.length && p[b + 1] >= LO) b++;
+        segs.push([steps[a], steps[b]]); i = b + 1;
+      } else i++;
+    }
+    const merged = [];
+    segs.forEach(function (s) {
+      const last = merged[merged.length - 1];
+      if (last && s[0] - last[1] <= MERGE_SEC) last[1] = s[1]; else merged.push(s.slice());
+    });
+    const clips = merged.filter(function (s) { return s[1] - s[0] >= MIN_SEC; })
+      .map(function (s) { return { start: s[0] - PRE_SEC, end: s[1] + POST_SEC, core: s.slice() }; });
+    for (let k = 1; k < clips.length; k++) {
+      if (clips[k].start < clips[k - 1].end) { const m = (clips[k].start + clips[k - 1].end) / 2; clips[k - 1].end = m; clips[k].start = m; }
+    }
+    return clips;
+  }
+  function searchsorted(a, x) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; }
+  /* 隣どうしの区間でサーブの左右が入れ替わる割合（2 通りの見方の平均） */
+  function alternation(steps, mot, hn, hf, clips) {
+    const pix = [], grid = [];
+    clips.forEach(function (c) {
+      // 区間の始めの 2 秒にベースライン付近で動いた場所の横位置の中央値
+      const j0 = searchsorted(steps, c.start + 0.5), Hn = new Int32Array(NB), Hf = new Int32Array(NB);
+      for (let j = j0 + 1; j < Math.min(steps.length, j0 + 3); j++) for (let b = 0; b < NB; b++) { Hn[b] += hn[j][b]; Hf[b] += hf[j][b]; }
+      const sum = function (h) { let s = 0; for (let b = 0; b < NB; b++) s += h[b]; return s; };
+      const med = function (h) { const tot = sum(h); let c2 = 0; for (let b = 0; b < NB; b++) { c2 += h[b]; if (c2 >= tot / 2) return (b + 0.5) / NB * 12 - 6; } return 0; };
+      const sn = sum(Hn), sf = sum(Hf);
+      pix.push(j0 + 1 >= steps.length || (sn < 5 && sf < 5) ? 0 : sn >= sf ? Math.sign(med(Hn)) : -Math.sign(med(Hf)));
+      // 区画の動き: 中央の 2 区画（左・右）
+      const i0 = searchsorted(steps, c.start + 1.0), w = new Float64Array(25);
+      for (let i = Math.max(0, i0 - 1); i < Math.min(steps.length, i0 + 2); i++) for (let k = 0; k < 25; k++) w[k] += mot[i][k];
+      grid.push(Math.sign((w[1] + w[2]) > (w[21] + w[22]) ? w[2] - w[1] : -(w[22] - w[21])));
+    });
+    const alt = function (s) {
+      let n = 0, k = 0;
+      for (let i = 1; i < s.length; i++) if (s[i] && s[i - 1]) { n++; if (s[i] !== s[i - 1]) k++; }
+      return n >= 2 ? k / n : 1;
+    };
+    return (alt(pix) + alt(grid)) / 2;
+  }
+
+  /* 特徴（動き・ヒストグラム・音）から区間と練習かどうかを出す（ブラウザでも Node のテストでも同じ） */
+  function fromFeatures(M, Detect, prep, steps, rows) {
+    const mot = rows.map(function (r) { return r.mot; });
+    const aud = audioFeatures(Detect, prep, steps);
+    const p = predict(M, inputs(mot, aud));
+    const clips = segment(steps, p);
+    const alt = alternation(steps, mot, rows.map(function (r) { return r.hn; }), rows.map(function (r) { return r.hf; }), clips);
+    return { p: p, clips: clips, alt: alt, practice: clips.length >= 4 && alt < PRACTICE_ALT };
+  }
+
+  // ---- 動画から（ブラウザ: WebCodecs でキーフレームだけデコード） ----
+  /* opts: reader, info, prep（打球音の解析結果）, corners（無ければ映像から探す）, onCourt, onProgress, cancelled */
+  async function analyze(opts) {
+    const reader = opts.reader, info = opts.info, v = info && info.video;
+    const M = opts.model || root.PlayModel, Detect = opts.Detect || root.Detect;
+    if (!v || !M || !Detect || !opts.prep || typeof VideoDecoder === 'undefined' || !root.Ball) return null;
+    const keys = [];
+    for (let i = 0; i < v.count; i++) if (!v.sync || v.sync[i]) keys.push(i);
+    if (keys.length < 10) return null;
+    const gaps = [];
+    for (let i = 1; i < keys.length; i++) gaps.push(v.times[keys[i]] - v.times[keys[i - 1]]);
+    if (median(gaps) > MAX_KEY_GAP) return null;
+    let cfg;
+    try {
+      cfg = root.Ball.decoderConfig(v);
+      const sup = await VideoDecoder.isConfigSupported(cfg);
+      if (!sup || !sup.supported) return null;
+    } catch (e) { return null; }
+    const mk = function (w, h) { return typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }); };
+    let sink = null, error = null;
+    const dec = new VideoDecoder({ output: function (f) { try { sink(f); } finally { f.close(); } }, error: function (e) { error = e; } });
+    const decodeKey = async function (i) {
+      const data = await reader.read(v.offsets[i], v.sizes[i]);
+      dec.decode(new EncodedVideoChunk({ type: 'key', timestamp: Math.round(v.times[i] * 1e6), data: data }));
+      await dec.flush();
+      if (error) throw error;
+    };
+    let result = null;
+    try {
+      dec.configure(cfg);
+      // コートの角: 動画の 10〜90% の 7 か所で探して一番それらしいもの（cut/overlay.js）
+      let corners = opts.corners || null;
+      if (!corners && root.Overlay && root.Overlay.autoCourt) {
+        const c2 = mk(480, 270), g2 = c2.getContext('2d', { willReadFrequently: true });
+        let best = null;
+        sink = function (f) {
+          g2.drawImage(f, 0, 0, 480, 270);
+          const r = root.Overlay.autoCourt(g2.getImageData(0, 0, 480, 270).data, 480, 270);
+          if (r && r.corners && (!best || r.score > best.score)) best = r;
+        };
+        for (let k = 0; k < 7; k++) {
+          await decodeKey(keys[Math.floor(keys.length * (0.1 + 0.8 * k / 6))]);
+          if (opts.onProgress) opts.onProgress(0.02 * k / 6);
+        }
+        corners = best && best.corners;
+        if (corners && opts.onCourt) opts.onCourt(corners);
+      }
+      const geo = corners && geometry(corners);
+      if (!geo) throw new Error('court not found');
+      const dur = opts.prep.duration, steps = [];
+      for (let s = 1; s < Math.floor(dur); s++) steps.push(s);
+      // 各秒: その時刻以降で最初のキーフレーム
+      const kt = keys.map(function (i) { return v.times[i]; });
+      const pick = steps.map(function (s) { return keys[Math.min(keys.length - 1, searchsorted(kt, s))]; });
+      const canvas = mk(GW, GH), ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const grays = new Map();
+      sink = function (f) {
+        ctx.drawImage(f, 0, 0, GW, GH);
+        const d = ctx.getImageData(0, 0, GW, GH).data, g = new Float32Array(GW * GH);
+        for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        grays.set(f.timestamp, g);
+      };
+      const step = stepper(geo), rows = [];
+      const BATCH = 16;   // 16 枚ずつデコードしてから使う（1 枚ずつ待つより速い）
+      for (let s0 = 0; s0 < steps.length; s0 += BATCH) {
+        const s1 = Math.min(steps.length, s0 + BATCH), want = [];
+        for (let s = s0; s < s1; s++) if (want.indexOf(pick[s]) < 0) want.push(pick[s]);
+        for (const i of want) {
+          const ts = Math.round(v.times[i] * 1e6);
+          if (grays.has(ts)) continue;
+          const data = await reader.read(v.offsets[i], v.sizes[i]);
+          dec.decode(new EncodedVideoChunk({ type: 'key', timestamp: ts, data: data }));
+        }
+        await dec.flush();
+        if (error) throw error;
+        for (let s = s0; s < s1; s++) {
+          const g = grays.get(Math.round(v.times[pick[s]] * 1e6));
+          if (!g) throw new Error('frame missing at ' + v.times[pick[s]]);
+          rows.push(step(g));
+        }
+        // 次のまとまりの最初の秒が同じキーフレームを使うことがあるので、最後の 1 枚だけ残す
+        const keep = Math.round(v.times[pick[s1 - 1]] * 1e6);
+        Array.from(grays.keys()).forEach(function (k) { if (k !== keep) grays.delete(k); });
+        if (opts.onProgress) opts.onProgress(0.02 + 0.98 * s1 / steps.length);
+        if (opts.cancelled && opts.cancelled()) throw new Error('cancelled');
+      }
+      result = fromFeatures(M, Detect, opts.prep, steps, rows);
+      result.corners = corners;
+    } catch (e) { console.warn('Play.analyze', e); result = null; }
+    try { dec.close(); } catch (e) { /* 閉じ済み */ }
+    if (result && opts.onProgress) opts.onProgress(1);
+    return result;
+  }
+
+  const Play = {
+    GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT,
+    homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
+    predict: predict, segment: segment, alternation: alternation, fromFeatures: fromFeatures, analyze: analyze
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = Play;
+  else root.Play = Play;
+})(typeof self !== 'undefined' ? self : this);
