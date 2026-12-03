@@ -10,5 +10,6 @@ run "cut (hit sounds): parity on 5 videos + scores on 4" python3 tests/test_cut.
 run "landing positions + out-of-picture prediction" python3 tests/test_landing.py
 run "app end to end (synthetic video, file input and iOS URL path)" node tests/test_app.js
 run "no-movement clips (changeover / empty court) by keyframes" node tests/test_motion.js
+run "ball overlay: court homography and bounces (synthetic)" node tests/test_overlay.js
 if [ $status -eq 0 ]; then echo "ALL OK"; else echo "SOME TESTS FAILED"; fi
 exit $status

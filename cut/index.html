@@ -262,6 +262,19 @@
   .share-sheet .btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; margin-top: 14px; max-width: 600px; width: 100%; align-self: center; }
   .share-sheet .btns .secondary { margin-top: 0; }
   @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+  .track-pick { list-style: none; padding: 0; margin: 0 0 4px; }
+  .track-pick li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .track-pick label { display: block; }
+  #stepReview { padding-bottom: 170px; }
+  .track-pick input { margin-right: 6px; accent-color: var(--accent); }
+  .calib { position: fixed; inset: 0; z-index: 12; background: var(--bg); display: flex; flex-direction: column; padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+  .calib[hidden] { display: none; }
+  .calib-title { font-size: 1.2rem; font-weight: 900; margin: 8px 0 4px; }
+  .calib-step { color: var(--muted); margin: 0 0 12px; min-height: 2.6em; }
+  .calib-pic { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+  .calib-pic canvas { max-width: 100%; max-height: 100%; border-radius: 10px; touch-action: none; }
+  .calib-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .calib-btns button { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -423,6 +436,7 @@
     <div class="bottom">
       <div class="inner">
         <button type="button" class="primary" id="exportBtn">書き出す</button>
+        <button type="button" class="secondary tennis-only" id="trackBtn">球の軌道・IN/OUT つきで書き出す（β）</button>
       </div>
     </div>
   </section>
@@ -441,6 +455,32 @@
     <button type="button" class="secondary tennis-only" id="homeBtn">記録に戻る</button>
   </section>
 </main>
+
+<!-- 球の軌道つき（β）: どのラリーに付けるか -->
+<div class="sheet-back" id="trackSheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="trackTitle">
+    <h2 id="trackTitle">球の軌道・IN/OUT つき動画（β）</h2>
+    <ul class="track-pick">
+      <li><label><input type="radio" name="trackScope" value="top" checked> 長いラリー 上位 3 本</label></li>
+      <li><label><input type="radio" name="trackScope" value="all"> 選んだポイント全部<br><span class="hint">本数が多いと時間がかかります</span></label></li>
+    </ul>
+    <button type="button" class="primary" id="trackGo">作る</button>
+    <button type="button" class="link" id="trackCourt">コートの角を合わせ直す</button>
+    <button type="button" class="link" id="trackClose">閉じる</button>
+  </div>
+</div>
+
+<!-- コートの 4 隅をタップ -->
+<div class="calib" id="calib" role="dialog" aria-modal="true" aria-labelledby="calibTitle" hidden>
+  <p class="calib-title" id="calibTitle">コートの角をタップ</p>
+  <p class="calib-step" id="calibStep"></p>
+  <div class="calib-pic"><canvas id="calibCanvas"></canvas></div>
+  <div class="calib-btns">
+    <button type="button" class="secondary" id="calibUndo">1つ戻す</button>
+    <button type="button" class="primary" id="calibOk" disabled>決定</button>
+  </div>
+  <button type="button" class="link" id="calibCancel">やめる</button>
+</div>
 
 <!-- 共有画像（9:16） -->
 <div class="share-sheet" id="shareSheet" role="dialog" aria-modal="true" aria-labelledby="shareTitle" hidden>
@@ -466,6 +506,7 @@
 <script src="detect.js"></script>
 <script src="ball.js"></script>
 <script src="motion.js"></script>
+<script src="overlay.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

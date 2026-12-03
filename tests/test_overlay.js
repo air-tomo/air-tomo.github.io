@@ -1,0 +1,31 @@
+/* cut/overlay.js: コートの射影変換と、球の位置からのバウンド検出（合成データ）。node tests/test_overlay.js */
+const O = require('../cut/overlay.js');
+const fails = [];
+function check(name, ok, info) { console.log((ok ? '  ok   ' : '  NG   ') + name + ': ' + info); if (!ok) fails.push(name); }
+
+const corners = [[-209, 938], [1905, 940], [1163, 355], [657, 347]];
+const court = O.courtFromCorners(corners);
+const back = O.CORNERS.map((c) => O.apply(court.H, c[0], c[1]));
+const err = Math.max.apply(null, back.map((p, i) => Math.hypot(p[0] - corners[i][0], p[1] - corners[i][1])));
+check('corners map back', err < 1e-6, err.toExponential(1) + ' px');
+const g = O.apply(court.Hinv, ...O.apply(court.H, 1.5, 7.0));
+check('inverse', Math.hypot(g[0] - 1.5, g[1] - 7.0) < 1e-6, g.map((x) => x.toFixed(3)).join(', '));
+
+// 合成: 奥のコートの (1.0, 18.0) と手前の (-2.0, 4.0) に落ちる球。画面上では落ちてきて（v が増え）跳ね返る（v が減る）
+function path(t0, land, n) {
+  const p = O.apply(court.H, land[0], land[1]), out = [];
+  for (let i = -n; i <= n; i++) out.push([+(t0 + i / 30).toFixed(4), p[0] + i * 4, p[1] - Math.abs(i) * 9]);
+  return out;
+}
+const track = path(2.0, [1.0, 18.0], 8).concat(path(3.4, [-2.0, 4.0], 8)).concat(path(4.8, [4.7, 10.0], 8));
+const hits = [{ t: 1.2, loud: false }, { t: 2.7, loud: true }, { t: 4.1, loud: false }];
+const b = O.findBounces(track, court, hits);
+const s = b.map((x) => x.t.toFixed(2) + ' (' + x.x.toFixed(1) + ',' + x.y.toFixed(1) + ') ' + x.call).join(' / ');
+check('bounces found', b.length === 3, s);
+check('IN / OUT', b.length === 3 && b[0].call === 'IN' && b[1].call === 'IN' && b[2].call === 'OUT', s);
+check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.length ? b[0].x.toFixed(2) + ', ' + b[0].y.toFixed(2) : '-');
+// 打球なしで 1 秒以内の 2 回目は同じ球のバウンドとして外す
+const b2 = O.findBounces(path(2.0, [1.0, 18.0], 8).concat(path(2.6, [1.2, 20.0], 8)), court, [{ t: 1.2, loud: false }]);
+check('second bounce of the same ball dropped', b2.length === 1, b2.length + ' bounce(s)');
+console.log('test_overlay:', fails.length ? 'NG ' + fails.join(', ') : 'OK');
+process.exit(fails.length ? 1 : 0);

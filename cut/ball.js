@@ -57,12 +57,14 @@
   // ---- フレームを 30fps で取り出す ----
 
   /* t0〜t1 秒のフレームを 30fps 相当で取り出し、onFrame(t, rgba Uint8ClampedArray IW*IH*4) を呼ぶ */
-  async function frames(reader, info, t0, t1, onFrame) {
+  async function frames(reader, info, t0, t1, onFrame, crop) {
+    crop = crop || CROP;
+    const IW = crop.w / 2, IH = crop.h / 2;
     const v = info.video, cfg = decoderConfig(v);
     const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(IW, IH) : Object.assign(document.createElement('canvas'), { width: IW, height: IH });
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const sx = CROP.x * cfg.codedWidth / 1920, sy = CROP.y * cfg.codedHeight / 1080;
-    const sw = CROP.w * cfg.codedWidth / 1920, sh = CROP.h * cfg.codedHeight / 1080;
+    const sx = crop.x * cfg.codedWidth / 1920, sy = crop.y * cfg.codedHeight / 1080;
+    const sw = crop.w * cfg.codedWidth / 1920, sh = crop.h * cfg.codedHeight / 1080;
     // 開始時刻より前の最後のキーフレームからデコードする
     let i0 = 0;
     for (let i = 0; i < v.count; i++) { if (v.times[i] > t0) break; if (!v.sync || v.sync[i]) i0 = i; }
@@ -110,13 +112,14 @@
   async function createDetector(ort, model) {
     let session = null, ep = '';
     for (const e of ['webgpu', 'wasm']) {
-      try { session = await ort.InferenceSession.create(model, { executionProviders: [e], graphOptimizationLevel: 'all' }); ep = e; break; } catch (err) { /* 次を試す */ }
+      try { session = await ort.InferenceSession.create(model, { executionProviders: [e], graphOptimizationLevel: 'all' }); ep = e; break; } catch (err) { console.warn('ball model ' + e + ': ' + (err && err.message)); }
     }
     if (!session) throw new Error('この端末ではボール検出を動かせません');
     return { ort: ort, session: session, ep: ep };
   }
   /* 3 フレーム（新しい順、BGR、0-1）を (x0, y0, w, h) で切り出してモデルに入れ、ボールの中心（入力画素）を返す */
-  async function detect(det, f0, f1, f2, x0, y0, w, h) {
+  async function detect(det, f0, f1, f2, x0, y0, w, h, IW) {
+    IW = IW || 640;
     const inp = new Float32Array(9 * w * h), plane = w * h;
     [f0, f1, f2].forEach(function (f, k) {
       for (let y = 0; y < h; y++) {
@@ -149,7 +152,21 @@
   }
 
   /* t0〜t1 秒のボール位置。ボールが見つかったら、次は予測位置の周辺（画面の 1/4）だけを見る */
-  async function track(reader, info, t0, t1, det, onProgress) {
+  /* 球を探す範囲（1920x1080 換算）。コートの 4 隅から、コート全体とその上の空中が入る範囲。幅・高さは 64 の倍数（半分にしてモデルへ） */
+  function cropFromCorners(px) {
+    if (!px) return CROP;
+    const xs = px.map(function (p) { return p[0]; }), ys = px.map(function (p) { return p[1]; });
+    let x0 = Math.max(0, Math.min.apply(null, xs) - 120), x1 = Math.min(1920, Math.max.apply(null, xs) + 120);
+    let y0 = Math.max(0, Math.min.apply(null, ys) - 260), y1 = Math.min(1080, Math.max.apply(null, ys) + 60);
+    const w = Math.min(1920, Math.max(640, Math.ceil((x1 - x0) / 64) * 64)), h = Math.min(1024, Math.max(256, Math.ceil((y1 - y0) / 64) * 64));
+    x0 = Math.max(0, Math.min(1920 - w, Math.round((x0 + x1 - w) / 2)));
+    y0 = Math.max(0, Math.min(1080 - h, Math.round((y0 + y1 - h) / 2)));
+    return { x: x0, y: y0, w: w, h: h };
+  }
+
+  async function track(reader, info, t0, t1, det, onProgress, crop) {
+    crop = crop || CROP;
+    const IW = crop.w / 2, IH = crop.h / 2;
     const buf = [], hist = [], res = [];
     let n = 0;
     const total = Math.max(1, Math.round((t1 - t0) * FPS));
@@ -165,17 +182,17 @@
         const vx = a ? (b[1] - a[1]) / Math.max(1, b[0] - a[0]) : 0, vy = a ? (b[2] - a[2]) / Math.max(1, b[0] - a[0]) : 0;
         const px = b[1] + vx * k, py = b[2] + vy * k;
         const x0 = Math.round(Math.min(Math.max(px - RW / 2, 0), IW - RW)), y0 = Math.round(Math.min(Math.max(py - RH / 2, 0), IH - RH));
-        pos = await detect(det, buf[2], buf[1], buf[0], x0, y0, RW, RH);
+        pos = await detect(det, buf[2], buf[1], buf[0], x0, y0, RW, RH, IW);
       }
-      if (!pos) pos = await detect(det, buf[2], buf[1], buf[0], 0, 0, IW, IH);
+      if (!pos) pos = await detect(det, buf[2], buf[1], buf[0], 0, 0, IW, IH, IW);
       if (pos) hist.push([i, pos[0], pos[1]]);
-      res.push([Math.round(t * 1e4) / 1e4].concat(pos ? [Math.round((CROP.x + pos[0] * 2) * 10) / 10, Math.round((CROP.y + pos[1] * 2) * 10) / 10] : [null, null]));
+      res.push([Math.round(t * 1e4) / 1e4].concat(pos ? [Math.round((crop.x + pos[0] * 2) * 10) / 10, Math.round((crop.y + pos[1] * 2) * 10) / 10] : [null, null]));
       if (onProgress) onProgress(Math.min(1, n / total));
-    });
+    }, crop);
     return res;
   }
 
-  const Ball = { decoderConfig: decoderConfig, frames: frames, createDetector: createDetector, detect: detect, track: track, CROP: CROP };
+  const Ball = { decoderConfig: decoderConfig, frames: frames, createDetector: createDetector, detect: detect, track: track, cropFromCorners: cropFromCorners, CROP: CROP };
   if (typeof module !== 'undefined' && module.exports) module.exports = Ball;
   else root.Ball = Ball;
 })(typeof self !== 'undefined' ? self : this);

@@ -1,0 +1,286 @@
+/*
+ * 球の軌道・落下点・IN/OUT を焼き込んだ動画（β）。
+ *  1. コートの 4 隅（ダブルスの外側の角）から、コート（メートル）→ 画面（1920x1080 換算の画素）の射影変換を作る
+ *  2. Ball.track の球の位置から、画面上の V 字（落ちて跳ね返る点）をバウンドとして拾う
+ *     （golf-swing-app/tools/court3d/tn_post.py の clean / find_bounces と public_eval/landing/filt.py と同じ考え方）
+ *  3. 区間ごとに動画をデコードして描き足し、H.264 にエンコードして MP4 にする（音声は元の AAC をそのまま入れる）
+ * コートの座標: x は左右（中央 0、右が正）、y は手前のベースラインから奥へ（0〜23.77 m）。
+ */
+(function (root) {
+  'use strict';
+
+  const L = 23.77, HALF_D = 5.485, HALF_S = 4.115, NET_Y = 11.885;
+  // タップしてもらう順番: 手前左、手前右、奥右、奥左（ダブルスの外側の角）
+  const CORNERS = [[-HALF_D, 0], [HALF_D, 0], [HALF_D, L], [-HALF_D, L]];
+
+  // ---- 射影変換 ----
+
+  function solve(A, b) {               // ガウスの消去法（8x8）
+    const n = b.length, M = A.map(function (r, i) { return r.concat([b[i]]); });
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      const t = M[c]; M[c] = M[p]; M[p] = t;
+      if (Math.abs(M[c][c]) < 1e-12) return null;
+      for (let r = 0; r < n; r++) {
+        if (r === c) continue;
+        const f = M[r][c] / M[c][c];
+        for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+      }
+    }
+    return M.map(function (r, i) { return r[n] / r[i]; });
+  }
+  /* src[i] → dst[i]（4 組）の 3x3 行列（行ごとの 9 要素） */
+  function homography(src, dst) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const x = src[i][0], y = src[i][1], u = dst[i][0], v = dst[i][1];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    const h = solve(A, b);
+    return h ? h.concat([1]) : null;
+  }
+  function apply(H, x, y) {
+    const w = H[6] * x + H[7] * y + H[8];
+    return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w];
+  }
+  function invert(H) {
+    const a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7], i = H[8];
+    const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+    const det = a * A + b * B + c * C;
+    return [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), C, -(a * h - b * g), a * e - b * d].map(function (x) { return x / det; });
+  }
+  /* タップした 4 隅（画面の画素、1920x1080 換算）から、コート→画面 と 画面→コート */
+  function courtFromCorners(px) {
+    const H = homography(CORNERS, px);
+    return H ? { H: H, Hinv: invert(H) } : null;
+  }
+
+  // ---- バウンド ----
+
+  /* 前後のフレームのどちらからも 80px 以上離れた点（誤検出）を除く */
+  function clean(track) {
+    const P = track.filter(function (p) { return p[1] !== null; });
+    return P.filter(function (p, i) {
+      const nb = [P[i - 1], P[i + 1]].filter(function (q) { return q && Math.abs(q[0] - p[0]) < 0.1; });
+      return !nb.length || Math.min.apply(null, nb.map(function (q) { return Math.hypot(p[1] - q[1], p[2] - q[2]); })) <= 80;
+    });
+  }
+  function fit(pts, k) {                // 直線（最小二乗）: k=1 は u、k=2 は v を時刻で
+    const n = pts.length; let st = 0, sv = 0, stt = 0, stv = 0;
+    pts.forEach(function (p) { st += p[0]; sv += p[k]; stt += p[0] * p[0]; stv += p[0] * p[k]; });
+    const a = (n * stv - st * sv) / Math.max(1e-12, n * stt - st * st);
+    return [a, (sv - a * st) / n];
+  }
+  function call(x, y) {
+    if (Math.abs(y - NET_Y) < 0.8) return 'NET';
+    return Math.abs(x) <= HALF_S && y >= 0 && y <= L ? 'IN' : 'OUT';
+  }
+  /*
+   * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
+   * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
+   */
+  function findBounces(track, court, hits) {
+    const P = clean(track), out = [];
+    const loud = hits.filter(function (h) { return h.loud; }).map(function (h) { return h.t; });
+    const allHits = hits.map(function (h) { return h.t; });
+    for (let i = 2; i < P.length - 2; i++) {
+      const a = P[i - 2], m = P[i], b = P[i + 2];
+      if (b[0] - a[0] > 0.3) continue;
+      const isV = m[2] >= P[i - 1][2] && m[2] >= P[i + 1][2] && m[2] - a[2] > 3 && m[2] - b[2] > 3;
+      // 手前のコートのバウンドは画面上で V 字にならず、下へ動く速さが急に落ちるだけのことが多い（跳ねた後も手前へ来るため）
+      let isKink = false;
+      if (!isV) {
+        const pre = P.slice(Math.max(0, i - 3), i + 1).filter(function (q) { return m[0] - q[0] < 0.16; });
+        const post = P.slice(i, i + 4).filter(function (q) { return q[0] - m[0] < 0.16; });
+        if (pre.length >= 3 && post.length >= 3) {
+          const sa = fit(pre, 2)[0], sb = fit(post, 2)[0];
+          if (sa > 60 && sa - sb > 600) { const gk = apply(court.Hinv, m[1], m[2]); isKink = gk[1] < NET_Y; }
+        }
+        if (!isKink) continue;
+        if (allHits.some(function (h) { return Math.abs(m[0] - h) < 0.1; })) continue;
+      }
+      if (loud.some(function (h) { return Math.abs(m[0] - h) < 0.07; })) continue;     // 手前の選手のラケット
+      let t1 = m[0], u1 = m[1], v1 = m[2];
+      // 一番低いフレームを取り逃がしていることがあるので、落ちてくる線と上がっていく線の交点にする
+      const pre = P.slice(Math.max(0, i - 3), i + 1).filter(function (q) { return t1 - q[0] < 0.25; });
+      const post = P.slice(i, i + 4).filter(function (q) { return q[0] - t1 < 0.25; });
+      if (pre.length >= 2 && post.length >= 2) {
+        const fx = fit(pre, 1), fy = fit(pre, 2), gx = fit(post, 1), gy = fit(post, 2);
+        if (Math.abs(fy[0] - gy[0]) > 1e-6) {
+          const tc = (gy[1] - fy[1]) / (fy[0] - gy[0]);
+          if (tc >= pre[0][0] - 0.05 && tc <= post[post.length - 1][0] + 0.05) { t1 = tc; u1 = fx[0] * tc + fx[1]; v1 = fy[0] * tc + fy[1]; }
+        }
+      }
+      const g = apply(court.Hinv, u1, v1), x = g[0], y = g[1];
+      if (Math.abs(x) > 5.0 || y < -1.5 || y > 25.0) continue;                           // コートの外の動き
+      if (out.length && t1 - out[out.length - 1].t < 0.4) continue;
+      // サーブ前のボールつき: ベースライン近くで、最後の打球から 1.3 秒以上
+      const prev = allHits.filter(function (h) { return h < t1 - 0.05; });
+      if ((y > 22.3 || y < 2.0) && (prev.length ? t1 - prev[prev.length - 1] : 99) > 1.3) continue;
+      // 同じ球の 2 回目のバウンド（間に打球がない 1 秒以内）
+      const last = out[out.length - 1];
+      if (last && t1 - last.t < 1.0 && !allHits.some(function (h) { return h > last.t + 0.05 && h < t1 - 0.05; })) continue;
+      out.push({ t: t1, u: u1, v: v1, x: x, y: y, call: call(x, y) });
+    }
+    return out;
+  }
+
+  // ---- 描画 ----
+
+  const LIME = '#C8F135', ORANGE = '#FF9640', WHITE = '#FFFFFF';
+  function drawFrame(ctx, t, seg, court, s, W, H) {
+    // 球の軌道（直前 0.6 秒）
+    const src = seg.clean || (seg.clean = clean(seg.track));     // 誤検出の飛び点は描かない
+    const tr = src.filter(function (p) { return p[0] > t - 0.6 && p[0] <= t + 1e-3; });
+    ctx.lineCap = 'round';
+    for (let j = 1; j < tr.length; j++) {
+      if (tr[j][0] - tr[j - 1][0] > 0.15 || Math.hypot(tr[j][1] - tr[j - 1][1], tr[j][2] - tr[j - 1][2]) > 160) continue;
+      ctx.strokeStyle = 'rgba(200,241,53,' + (j / tr.length).toFixed(2) + ')';
+      ctx.lineWidth = 6 * s;
+      ctx.beginPath(); ctx.moveTo(tr[j - 1][1] * s, tr[j - 1][2] * s); ctx.lineTo(tr[j][1] * s, tr[j][2] * s); ctx.stroke();
+    }
+    const cur = tr[tr.length - 1];
+    const prv = tr[tr.length - 2];
+    if (cur && t - cur[0] < 0.1 && prv && Math.hypot(cur[1] - prv[1], cur[2] - prv[2]) < 160) {
+      ctx.strokeStyle = LIME; ctx.lineWidth = 4 * s;
+      ctx.beginPath(); ctx.arc(cur[1] * s, cur[2] * s, 11 * s, 0, Math.PI * 2); ctx.stroke();
+    }
+    // バウンド: コート上の輪と IN / OUT（1.5 秒）
+    seg.bounces.forEach(function (b) {
+      if (!(b.t <= t && t < b.t + 1.5)) return;
+      const col = b.call === 'IN' ? LIME : ORANGE;
+      ctx.strokeStyle = col; ctx.lineWidth = 5 * s; ctx.beginPath();
+      for (let k = 0; k <= 40; k++) {
+        const a = k / 40 * Math.PI * 2, p = apply(court.H, b.x + 0.35 * Math.cos(a), b.y + 0.35 * Math.sin(a));
+        if (k) ctx.lineTo(p[0] * s, p[1] * s); else ctx.moveTo(p[0] * s, p[1] * s);
+      }
+      ctx.stroke();
+      const label = b.call === 'NET' ? 'ネット' : b.call;
+      ctx.font = '900 ' + Math.round(34 * s) + 'px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.lineWidth = 6 * s; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(label, b.u * s + 22 * s, b.v * s - 30 * s);
+      ctx.fillStyle = col; ctx.fillText(label, b.u * s + 22 * s, b.v * s - 30 * s);
+    });
+    // 左下: コートの図と、このラリーの落下点
+    const PW = 170 * s, PH = 340 * s, M = 18 * s, x0 = 24 * s, y0 = H - PH - 24 * s;
+    const mc = function (x, y) { return [x0 + M + (x + HALF_D) / (2 * HALF_D) * (PW - 2 * M), y0 + PH - M - y / L * (PH - 2 * M)]; };
+    ctx.fillStyle = 'rgba(10,13,11,.82)';
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y0, PW, PH, 14 * s); else ctx.rect(x0, y0, PW, PH); ctx.fill();
+    ctx.strokeStyle = 'rgba(235,240,235,.9)'; ctx.lineWidth = 2 * s;
+    [[-HALF_D, 0, HALF_D, 0], [-HALF_D, L, HALF_D, L], [-HALF_D, 0, -HALF_D, L], [HALF_D, 0, HALF_D, L], [-HALF_S, 0, -HALF_S, L], [HALF_S, 0, HALF_S, L],
+      [-HALF_S, 5.485, HALF_S, 5.485], [-HALF_S, 18.285, HALF_S, 18.285], [0, 5.485, 0, 18.285]].forEach(function (l) {
+      const p = mc(l[0], l[1]), q = mc(l[2], l[3]); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    });
+    ctx.lineWidth = 3 * s; const n0 = mc(-5.9, NET_Y), n1 = mc(5.9, NET_Y); ctx.beginPath(); ctx.moveTo(n0[0], n0[1]); ctx.lineTo(n1[0], n1[1]); ctx.stroke();
+    seg.bounces.forEach(function (b) {
+      if (b.t > t) return;
+      const p = mc(Math.max(-6, Math.min(6, b.x)), Math.max(-1.5, Math.min(25, b.y)));
+      ctx.beginPath(); ctx.arc(p[0], p[1], 6 * s, 0, Math.PI * 2);
+      if (b.call === 'IN') { ctx.fillStyle = LIME; ctx.fill(); } else { ctx.strokeStyle = ORANGE; ctx.lineWidth = 3 * s; ctx.stroke(); }
+    });
+    // 右上: アプリ名
+    ctx.font = '800 ' + Math.round(24 * s) + 'px "Hiragino Sans", "Noto Sans JP", sans-serif';
+    ctx.textAlign = 'right'; ctx.fillStyle = WHITE; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 4 * s;
+    ctx.strokeText('TENNIS REPLAY', W - 24 * s, 44 * s); ctx.fillText('TENNIS REPLAY', W - 24 * s, 44 * s);
+    ctx.textAlign = 'left';
+  }
+
+  // ---- 書き出し ----
+
+  const SAMPLE_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /*
+   * opts: { reader, info, segs: [{ t0, t1, track, bounces }], court, onProgress(0-1) }
+   * 戻り値: { blob, duration }
+   */
+  async function render(opts) {
+    const MP4 = root.MP4, Ball = root.Ball, Muxer = root.Mp4Muxer;
+    if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') throw new Error('この端末では動画を作り直せません（WebCodecs が使えません）');
+    const info = opts.info, v = info.video, a = info.audio, reader = opts.reader;
+    const cfg = Ball.decoderConfig(v);
+    const OW = Math.min(1920, cfg.codedWidth) & ~1, OH = Math.round(cfg.codedHeight * OW / cfg.codedWidth / 2) * 2;
+    const s = OW / 1920;
+    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(OW, OH) : Object.assign(document.createElement('canvas'), { width: OW, height: OH });
+    const ctx = canvas.getContext('2d');
+    const ac = a && a.codec === 'mp4a' ? MP4.aacConfig(a) : null;
+    const target = new Muxer.ArrayBufferTarget();
+    const muxer = new Muxer.Muxer({
+      target: target, fastStart: 'in-memory', firstTimestampBehavior: 'offset',
+      video: { codec: 'avc', width: OW, height: OH },
+      audio: ac ? { codec: 'aac', numberOfChannels: ac.channels, sampleRate: SAMPLE_RATES[ac.freqIndex] } : undefined,
+    });
+    let encErr = null;
+    const enc = new VideoEncoder({ output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); }, error: function (e) { encErr = e; } });
+    const encCfg = { codec: 'avc1.640028', width: OW, height: OH, bitrate: 10e6, framerate: 30 };
+    if (VideoEncoder.isConfigSupported) {
+      const sup = await VideoEncoder.isConfigSupported(encCfg);
+      if (!sup.supported) encCfg.codec = 'avc1.42E028';
+    }
+    enc.configure(encCfg);
+    const audioDesc = ac ? new Uint8Array([((ac.profile + 1) << 3) | (ac.freqIndex >> 1), ((ac.freqIndex & 1) << 7) | (ac.channels << 3)]) : null;
+    let firstAudio = true, outT = 0, frameNo = 0;
+    const total = opts.segs.reduce(function (x, g) { return x + g.t1 - g.t0; }, 0) || 1;
+    const pts = function (i) { return v.times[i] + (v.cts ? v.cts[i] / v.timescale : 0); };
+
+    for (const seg of opts.segs) {
+      let i0 = 0;
+      for (let i = 0; i < v.count; i++) { if (v.times[i] > seg.t0) break; if (!v.sync || v.sync[i]) i0 = i; }
+      let i1 = v.count; for (let i = i0; i < v.count; i++) if (v.times[i] > seg.t1 + 0.5) { i1 = i; break; }
+      const pending = []; let decErr = null;
+      const dec = new VideoDecoder({ output: function (f) { pending.push(f); }, error: function (e) { decErr = e; } });
+      dec.configure(cfg);
+      const base = outT;
+      const handle = async function (f) {
+        const t = f.timestamp / 1e6;
+        if (t < seg.t0 - 1e-3 || t > seg.t1) { f.close(); return; }
+        ctx.drawImage(f, 0, 0, OW, OH);
+        f.close();
+        drawFrame(ctx, t, seg, opts.court, s, OW, OH);
+        const vf = new VideoFrame(canvas, { timestamp: Math.round((base + t - seg.t0) * 1e6), duration: Math.round(1e6 / 30) });
+        enc.encode(vf, { keyFrame: frameNo++ % 60 === 0 });
+        vf.close();
+        while (enc.encodeQueueSize > 4) await sleep(2);
+        if (opts.onProgress) opts.onProgress(Math.min(1, (base + t - seg.t0) / total));
+      };
+      const drain = async function (all) {
+        pending.sort(function (x, y) { return x.timestamp - y.timestamp; });
+        while (pending.length > (all ? 0 : 4)) await handle(pending.shift());   // B フレームの並べ替えのため少し溜める
+      };
+      for (let i = i0; i < i1; i++) {
+        if (decErr) throw decErr;
+        if (encErr) throw encErr;
+        const data = await reader.read(v.offsets[i], v.sizes[i]);
+        dec.decode(new EncodedVideoChunk({ type: (!v.sync || v.sync[i]) ? 'key' : 'delta', timestamp: Math.round(pts(i) * 1e6), data: data }));
+        while (dec.decodeQueueSize > 8) await sleep(1);
+        await drain(false);
+      }
+      await dec.flush();
+      await drain(true);
+      dec.close();
+      // 音声: 区間の AAC フレームをそのまま
+      if (ac) {
+        const j0 = MP4.firstGE(a.times, seg.t0);
+        for (let j = j0; j < a.count && a.times[j] < seg.t1; j++) {
+          const data = await reader.read(a.offsets[j], a.sizes[j]);
+          const meta = firstAudio ? { decoderConfig: { codec: 'mp4a.40.' + (ac.profile + 1), numberOfChannels: ac.channels, sampleRate: SAMPLE_RATES[ac.freqIndex], description: audioDesc } } : undefined;
+          muxer.addAudioChunkRaw(data, 'key', Math.round((base + a.times[j] - seg.t0) * 1e6), Math.round(a.durs[j] / a.timescale * 1e6), meta);
+          firstAudio = false;
+        }
+      }
+      outT += seg.t1 - seg.t0;
+    }
+    await enc.flush();
+    if (encErr) throw encErr;
+    enc.close();
+    muxer.finalize();
+    if (opts.onProgress) opts.onProgress(1);
+    return { blob: new Blob([target.buffer], { type: 'video/mp4' }), duration: outT };
+  }
+
+  const Overlay = { CORNERS: CORNERS, homography: homography, apply: apply, invert: invert, courtFromCorners: courtFromCorners,
+    clean: clean, findBounces: findBounces, call: call, drawFrame: drawFrame, render: render };
+  if (typeof module !== 'undefined' && module.exports) module.exports = Overlay;
+  else root.Overlay = Overlay;
+})(typeof self !== 'undefined' ? self : this);

@@ -307,6 +307,7 @@
       $('srcVideo').src = state.srcUrl;
       state.matchId = Date.now();
       state.matchThumb = null;
+      state.courtPx = null;
       releaseWake();
       redetect();
       show('stepReview');
@@ -510,6 +511,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
+        court: state.courtPx || null,
       });
     }, 400);
   }
@@ -637,6 +639,7 @@
       state.env = rec.env;
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
+      state.courtPx = rec.court || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);
       $('srcVideo').src = state.srcUrl;
@@ -1001,6 +1004,137 @@
     } catch (e) {
       console.error(e);
       showError('書き出しに失敗しました: ' + (e.message || e));
+    }
+  });
+
+  // ---- 球の軌道・落下点・IN/OUT つき（β、cut/overlay.js） ----
+  const IN_APP = document.documentElement.classList.contains('native-app');
+  const ORT_BASE = IN_APP ? new URL('vendor/', location.href).href : 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/';
+  const MUXER_URL = IN_APP ? 'vendor/mp4-muxer.js' : 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js';
+  const MODEL_URL = IN_APP ? 'model_fp16.onnx' : 'bench/model_fp16.onnx';
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      const sc = document.createElement('script'); sc.src = src; sc.onload = res;
+      sc.onerror = function () { rej(new Error('読み込めませんでした: ' + src)); };
+      document.head.appendChild(sc);
+    });
+  }
+  let ballDetector = null;
+  async function ensureBall() {
+    if (!window.ort) await loadScript(ORT_BASE + 'ort.webgpu.min.js');
+    if (!window.Mp4Muxer) await loadScript(MUXER_URL);
+    window.ort.env.wasm.wasmPaths = ORT_BASE;
+    window.ort.env.wasm.numThreads = 1;
+    if (!ballDetector) ballDetector = await Ball.createDetector(window.ort, MODEL_URL);
+    return ballDetector;
+  }
+
+  // コートの 4 隅（手前左 → 手前右 → 奥右 → 奥左）をタップしてもらう。座標は 1920x1080 換算
+  const CORNER_NAMES = ['手前の左', '手前の右', '奥の右', '奥の左'];
+  function calibrate(atSec) {
+    return new Promise(function (resolve) {
+      const video = $('srcVideo'), cv = $('calibCanvas'), g = cv.getContext('2d');
+      const pts = [];
+      let frame = null;
+      const draw = function () {
+        if (frame) g.drawImage(frame, 0, 0, cv.width, cv.height);
+        const k = cv.width / 1920;
+        g.lineWidth = Math.max(2, 3 * k); g.strokeStyle = '#C8F135'; g.fillStyle = '#C8F135';
+        if (pts.length > 1) {
+          g.beginPath(); pts.forEach(function (p, i) { if (i) g.lineTo(p[0] * k, p[1] * k); else g.moveTo(p[0] * k, p[1] * k); });
+          if (pts.length === 4) g.closePath();
+          g.stroke();
+        }
+        pts.forEach(function (p) { g.beginPath(); g.arc(p[0] * k, p[1] * k, Math.max(5, 9 * k), 0, Math.PI * 2); g.fill(); });
+        $('calibStep').textContent = pts.length < 4
+          ? (pts.length + 1) + ' / 4：ダブルスのラインの「' + CORNER_NAMES[pts.length] + '」の角'
+          : 'よければ「決定」。ずれていたら「1つ戻す」';
+        $('calibOk').disabled = pts.length < 4;
+      };
+      const done = function (result) {
+        cv.onpointerdown = null; $('calibUndo').onclick = $('calibOk').onclick = $('calibCancel').onclick = null;
+        $('calib').hidden = true;
+        resolve(result);
+      };
+      cv.onpointerdown = function (e) {
+        if (pts.length >= 4) return;
+        const r = cv.getBoundingClientRect();
+        pts.push([(e.clientX - r.left) / r.width * 1920, (e.clientY - r.top) / r.height * 1080]);
+        draw();
+      };
+      $('calibUndo').onclick = function () { pts.pop(); draw(); };
+      $('calibOk').onclick = function () { done(pts.slice()); };
+      $('calibCancel').onclick = function () { done(null); };
+      $('calib').hidden = false;
+      const box = cv.parentElement.getBoundingClientRect();
+      const w = Math.min(box.width, box.height * 16 / 9);
+      cv.width = Math.round(w * (window.devicePixelRatio || 1)); cv.height = Math.round(cv.width * 9 / 16);
+      cv.style.width = Math.round(w) + 'px'; cv.style.height = Math.round(w * 9 / 16) + 'px';
+      draw();
+      const grab = function () { frame = video; draw(); };
+      video.pause();
+      if (Math.abs(video.currentTime - atSec) < 0.05 && video.readyState >= 2) grab();
+      else { video.addEventListener('seeked', grab, { once: true }); video.currentTime = atSec; }
+    });
+  }
+
+  function trackClips() {
+    const on = state.clips.filter(function (c) { return c.on; });
+    const scope = document.querySelector('input[name="trackScope"]:checked');
+    if (scope && scope.value === 'all') return on;
+    return on.slice().sort(function (a, b) { return (b.hits || 0) - (a.hits || 0) || (b.end - b.start) - (a.end - a.start); })
+      .slice(0, 3).sort(function (a, b) { return a.start - b.start; });
+  }
+  $('trackBtn').addEventListener('click', function () {
+    stopPreview(); $('srcVideo').pause();
+    $('trackCourt').hidden = !state.courtPx;
+    $('trackSheet').hidden = false;
+  });
+  $('trackClose').addEventListener('click', function () { $('trackSheet').hidden = true; });
+  $('trackCourt').addEventListener('click', async function () {
+    $('trackSheet').hidden = true;
+    const c = trackClips()[0];
+    const px = await calibrate(c ? c.start + 1 : 0);
+    if (px) { state.courtPx = px; saveAnalysis(); }
+    $('trackCourt').hidden = !state.courtPx;
+    $('trackSheet').hidden = false;
+  });
+  $('trackGo').addEventListener('click', async function () {
+    $('trackSheet').hidden = true;
+    const clips = trackClips();
+    if (!clips.length) return;
+    if (!state.courtPx) {
+      const px = await calibrate(clips[0].start + 1);
+      if (!px) return;
+      state.courtPx = px; saveAnalysis();
+    }
+    const court = Overlay.courtFromCorners(state.courtPx);
+    if (!court) { alert('コートの角の位置がおかしいようです。合わせ直してください。'); state.courtPx = null; return; }
+    startProgress('準備しています', false);
+    try {
+      const det = await ensureBall();
+      // 打球音（手前の選手の大きな音は、ラケットで打った V 字をバウンドと間違えないために使う）
+      const hr = Detect.detectHits(state.prep, 6, 0.3);
+      const lv = hr.times.map(function (t) { return state.prep.env[Math.min(state.prep.env.length - 1, Math.round(t / Detect.HOP_SEC))]; });
+      const sorted = lv.slice().sort(function (a, b) { return a - b; });
+      const loudLv = (sorted[Math.floor(sorted.length * 0.9)] || 0) - 6;
+      const hits = hr.times.map(function (t, i) { return { t: t, loud: lv[i] >= loudLv }; });
+      const segs = [];
+      for (let k = 0; k < clips.length; k++) {
+        const c = clips[k];
+        const track = await Ball.track(state.reader, state.info, c.start, c.end, det, function (r) {
+          setProgress((k + r) / clips.length * 0.75, '球を探しています（' + (k + 1) + ' / ' + clips.length + ' 本目）');
+        }, Ball.cropFromCorners(state.courtPx));
+        segs.push({ t0: c.start, t1: c.end, track: track, bounces: Overlay.findBounces(track, court, hits) });
+      }
+      const r = await Overlay.render({ reader: state.reader, info: state.info, segs: segs, court: court,
+        onProgress: function (x) { setProgress(0.75 + x * 0.25, '動画を作っています'); } });
+      releaseWake();
+      const name = state.file.name.replace(/\.[^.]+$/, '') + '_ball.mp4';
+      showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration });
+    } catch (e) {
+      console.error(e);
+      showError('球の軌道つき動画を作れませんでした: ' + (e.message || e));
     }
   });
 
