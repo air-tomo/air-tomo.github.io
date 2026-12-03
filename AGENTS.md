@@ -34,3 +34,13 @@ reported_at: <JST の日時>
 - `golf-swing-app/` : Mac 版と解析ツール（`tools/court3d/` にボール追跡・落下点・サーブ速度）
 - ブラウザ版（`cut/detect.js`・`cut/rally.js`）と Python 版（`golf-swing-app/tennis.py`・`tools/court3d/tn_post.py`）は同じ結果を出すこと
   （`node golf-swing-app/tools/court3d/test_rally.js` で確認）
+
+## オーナーの常設許可（2026-12-03）
+
+オーナーの言葉:「もう私の判断いらないよ」（クラウドの Claude Code セッション「Codex 日次タスク動画化」で、2026-12-03 に）。
+次の作業は、依頼ごとにオーナーへ確認せずに進めてよい。
+- YouTube「カブロウ先生のお話」・YouTube「幸せになれる音の世界」・note の、毎日 1 本の制作と投稿
+- それらの定期タスク（Codex のオートメーション）の有効化・修正
+- 止まった原因の調査と修正
+ただし次は従来どおりオーナーに確認する: 課金が発生すること、アカウントの削除や設定変更、既存の投稿の削除・非公開化。
+投稿の品質は handoff/specs/ の仕様と投稿前チェックで守る。
