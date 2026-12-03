@@ -155,7 +155,7 @@
   $('guideClose').addEventListener('click', closeGuide);
   $('guide').addEventListener('click', function (e) { if (e.target === $('guide')) closeGuide(); });
   // 下の「＋」: 動画を選ぶ画面に移って、そのまま選択を始める
-  $('addBtn').addEventListener('click', function () { show('stepSelect'); startPick(); });
+  $('addBtn').addEventListener('click', function () { state.reopen = null; show('stepSelect'); startPick(); });
   $('tabHome').addEventListener('click', function () { show('stepHome'); });
   $('tabRecords').addEventListener('click', function () { show('stepRecords'); });
   $('selectBack').addEventListener('click', function () { show('stepHome'); });
@@ -169,6 +169,12 @@
     },
   };
   function setFile(f) {
+    if (f && state.reopen) {
+      const ro = state.reopen;
+      if (!ro.rec.file || ro.rec.file.size === f.size) { restoreMatch(ro.x, ro.rec, f); return; }
+      state.reopen = null;
+      alert('別の動画のようです。この動画は新しい試合として解析します。');
+    }
     state.file = f || null;
     $('fileLabel').textContent = f ? f.name + '（' + formatSize(f.size) + '）' : (state.mode === 'tennis' ? '試合動画を選ぶ' : 'タップして動画を選択');
     $('fileLabel').classList.toggle('selected', !!f);
@@ -292,7 +298,8 @@
       const acc = await extractAudio(function (r) { setProgress(r * 0.95, '打球音を探しています'); });
       setProgress(0.97, '検出しています');
       await new Promise(function (r) { setTimeout(r, 0); });
-      state.prep = Detect.prepare(Detect.envelope(acc));
+      state.env = Detect.envelope(acc);
+      state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
 
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
@@ -473,8 +480,42 @@
       shots: r.shots.slice(0, 300), thumb: state.matchThumb,
     };
   }
+  // 試合を後から開き直せるよう、解析結果（音の包絡線など）を IndexedDB に置く。動画そのものは置かない
+  function idb() {
+    return new Promise(function (res, rej) {
+      if (!window.indexedDB) return rej(new Error('no indexedDB'));
+      const r = indexedDB.open('cut-matches', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('m'); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+  async function idbPut(id, v) {
+    try { const db = await idb(); db.transaction('m', 'readwrite').objectStore('m').put(v, id); } catch (e) { /* 開き直せないだけ */ }
+  }
+  async function idbGet(id) {
+    try {
+      const db = await idb();
+      return await new Promise(function (res) { const q = db.transaction('m').objectStore('m').get(id); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; });
+    } catch (e) { return null; }
+  }
+  let analysisTimer = null;
+  function saveAnalysis() {
+    if (!state.matchId || !state.env) return;
+    const id = state.matchId, f = state.file;
+    clearTimeout(analysisTimer);
+    analysisTimer = setTimeout(function () {
+      idbPut(id, {
+        env: state.env, emptyCache: state.emptyCache || {},
+        off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
+        on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
+        file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
+      });
+    }, 400);
+  }
   function saveMatch(total) {
     if (!state.matchId || !state.points) return;
+    saveAnalysis();
     const rec = currentRecord(total);
     const list = history().filter(function (x) { return x.id !== rec.id; });
     list.unshift(rec);
@@ -527,6 +568,9 @@
     }
     list.forEach(function (x) {
       const li = el('li', 'match');
+      li.tabIndex = 0;
+      li.setAttribute('role', 'button');
+      li.addEventListener('click', function (e) { if (!e.target.closest('button')) openMatch(x); });
       const who = el('div', 'who');
       who.appendChild(el('div', 'avatar', 'T'));
       const t = el('div');
@@ -560,6 +604,56 @@
       li.appendChild(act);
       feed.appendChild(li);
     });
+  }
+
+  // 保存した試合を開く。解析結果は IndexedDB から戻すので解析し直さない。動画は端末に残っていればそのまま、
+  // なければ同じ動画を選び直してもらう（大きさで同じ動画か確かめる）
+  async function openMatch(x) {
+    if (x.id === state.matchId && state.prep) { show('stepReview'); return; }
+    const rec = await idbGet(x.id);
+    if (!rec || !rec.env) {
+      alert('この試合は前のバージョンで保存したため、開けません。もう一度動画を選んで解析してください。');
+      return;
+    }
+    if (rec.file && rec.file.url) {
+      try {
+        const r = await fetch(rec.file.url, { headers: { Range: 'bytes=0-0' } });
+        if (r.ok) { await restoreMatch(x, rec, MP4.urlFile(rec.file.url, rec.file.size, rec.file.name, rec.file.type)); return; }
+      } catch (e) { /* 残っていない */ }
+    }
+    state.reopen = { x: x, rec: rec };
+    show('stepSelect');
+    $('fileLabel').textContent = 'この試合の元の動画（' + fmt(x.duration || 0) + '）を選んでください';
+    pickVideo();
+  }
+  async function restoreMatch(x, rec, f) {
+    state.reopen = null;
+    startProgress('試合を開いています', false);
+    try {
+      state.file = f;
+      state.reader = MP4.fileReader(f);
+      state.info = await MP4.parse(state.reader);
+      state.keyframeSec = measureKeyframes(state.info.video);
+      state.env = rec.env;
+      state.prep = Detect.prepare(rec.env);
+      state.emptyCache = rec.emptyCache || {};
+      if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
+      state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);
+      $('srcVideo').src = state.srcUrl;
+      state.matchId = x.id;
+      state.matchThumb = x.thumb || null;
+      releaseWake();
+      redetect();
+      const off = {}, on = {};
+      (rec.off || []).forEach(function (k) { off[k] = true; });
+      (rec.on || []).forEach(function (k) { on[k] = true; });
+      state.clips.forEach(function (c) { const k = clipKey(c); if (off[k]) c.on = false; else if (on[k]) c.on = true; });
+      renderClips();
+      show('stepReview');
+    } catch (e) {
+      console.error(e);
+      showError('試合を開けませんでした。' + (e.message || ''));
+    }
   }
 
   function renderRecords() {

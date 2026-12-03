@@ -96,6 +96,16 @@ async function run(page, pick) {
     const png = await page.evaluate(() => new Promise((res) => { const i = document.getElementById('shareImg'); const f = () => res([i.naturalWidth, i.naturalHeight]); if (i.complete && i.naturalWidth) f(); else i.onload = f; }));
     check('share image 9:16', png[0] === 1080 && png[1] === 1920, png.join('x'));
     check('no page errors', !r.errors.length, r.errors.join(' | ') || 'なし');
+    // 保存した試合を開き直す（アプリを閉じた後と同じ: ページを読み直す）。動画を選び直すと、解析し直さずに開く
+    await page.goto(`http://localhost:${server.address().port}/index.html`);
+    await page.click('button[data-mode="tennis"] >> nth=0', { timeout: 2000 }).catch(() => {});
+    await page.evaluate(() => document.getElementById('tabHome').click());
+    await page.waitForSelector('#feed .match');
+    const [ch2] = await Promise.all([page.waitForEvent('filechooser'), page.click('#feed .match .stats')]);
+    await ch2.setFiles(video);
+    await page.waitForSelector('#stepReview:not([hidden]), #error:not([hidden])', { timeout: 60000 });
+    const lab2 = (await page.isVisible('#stepReview')) ? await page.textContent('#exportBtn') : await page.textContent('#error');
+    check('reopen saved match (pick again)', /（3 本/.test(lab2), lab2.trim());
     await page.close();
 
     // 2) iOS アプリと同じ URL 読み（MP4.urlFile、Range で少しずつ）
@@ -107,6 +117,15 @@ async function run(page, pick) {
     const n2 = r.review ? +(/（(\d+) 本/.exec(r.label) || [0, 0])[1] : 0;
     check('detect (URL / Range, iOS path)', n2 === 3, r.label.trim());
     check('export (URL / Range, iOS path)', /^完成/.test(r.done), r.done.trim());
+    // アプリ: 動画が端末に残っていれば、タップだけで開く
+    await page.goto(`http://localhost:${server.address().port}/index.html`);
+    await page.click('button[data-mode="tennis"] >> nth=0', { timeout: 2000 }).catch(() => {});
+    await page.evaluate(() => document.getElementById('tabHome').click());
+    await page.waitForSelector('#feed .match');
+    await page.click('#feed .match .stats');
+    await page.waitForSelector('#stepReview:not([hidden]), #error:not([hidden])', { timeout: 60000 });
+    const lab3 = (await page.isVisible('#stepReview')) ? await page.textContent('#exportBtn') : await page.textContent('#error');
+    check('reopen saved match (video still on device)', /（3 本/.test(lab3), lab3.trim());
   } finally {
     await b.close(); server.close();
     fs.rmSync(path.join(www, '_test_match.mp4'), { force: true }); fs.rmSync(tmp, { recursive: true, force: true });
