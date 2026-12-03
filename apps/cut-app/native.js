@@ -33,18 +33,15 @@
         back.innerHTML =
           '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="icloudTipTitle">' +
           '<h2 id="icloudTipTitle">長い試合をすぐ読み込むために</h2>' +
-          '<p class="hint" id="icloudTipWhy"></p>' +
           '<ul class="checks">' +
-          '<li><b>設定 → 写真</b> →「<b>ダウンロードしてオリジナルを保持</b>」を選ぶ<br><span class="hint">動画が iPhone に残るので、選んですぐ読み込めます</span></li>' +
-          '<li><b>設定 → カメラ → ビデオ撮影</b> →「<b>1080p/30 fps</b>」<br><span class="hint">4K/60 fps の約 1/5 の大きさ。読み込みも保存容量も軽くなります</span></li>' +
-          '<li>撮った<b>当日</b>に、できれば <b>Wi-Fi</b> のある所で選ぶ</li>' +
+          '<li><b>設定 → 写真</b> →「<b>ダウンロードしてオリジナルを保持</b>」<br><span class="hint">iCloud 写真がオンのときだけ</span></li>' +
+          '<li><b>設定 → カメラ → ビデオ撮影</b> →「<b>1080p/30 fps</b>」</li>' +
           '</ul>' +
           '<button type="button" class="primary" id="icloudTipOk">わかった</button>' +
           '<label class="again"><input type="checkbox" id="icloudTipSkip"> 次からは表示しない</label>' +
           '</div>';
         document.body.appendChild(back);
       }
-      document.getElementById('icloudTipWhy').textContent = reason;
       document.getElementById('icloudTipSkip').checked = true;
       back.hidden = false;
       document.getElementById('icloudTipOk').onclick = function () {
