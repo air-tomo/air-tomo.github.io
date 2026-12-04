@@ -368,9 +368,11 @@
     return [(a.rho * Math.sin(b.theta) - b.rho * Math.sin(a.theta)) / d, (b.rho * Math.cos(a.theta) - a.rho * Math.cos(b.theta)) / d];
   }
 
-  function score(H, m, w, h) {
+  // 手前半分の線（奥の半分はネットに隠れたり、細く潰れて写ったりする。低い位置からの撮影）
+  const NEAR = [[-D, 0, D, 0], [-D, 0, -D, L / 2], [D, 0, D, L / 2], [-S, 0, -S, L / 2], [S, 0, S, L / 2], [-S, L / 2 - SV, S, L / 2 - SV], [0, L / 2 - SV, 0, L / 2]];
+  function score(H, m, w, h, model) {
     let on = 0, n = 0;
-    for (const l of MODEL) {
+    for (const l of (model || MODEL)) {
       const steps = 40;
       for (let k = 0; k <= steps; k++) {
         const p = O.apply(H, l[0] + (l[2] - l[0]) * k / steps, l[1] + (l[3] - l[1]) * k / steps);
@@ -390,14 +392,11 @@
     const horiz = lines.filter(function (l) { return Math.abs(l.theta - Math.PI / 2) < 0.35; });
     const side = lines.filter(function (l) { return Math.abs(l.theta - Math.PI / 2) >= 0.35; });
     let best = null;
-    for (let a = 0; a < horiz.length; a++) for (let b = 0; b < horiz.length; b++) {
-      if (a === b) continue;
-      const ha = horiz[a], hb = horiz[b];
-      // a が画面の上（奥）
-      if (ha.rho / Math.sin(ha.theta) >= hb.rho / Math.sin(hb.theta)) continue;
-      for (let c = 0; c < side.length; c++) for (let d = 0; d < side.length; d++) {
+    // ha: 奥の横線、hb: 手前の横線、sides: サイドラインの候補。点数は「コート全体」と「手前半分」の線の重なりの平均
+    const tryPair = function (ha, hb, sides) {
+      for (let c = 0; c < sides.length; c++) for (let d = 0; d < sides.length; d++) {
         if (c === d) continue;
-        const pts = [meet(hb, side[c]), meet(hb, side[d]), meet(ha, side[d]), meet(ha, side[c])];
+        const pts = [meet(hb, sides[c]), meet(hb, sides[d]), meet(ha, sides[d]), meet(ha, sides[c])];
         if (pts.some(function (p) { return !p || Math.abs(p[0]) > 4 * w || Math.abs(p[1]) > 4 * h; })) continue;
         if (pts[0][0] >= pts[1][0] || pts[3][0] >= pts[2][0]) continue;     // c が左
         for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {          // 横: 手前 HL[i]、奥 HL[j]
@@ -413,11 +412,29 @@
             if (Math.min(cq[0][1], cq[1][1]) - Math.max(cq[2][1], cq[3][1]) < 0.2 * h) continue;
             if (Math.abs(cq[0][1] - cq[1][1]) > 0.12 * h || Math.abs(cq[2][1] - cq[3][1]) > 0.08 * h) continue;
             if (!(cq[0][0] < cq[3][0] && cq[1][0] > cq[2][0])) continue;
-            const sc = score(H, m, w, h);
+            const sc = 0.5 * score(H, m, w, h) + 0.5 * score(H, m, w, h, NEAR);
             if (!best || sc > best.score) best = { score: sc, H: H };
           }
         }
       }
+    };
+    for (let a = 0; a < horiz.length; a++) for (let b = 0; b < horiz.length; b++) {
+      if (a === b) continue;
+      const ha = horiz[a], hb = horiz[b];
+      // a が画面の上（奥）
+      if (ha.rho / Math.sin(ha.theta) >= hb.rho / Math.sin(hb.theta)) continue;
+      tryPair(ha, hb, side);
+    }
+    // よく合わなければ: 奥の横線（サービスライン）が薄くて見つからないことがあるので、強い横線 2 本それぞれと平行な線を
+    // その上に 3 画素ごとに置いて、奥の線の候補にする（強いサイドライン 8 本まで）
+    if (!best || best.score < 0.6) {
+      const sideTop = side.slice().sort(function (p, q) { return q.votes - p.votes; }).slice(0, 8);
+      horiz.slice().sort(function (p, q) { return q.votes - p.votes; }).slice(0, 2).forEach(function (hb) {
+        const y0 = hb.rho / Math.sin(hb.theta);
+        for (let dy = Math.round(0.08 * h); dy < 0.6 * h && y0 - dy > 0; dy += 3) {
+          tryPair({ theta: hb.theta, rho: hb.rho - dy * Math.sin(hb.theta) }, hb, sideTop);
+        }
+      });
     }
     if (!best || best.score < 0.5) return best ? { score: best.score, corners: null } : null;
     const k = 1920 / w;

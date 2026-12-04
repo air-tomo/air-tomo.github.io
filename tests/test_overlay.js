@@ -50,6 +50,26 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const err = r && r.corners ? Math.max(...r.corners.map((c, i) => Math.hypot(c[0] - truth[i][0], c[1] - truth[i][1]))) : Infinity;
   check('auto court corners', err < 40, r ? 'score ' + r.score.toFixed(2) + ' err ' + err.toFixed(0) + 'px' : 'null');
 }
+// 低い位置から: 奥の半分はネットの陰で見えず、手前のサービスラインも薄くて一部しか写らない
+{
+  const W = 480, Hh = 270, k = 1920 / W;
+  const truth = [[85, 939], [1873, 907], [1145, 628], [738, 635]];
+  const Hc = O.homography(O.CORNERS, truth.map((p) => [p[0] / k, p[1] / k]));
+  const img = new Uint8ClampedArray(W * Hh * 4);
+  for (let i = 0; i < W * Hh; i++) { img[i * 4] = 50; img[i * 4 + 1] = 90; img[i * 4 + 2] = 110; img[i * 4 + 3] = 255; }
+  const L = 23.77, D = 5.485, S = 4.115, SV = 6.40;
+  const segs = [[-D, 0, D, 0], [-D, 0, -D, L / 2], [D, 0, D, L / 2], [-S, 0, -S, L / 2], [S, 0, S, L / 2],
+    [-S, L / 2 - SV, -1.5, L / 2 - SV], [0, L / 2 - SV, 0, L / 2]];
+  for (const l of segs) for (let j = 0; j <= 2000; j++) {
+    const p = O.apply(Hc, l[0] + (l[2] - l[0]) * j / 2000, l[1] + (l[3] - l[1]) * j / 2000);
+    const x = Math.round(p[0]), y = Math.round(p[1]);
+    if (x >= 0 && y >= 0 && x < W && y < Hh) { const i = (y * W + x) * 4; img[i] = img[i + 1] = img[i + 2] = 235; }
+  }
+  const r = O.autoCourt(img, W, Hh);
+  const near = r && r.corners ? Math.max(...[0, 1].map((i) => Math.hypot(r.corners[i][0] - truth[i][0], r.corners[i][1] - truth[i][1]))) : Infinity;
+  const far = r && r.corners ? Math.max(...[2, 3].map((i) => Math.hypot(r.corners[i][0] - truth[i][0], r.corners[i][1] - truth[i][1]))) : Infinity;
+  check('auto court from a low camera (far half hidden)', near < 40 && far < 160, r ? 'score ' + r.score.toFixed(2) + ' near err ' + near.toFixed(0) + 'px, far ' + far.toFixed(0) + 'px' : 'null');
+}
 // コートの線が見つからない動画: 軌道だけ描く（IN／OUT・コートの図なし）で落ちない
 {
   const calls = [];
