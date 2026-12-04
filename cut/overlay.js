@@ -90,7 +90,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { ref: 100, th: 250, up: 600, hitWin: 0.08 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ
+  const BP = { ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化
   function findBounces(track, court, hits, opts) {
     const doubles = !!(opts && opts.doubles);
     const P = clean(track), out = [];
@@ -107,11 +107,16 @@
       const g = apply(court.Hinv, m[1], m[2]), a = apply(court.H, g[0] - 0.5, g[1]), b = apply(court.H, g[0] + 0.5, g[1]);
       return Math.max(5, Math.hypot(b[0] - a[0], b[1] - a[1]));
     };
+    const slopeU = function (i, side) {
+      const q = [];
+      for (let j = i; j >= 0 && j < P.length && Math.abs(P[j][0] - P[i][0]) <= 0.16; j += side) q.push(P[j]);
+      return fit(q, 1)[0];
+    };
     const sc = P.map(function (m, i) {
       const sa = slope(i, -1), sb = slope(i, 1);
       if (sa === null || sb === null) return { s: 0 };
       const k = BP.ref / ppm(m);
-      return { s: (sa - sb) * k, after: sb * k };
+      return { s: (sa - sb) * k, after: sb * k, du: Math.abs(slopeU(i, -1) - slopeU(i, 1)) * k };
     });
     const cand = [];
     for (let i = 0; i < P.length; i++) {
@@ -123,6 +128,7 @@
       if (allHits.some(function (h) { return Math.abs(m[0] - h) < BP.hitWin; })) continue;           // ラケットで打った瞬間
       // 手前のコートで、跳ねた直後に上（奥）へ速く動くのは手前の選手の打球
       if (sc[i].after < -BP.up && apply(court.Hinv, m[1], m[2])[1] < NET_Y) continue;
+      if (sc[i].du > BP.du) continue;                                                              // 横の速さが急に変わるのは打球（バウンドでは横の速さはほぼそのまま）
       cand.push(i);
     }
     const picked = [];
