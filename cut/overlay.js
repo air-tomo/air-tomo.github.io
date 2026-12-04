@@ -60,12 +60,21 @@
   // ---- バウンド ----
 
   /* 前後のフレームのどちらからも 80px 以上離れた点（誤検出）を除く */
+  // 球の位置の外れ: 前後とつながらない短いかたまり（2 コマまで）。追跡が一瞬だけ人やラインに飛んだところ
   function clean(track) {
-    const P = track.filter(function (p) { return p[1] !== null; });
-    return P.filter(function (p, i) {
-      const nb = [P[i - 1], P[i + 1]].filter(function (q) { return q && Math.abs(q[0] - p[0]) < 0.1; });
-      return !nb.length || Math.min.apply(null, nb.map(function (q) { return Math.hypot(p[1] - q[1], p[2] - q[2]); })) <= 80;
+    const P = track.filter(function (p) { return p[1] !== null; }), ch = [];
+    P.forEach(function (p, i) {
+      const q = P[i - 1];
+      if (q && p[0] - q[0] < 0.1 && Math.hypot(p[1] - q[1], p[2] - q[2]) <= 80) ch[ch.length - 1].push(p); else ch.push([p]);
     });
+    const out = [];
+    ch.forEach(function (c, k) {
+      const a = ch[k - 1], b = ch[k + 1];
+      const near = function (d, t) { return d && d.length >= 3 && Math.abs(t) < 0.2; };
+      if (c.length <= 2 && (near(a, c[0][0] - (a && a[a.length - 1][0])) || near(b, (b && b[0][0]) - c[c.length - 1][0]))) return;
+      out.push.apply(out, c);
+    });
+    return out;
   }
   function fit(pts, k) {                // 直線（最小二乗）: k=1 は u、k=2 は v を時刻で
     const n = pts.length; let st = 0, sv = 0, stt = 0, stv = 0;
