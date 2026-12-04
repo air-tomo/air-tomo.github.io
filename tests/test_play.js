@@ -58,10 +58,10 @@ function synth(k) {
   check('segment: a short peak with a loud hit is kept (ace / return error)', c2.length === 2 && c2[1].start === 38 && c2[1].end === 43,
     JSON.stringify(c2.map(function (x) { return [x.start, x.end]; })));
   // サーブの左右: 区間ごとに手前の左右へ動きを入れる
-  const N = 140, mot = [], hn = [], hf = [];
+  const N = 240, mot = [], hn = [], hf = [];
   for (let s = 0; s < N; s++) { mot.push(new Float32Array(25)); hn.push(new Int32Array(Play.NB)); hf.push(new Int32Array(Play.NB)); }
   // 20 秒ごとのポイント（サーブ 20 秒間隔）
-  let clips = [0, 20, 40, 60, 80, 100].map(function (s) { return { start: s + 1, end: s + 8 }; });
+  let clips = [0, 20, 40, 60, 80, 100, 120, 140, 160, 180].map(function (s) { return { start: s + 1, end: s + 8 }; });
   const put = function (alternate) {
     for (let s = 0; s < N; s++) { mot[s].fill(0); hn[s].fill(0); hf[s].fill(0); }
     clips.forEach(function (c, k) {
@@ -75,6 +75,9 @@ function synth(k) {
   put(false);
   const a2 = Play.alternation(steps2, mot, hn, hf, clips);
   check('alternation: match (left/right every point) vs practice (same side)', a1 > 0.9 && a2 < 0.1, a1.toFixed(2) + ' / ' + a2.toFixed(2) + '（閾値 ' + Play.PRACTICE_ALT + '）');
+  // 1 ゲームだけ（6 ポイント）の短い動画は、同じ側ばかりに見えても練習と決めつけない
+  const a4 = Play.alternation(steps2, mot, hn, hf, clips.slice(0, 6));
+  check('alternation: too few points to call it practice', a4 >= Play.PRACTICE_ALT, a4.toFixed(2) + '（' + Play.PRACTICE_MIN_PAIRS + ' 組未満）');
   // フォルトの後の 2nd サーブ（12 秒後に同じ側）は数えない
   const pts = clips;
   clips = [];

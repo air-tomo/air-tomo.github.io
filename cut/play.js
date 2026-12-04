@@ -33,6 +33,7 @@
   const DW = 5.485, CL = 23.77;      // シングルスコートの半幅・長さ (m)
   const HI = 0.5, LO = 0.3, MERGE_SEC = 2, MIN_SEC = 2, PRE_SEC = 2, POST_SEC = 3;
   const PRACTICE_ALT = 0.60;
+  const PRACTICE_MIN_PAIRS = 8;     // 左右を比べられる組がこれ未満（1 ゲームだけの短い動画など）は、練習と決めつけない
   const SAME_SERVE_GAP = 18;         // 前の区間の始めからこれ未満で始まる区間は、フォルト後の 2nd サーブ（同じ側）かもしれないので数えない
   const MAX_KEY_GAP = 1.5;           // キーフレームの間隔の中央値がこれより長い動画では使わない（1 秒ごとに見られない）
 
@@ -308,7 +309,7 @@
     const alt = function (s) {
       let n = 0, k = 0;
       for (let i = 1; i < s.length; i++) if (s[i] && s[i - 1] && clips[i].start - clips[i - 1].start >= SAME_SERVE_GAP) { n++; if (s[i] !== s[i - 1]) k++; }
-      return n >= 2 ? k / n : 1;
+      return n >= PRACTICE_MIN_PAIRS ? k / n : 1;
     };
     return (alt(pix) + alt(grid)) / 2;
   }
@@ -320,7 +321,7 @@
     const p = predict(M, inputs(mot, aud));
     const clips = segment(steps, p, aud.map(function (r) { return r[3]; }));
     const alt = alternation(steps, mot, rows.map(function (r) { return r.hn; }), rows.map(function (r) { return r.hf; }), clips);
-    return { p: p, clips: clips, alt: alt, practice: clips.length >= 4 && alt < PRACTICE_ALT };
+    return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT };
   }
 
   // ---- 動画から（ブラウザ: WebCodecs でキーフレームだけデコード） ----
@@ -418,7 +419,7 @@
   }
 
   const Play = {
-    GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, SAME_SERVE_GAP: SAME_SERVE_GAP,
+    GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, PRACTICE_MIN_PAIRS: PRACTICE_MIN_PAIRS, SAME_SERVE_GAP: SAME_SERVE_GAP,
     homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
     predict: predict, segment: segment, alternation: alternation, fromFeatures: fromFeatures, analyze: analyze
   };
