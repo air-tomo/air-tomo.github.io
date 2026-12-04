@@ -1126,55 +1126,6 @@
     return ballDetector;
   }
 
-  // コートの 4 隅（手前左 → 手前右 → 奥右 → 奥左）をタップしてもらう。座標は 1920x1080 換算
-  const CORNER_NAMES = ['手前の左', '手前の右', '奥の右', '奥の左'];
-  function calibrate(atSec) {
-    return new Promise(function (resolve) {
-      const video = $('srcVideo'), cv = $('calibCanvas'), g = cv.getContext('2d');
-      const pts = [];
-      let frame = null;
-      const draw = function () {
-        if (frame) g.drawImage(frame, 0, 0, cv.width, cv.height);
-        const k = cv.width / 1920;
-        g.lineWidth = Math.max(2, 3 * k); g.strokeStyle = '#C8F135'; g.fillStyle = '#C8F135';
-        if (pts.length > 1) {
-          g.beginPath(); pts.forEach(function (p, i) { if (i) g.lineTo(p[0] * k, p[1] * k); else g.moveTo(p[0] * k, p[1] * k); });
-          if (pts.length === 4) g.closePath();
-          g.stroke();
-        }
-        pts.forEach(function (p) { g.beginPath(); g.arc(p[0] * k, p[1] * k, Math.max(5, 9 * k), 0, Math.PI * 2); g.fill(); });
-        $('calibStep').textContent = pts.length < 4
-          ? (pts.length + 1) + ' / 4：ダブルスのラインの「' + CORNER_NAMES[pts.length] + '」の角'
-          : 'よければ「決定」。ずれていたら「1つ戻す」';
-        $('calibOk').disabled = pts.length < 4;
-      };
-      const done = function (result) {
-        cv.onpointerdown = null; $('calibUndo').onclick = $('calibOk').onclick = $('calibCancel').onclick = null;
-        $('calib').hidden = true;
-        resolve(result);
-      };
-      cv.onpointerdown = function (e) {
-        if (pts.length >= 4) return;
-        const r = cv.getBoundingClientRect();
-        pts.push([(e.clientX - r.left) / r.width * 1920, (e.clientY - r.top) / r.height * 1080]);
-        draw();
-      };
-      $('calibUndo').onclick = function () { pts.pop(); draw(); };
-      $('calibOk').onclick = function () { done(pts.slice()); };
-      $('calibCancel').onclick = function () { done(null); };
-      $('calib').hidden = false;
-      const box = cv.parentElement.getBoundingClientRect();
-      const w = Math.min(box.width, box.height * 16 / 9);
-      cv.width = Math.round(w * (window.devicePixelRatio || 1)); cv.height = Math.round(cv.width * 9 / 16);
-      cv.style.width = Math.round(w) + 'px'; cv.style.height = Math.round(w * 9 / 16) + 'px';
-      draw();
-      const grab = function () { frame = video; draw(); };
-      video.pause();
-      if (Math.abs(video.currentTime - atSec) < 0.05 && video.readyState >= 2) grab();
-      else { video.addEventListener('seeked', grab, { once: true }); video.currentTime = atSec; }
-    });
-  }
-
   // 動画のフレームから白線を探して、コートの 4 隅を自動で求める（見つからなければ null）
   function seekTo(video, t) {
     return new Promise(function (resolve) {
@@ -1212,34 +1163,23 @@
   }
   $('trackBtn').addEventListener('click', function () {
     stopPreview(); $('srcVideo').pause();
-    $('trackCourt').hidden = !state.courtPx;
     $('trackSheet').hidden = false;
   });
   $('trackClose').addEventListener('click', function () { $('trackSheet').hidden = true; });
-  $('trackCourt').addEventListener('click', async function () {
-    $('trackSheet').hidden = true;
-    const c = trackClips()[0];
-    const px = await calibrate(c ? c.start + 1 : 0);
-    if (px) { state.courtPx = px; saveAnalysis(); }
-    $('trackCourt').hidden = !state.courtPx;
-    $('trackSheet').hidden = false;
-  });
   $('trackGo').addEventListener('click', async function () {
     $('trackSheet').hidden = true;
     const clips = trackClips();
     if (!clips.length) return;
+    // コートの角は自動で探す（ポイント判定で見つかっていればそれを使う）。見つからなければ IN／OUT なしで軌道だけ描く
     if (!state.courtPx) {
+      const dur = state.info.duration || 0, times = clips.slice(0, 3).map(function (c) { return c.start + 1; });
+      for (let k = 1; k <= 7; k++) times.push(dur * (0.05 + 0.9 * k / 8));
+      startProgress('コートを探しています', false);
       let auto = null;
-      try { auto = await autoCorners(clips.slice(0, 3).map(function (c) { return c.start + 1; })); } catch (e) { console.warn(e); }
+      try { auto = await autoCorners(times); } catch (e) { console.warn(e); }
       if (auto && Overlay.courtFromCorners(auto)) { state.courtPx = auto; saveAnalysis(); }
     }
-    if (!state.courtPx) {
-      const px = await calibrate(clips[0].start + 1);
-      if (!px) return;
-      state.courtPx = px; saveAnalysis();
-    }
-    const court = Overlay.courtFromCorners(state.courtPx);
-    if (!court) { alert('コートの角の位置がおかしいようです。合わせ直してください。'); state.courtPx = null; return; }
+    const court = state.courtPx ? Overlay.courtFromCorners(state.courtPx) : null;
     startProgress('準備しています', false);
     try {
       const det = await ensureBall();
@@ -1255,13 +1195,13 @@
         const track = await Ball.track(state.reader, state.info, c.start, c.end, det, function (r) {
           setProgress((k + r) / clips.length * 0.75, '球を探しています（' + (k + 1) + ' / ' + clips.length + ' 本目）');
         }, Ball.cropFromCorners(state.courtPx));
-        segs.push({ t0: c.start, t1: c.end, track: track, bounces: Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles }) });
+        segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles }) : [] });
       }
       const r = await Overlay.render({ reader: state.reader, info: state.info, segs: segs, court: court,
         onProgress: function (x) { setProgress(0.75 + x * 0.25, '動画を作っています'); } });
       releaseWake();
       const name = state.file.name.replace(/\.[^.]+$/, '') + '_ball.mp4';
-      showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration });
+      showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration, noCourt: !court });
     } catch (e) {
       console.error(e);
       showError('球の軌道つき動画を作れませんでした: ' + (e.message || e));
@@ -1281,6 +1221,7 @@
     box.appendChild(stat(state.unit, String(on), '本', true));
     box.appendChild(stat('長さ', fmt(stats.duration)));
     box.appendChild(stat('ファイル', formatSize(file.size)));
+    if (stats.noCourt) box.appendChild(stat('IN／OUT', '判定なし'));
     box.setAttribute('aria-label', '完成: ' + fmt(stats.duration) + '・' + formatSize(file.size) + '（元 ' + fmt(state.info.duration) + '）');
     show('stepDone');
   }

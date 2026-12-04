@@ -165,6 +165,7 @@
       ctx.strokeStyle = LIME; ctx.lineWidth = 4 * s;
       ctx.beginPath(); ctx.arc(cur[1] * s, cur[2] * s, 11 * s, 0, Math.PI * 2); ctx.stroke();
     }
+    if (!court) return drawBrand(ctx, s, W);     // コートが分からないときは軌道だけ
     // バウンド: コート上の輪と IN / OUT（1.5 秒）
     seg.bounces.forEach(function (b) {
       if (!(b.t <= t && t < b.t + 1.5)) return;
@@ -197,7 +198,10 @@
       ctx.beginPath(); ctx.arc(p[0], p[1], 6 * s, 0, Math.PI * 2);
       if (b.call === 'IN') { ctx.fillStyle = LIME; ctx.fill(); } else { ctx.strokeStyle = ORANGE; ctx.lineWidth = 3 * s; ctx.stroke(); }
     });
-    // 右上: アプリ名
+    drawBrand(ctx, s, W);
+  }
+  // 右上: アプリ名
+  function drawBrand(ctx, s, W) {
     ctx.font = '800 ' + Math.round(24 * s) + 'px "Hiragino Sans", "Noto Sans JP", sans-serif';
     ctx.textAlign = 'right'; ctx.fillStyle = WHITE; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 4 * s;
     ctx.strokeText('TENNIS REPLAY', W - 24 * s, 44 * s); ctx.fillText('TENNIS REPLAY', W - 24 * s, 44 * s);

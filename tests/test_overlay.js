@@ -50,5 +50,13 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const err = r && r.corners ? Math.max(...r.corners.map((c, i) => Math.hypot(c[0] - truth[i][0], c[1] - truth[i][1]))) : Infinity;
   check('auto court corners', err < 40, r ? 'score ' + r.score.toFixed(2) + ' err ' + err.toFixed(0) + 'px' : 'null');
 }
+// コートの線が見つからない動画: 軌道だけ描く（IN／OUT・コートの図なし）で落ちない
+{
+  const calls = [];
+  const ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => calls.push(k)), set: (t, k, v) => { t[k] = v; return true; } });
+  let ok = true;
+  try { O.drawFrame(ctx, 1.0, { track: [[0.9, 100, 100], [0.95, 110, 105], [1.0, 120, 110]], bounces: [] }, null, 1, 1920, 1080); } catch (e) { ok = false; }
+  check('draw without a court (track only)', ok && calls.includes('stroke') && !calls.includes('roundRect'), calls.length + ' calls');
+}
 console.log('test_overlay:', fails.length ? 'NG ' + fails.join(', ') : 'OK');
 process.exit(fails.length ? 1 : 0);
