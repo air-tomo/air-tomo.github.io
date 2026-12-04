@@ -90,7 +90,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化
+  const BP = { ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）
   function findBounces(track, court, hits, opts) {
     const doubles = !!(opts && opts.doubles);
     const P = clean(track), out = [];
@@ -99,7 +99,7 @@
     // 球が下へ動く速さが急に落ちたところ（V 字・手前の折れ曲がりの両方）。公開データ（TrackNet、523 バウンド）で決めた
     const slope = function (i, side) {
       const q = [];
-      for (let j = i; j >= 0 && j < P.length && Math.abs(P[j][0] - P[i][0]) <= 0.16; j += side) q.push(P[j]);
+      for (let j = i; j >= 0 && j < P.length && (Math.abs(P[j][0] - P[i][0]) <= 0.16 || (q.length < 3 && Math.abs(P[j][0] - P[i][0]) <= BP.win)); j += side) q.push(P[j]);
       return q.length >= 3 ? fit(q, 2)[0] : null;
     };
     // 画面上の速さを、その場所のコートの大きさ（1m が何画素か）で割って m/s 相当にする（奥のバウンドは画面上で小さい）
