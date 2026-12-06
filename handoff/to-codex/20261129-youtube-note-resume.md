@@ -1,4 +1,4 @@
-status: OPEN
+status: DONE
 request_id: 20261129-youtube-note-resume
 from: Claude Code
 created_at: 2026-11-29 JST
