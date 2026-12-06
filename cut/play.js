@@ -16,8 +16,10 @@
  * （始まりが 18 秒未満しか離れていない組は、フォルトの後の 2nd サーブで同じ側かもしれないので数えない）。
  *
  * 精度（公開されている一般の人の試合 11 本＋練習 2 本、学習に使っていない動画で評価。tests/public/play/README.md）:
- *   ポイントごとに 1 区間で過不足なく切り出せた割合 96.5%（打球音だけの方法は 66%）、
- *   区間ごとの「サーブを含む（ポイント・フォルト）／含まない（練習・余計）」の正解率 98.5%（同 56%）、練習 2 本はどちらも練習と判定。
+ *   ポイントごとに 1 区間で、サーブの 3 秒前〜0.5 秒後に始まり、ポイントの終わりの 1 秒前〜4 秒後に終わった割合 79%（181/228）。
+ *   ファーストサーブのフォルトだけの区間は markFaults で半分ほどを外す（本物のポイントを外す誤りは 228 本中 4 本、外したものは一覧から戻せる）。
+ *   甘い採点（サーブの 4 秒前から次のサーブの前まで可）では 95.2%（打球音だけの方法は 66%）、
+ *   区間ごとの「サーブを含む（ポイント・フォルト）／含まない（練習・余計）」の正解率 97.4%（同 56%）、練習 2 本はどちらも練習と判定。
  * tests/public/play/ の Python と同じ計算（同じ入力なら同じ結果、tests/test_play.js で照合）。
  * 撮り方が想定と大きく違ってポイントをほとんど見つけられないとき（打球音の方法の 3 割未満）や、コートが見つからないときは、
  * 打球音だけの方法に戻る（cut/app.js）。
@@ -31,7 +33,7 @@
   const NB = 120;                    // サーブ位置の横方向のヒストグラムのビン数（-6〜6 m）
   const XB = [-9, -4.5, 0, 4.5, 9], YB = [-6, 0, 6.4, 11.885, 17.4, 23.77, 29.8];
   const DW = 5.485, CL = 23.77;      // シングルスコートの半幅・長さ (m)
-  const HI = 0.5, LO = 0.3, MERGE_SEC = 2, LONG_MERGE_SEC = 4, LONG_SEC = 3, MIN_SEC = 2, PRE_SEC = 2, POST_SEC = 3;
+  const HI = 0.5, LO = 0.45, MERGE_SEC = 2, LONG_MERGE_SEC = 4, LONG_SEC = 3, MIN_SEC = 2, PRE_SEC = 2, POST_SEC = 2;
   const PRACTICE_ALT = 0.60;
   const PRACTICE_MIN_PAIRS = 8;     // 左右を比べられる組がこれ未満（1 ゲームだけの短い動画など）は、練習と決めつけない
   const SAME_SERVE_GAP = 18;         // 前の区間の始めからこれ未満で始まる区間は、フォルト後の 2nd サーブ（同じ側）かもしれないので数えない
@@ -292,6 +294,25 @@
     return clips;
   }
   function searchsorted(a, x) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; }
+  /* 区間の始めにどちら側（左右）で動きがあったか（中央の 2 区画）。サーブの左右の目安 */
+  function gridSide(steps, mot, c) {
+    const i0 = searchsorted(steps, c.start + 1.0), w = new Float64Array(25);
+    for (let i = Math.max(0, i0 - 1); i < Math.min(steps.length, i0 + 2); i++) for (let k = 0; k < 25; k++) w[k] += mot[i][k];
+    return Math.sign((w[1] + w[2]) > (w[21] + w[22]) ? w[2] - w[1] : -(w[22] - w[21]));
+  }
+  /* ファーストサーブのフォルトだけの区間らしさ。短く、次の区間がすぐ来て、次も同じ側からのサーブ。
+     公開の試合動画 11 本（フォルト 130・ポイント 227）のロジスティック回帰。1 本ずつ外して測ると 0.8 超でフォルト 74 本を外し、本物のポイントの誤りは 4 本 */
+  const FAULT_W = [11.275, -4.625, -0.907, -0.125, 1.270], FAULT_P = 0.8;
+  function markFaults(steps, mot, clips) {
+    const S = clips.map(function (c) { return gridSide(steps, mot, c); });
+    clips.forEach(function (c, i) {
+      const gn = i + 1 < clips.length ? clips[i + 1].start - c.end : 60, gp = i ? c.start - clips[i - 1].end : 60;
+      const same = i + 1 < clips.length && S[i] === S[i + 1] ? 1 : 0;
+      const z = FAULT_W[0] + FAULT_W[1] * Math.log(Math.max(0.5, c.end - c.start)) + FAULT_W[2] * Math.log1p(Math.min(Math.max(gn, 0), 60)) + FAULT_W[3] * Math.log1p(Math.min(Math.max(gp, 0), 60)) + FAULT_W[4] * same;
+      c.fault = 1 / (1 + Math.exp(-z)) > FAULT_P;
+    });
+    return clips;
+  }
   /* 隣どうしの区間でサーブの左右が入れ替わる割合（2 通りの見方の平均） */
   function alternation(steps, mot, hn, hf, clips) {
     const pix = [], grid = [];
@@ -321,7 +342,7 @@
     const mot = rows.map(function (r) { return r.mot; });
     const aud = audioFeatures(Detect, prep, steps);
     const p = predict(M, inputs(mot, aud));
-    const clips = segment(steps, p, aud.map(function (r) { return r[3]; }));
+    const clips = markFaults(steps, mot, segment(steps, p, aud.map(function (r) { return r[3]; })));
     const alt = alternation(steps, mot, rows.map(function (r) { return r.hn; }), rows.map(function (r) { return r.hf; }), clips);
     return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT };
   }
@@ -423,7 +444,7 @@
   const Play = {
     GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, PRACTICE_MIN_PAIRS: PRACTICE_MIN_PAIRS, SAME_SERVE_GAP: SAME_SERVE_GAP,
     homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
-    predict: predict, segment: segment, alternation: alternation, fromFeatures: fromFeatures, analyze: analyze
+    predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Play;
   else root.Play = Play;

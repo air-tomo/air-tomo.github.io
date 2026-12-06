@@ -416,16 +416,21 @@
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
   function playClips(pl, st) {
     const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times, dur = state.prep.duration;
-    const clips = pl.clips.map(function (c, k) {
+    let k = 0;
+    const clips = pl.clips.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
+      // ファーストサーブのフォルトだけらしい区間は外しておく（一覧には残るので戻せる）
+      if (c.fault) return { start: a, end: b, at: c.core[0], hits: n, on: false, fault: true, practice: !!pl.practice, label: 'フォルト？', detail: n + ' 打（フォルトらしいので外しました）' };
+      k++;
       return {
         start: a, end: b, at: c.core[0], hits: n, on: !pl.practice, practice: !!pl.practice, practiceKind: pl.practice ? '練習' : null,
-        label: 'ポイント ' + (k + 1), detail: n + ' 打'
+        label: 'ポイント ' + k, detail: n + ' 打'
       };
     });
-    const points = clips.map(function (c) { return { hits: c.hits, parts: [{ start: c.at, end: c.end, hits: c.hits }] }; });
-    return { clips: clips, count: pl.practice ? 0 : clips.length, unit: 'ポイント', points: points };
+    const real = clips.filter(function (c) { return !c.fault; });
+    const points = real.map(function (c) { return { hits: c.hits, parts: [{ start: c.at, end: c.end, hits: c.hits }] }; });
+    return { clips: clips, count: pl.practice ? 0 : real.length, unit: 'ポイント', points: points };
   }
 
   // サーブ練習: 打球 1〜2 回の短い区間が、短い間隔（開始どうし 30 秒以内）で 5 回以上続く（うち 4 回以上はサーブだけ）。

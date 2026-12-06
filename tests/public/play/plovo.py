@@ -4,6 +4,9 @@ M='002,003,004,005,006,007,008,011,012,013,014'.split(',');PR=['010','015']
 CFG=json.loads(sys.argv[2]) if len(sys.argv)>2 else {}
 def feats(n):
     x,y=tcn.base(n)
+    if CFG.get('nofault'):
+        T=json.load(open(f'truth{n}.json'));st=np.load(f'F{n}.npz')['steps'];y=np.zeros(len(st),np.float32)
+        for a,b in T['points']: y[(st>=a)&(st<=b)]=1
     if CFG.get('target')=='serve':
         T=json.load(open(f'truth{n}.json'));st=np.load(f'F{n}.npz')['steps'];y=np.zeros(len(st),np.float32)
         for a,b in T['points']+T['faults']: y[(st>=a-0.5)&(st<=a+1.5)]=1
@@ -34,8 +37,8 @@ def train(D,seed):
             loss=nn.functional.binary_cross_entropy_with_logits(net(xx),y[i:i+LL][None],pos_weight=torch.tensor(CFG.get('pw',1.0)));opt.zero_grad();loss.backward();opt.step()
     net.eval();return net,mu,sd
 def job(args):
-    hold,seed=args;D={n:feats(n) for n in M+PR}
-    tr=[D[m] for m in M if m!=hold];net,mu,sd=train(tr,seed);out={}
+    hold,seed=args;X=CFG.get('trainx',[]);D={n:feats(n) for n in M+PR+X}
+    tr=[D[m] for m in M+X if m!=hold];net,mu,sd=train(tr,seed);out={}
     with torch.no_grad():
         for n in ([hold] if hold!='ALL' else PR):
             out[n]=torch.sigmoid(net(torch.tensor((D[n][0]-mu)/sd)[None])[0]).numpy()
