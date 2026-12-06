@@ -118,7 +118,7 @@
     return { ort: ort, session: session, ep: ep };
   }
   /* 3 フレーム（新しい順、BGR、0-1）を (x0, y0, w, h) で切り出してモデルに入れ、ボールの中心（入力画素）を返す */
-  async function detect(det, f0, f1, f2, x0, y0, w, h, IW) {
+  async function detect(det, f0, f1, f2, x0, y0, w, h, IW, pred) {
     IW = IW || 640;
     const inp = new Float32Array(9 * w * h), plane = w * h;
     [f0, f1, f2].forEach(function (f, k) {
@@ -134,8 +134,8 @@
     const out = await det.session.run({ frames: new det.ort.Tensor('float32', inp, [1, 9, h, w]) });
     // TrackNet: 0-255 のクラス番号（128 以上がボール）。軽量モデル（train_small.py）: 0-1 の確率（0.5 以上）
     const heat = out.heat.data, thr = heat instanceof Float32Array ? 0.5 : 128;
-    // しきい値以上の画素の一番大きな塊の重心
-    const seen = new Uint8Array(w * h); let best = null;
+    // しきい値以上の画素の塊の重心。予測位置 pred（入力画素）があり塊が複数なら、40 画素以内で一番近い塊、なければ一番大きな塊
+    const seen = new Uint8Array(w * h), blobs = [];
     for (let i = 0; i < w * h; i++) {
       if (heat[i] < thr || seen[i]) continue;
       const stack = [i]; seen[i] = 1; let n = 0, sx = 0, sy = 0;
@@ -146,9 +146,17 @@
           const k = yy * w + xx; if (!seen[k] && heat[k] >= thr) { seen[k] = 1; stack.push(k); }
         }
       }
-      if (!best || n > best.n) best = { n: n, x: sx / n, y: sy / n };
+      blobs.push({ n: n, x: sx / n + x0, y: sy / n + y0 });
     }
-    return best ? [best.x + x0, best.y + y0] : null;
+    if (!blobs.length) return null;
+    if (pred && blobs.length > 1) {
+      let near = null, dn = 40;
+      blobs.forEach(function (b) { const d = Math.hypot(b.x - pred[0], b.y - pred[1]); if (d <= dn) { dn = d; near = b; } });
+      if (near) return [near.x, near.y];
+    }
+    let best = blobs[0];
+    blobs.forEach(function (b) { if (b.n > best.n) best = b; });
+    return [best.x, best.y];
   }
 
   /* t0〜t1 秒のボール位置。ボールが見つかったら、次は予測位置の周辺（画面の 1/4）だけを見る */
@@ -174,17 +182,17 @@
       buf.push(rgba); if (buf.length > 3) buf.shift();
       if (buf.length < 3) { n++; return; }
       const i = n++;
-      let pos = null;
+      let pos = null, pred = null;
       const recent = hist.filter(function (h) { return i - h[0] <= 2; });
       if (recent.length) {
         const a = recent.length >= 2 ? recent[recent.length - 2] : null, b = recent[recent.length - 1];
         const k = i - b[0];
         const vx = a ? (b[1] - a[1]) / Math.max(1, b[0] - a[0]) : 0, vy = a ? (b[2] - a[2]) / Math.max(1, b[0] - a[0]) : 0;
-        const px = b[1] + vx * k, py = b[2] + vy * k;
+        const px = b[1] + vx * k, py = b[2] + vy * k; pred = [px, py];
         const x0 = Math.round(Math.min(Math.max(px - RW / 2, 0), IW - RW)), y0 = Math.round(Math.min(Math.max(py - RH / 2, 0), IH - RH));
-        pos = await detect(det, buf[2], buf[1], buf[0], x0, y0, RW, RH, IW);
+        pos = await detect(det, buf[2], buf[1], buf[0], x0, y0, RW, RH, IW, pred);
       }
-      if (!pos) pos = await detect(det, buf[2], buf[1], buf[0], 0, 0, IW, IH, IW);
+      if (!pos) pos = await detect(det, buf[2], buf[1], buf[0], 0, 0, IW, IH, IW, pred);
       if (pos) hist.push([i, pos[0], pos[1]]);
       res.push([Math.round(t * 1e4) / 1e4].concat(pos ? [Math.round((crop.x + pos[0] * 2) * 10) / 10, Math.round((crop.y + pos[1] * 2) * 10) / 10] : [null, null]));
       if (onProgress) onProgress(Math.min(1, n / total));
