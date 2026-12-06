@@ -5,8 +5,8 @@
   const fmt = Detect.fmt;
 
   const TEXT = {
-    golf: { title: 'ゴルフスイング自動切り抜き', lead: '練習動画から打球音でスイングを見つけ、1本の動画にまとめます。' },
-    tennis: { title: '試合を追加', lead: '試合動画から、ポイントだけを自動でつないだ動画を作ります。' },
+    golf: { title: 'スイングを切り抜く', lead: '練習動画から打球音でスイングを見つけ、1本の動画にまとめます。', load: 'スイングを検出する' },
+    tennis: { title: '試合を追加', lead: '試合動画から、ポイントだけを自動でつないだ動画を作ります。', load: 'ポイントを検出する' },
   };
   const SETTINGS = {
     golf: [
@@ -118,7 +118,8 @@
     save('cut.mode', mode);
     $('title').textContent = TEXT[mode].title;
     $('lead').textContent = TEXT[mode].lead;
-    document.title = mode === 'tennis' ? 'Tennis Replay' : 'ゴルフスイング自動切り抜き';
+    $('loadBtn').textContent = TEXT[mode].load;
+    document.title = mode === 'tennis' ? 'Tennis Replay' : 'Golf Replay';
     document.querySelectorAll('.modes button').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-mode') === mode);
     });
@@ -1349,9 +1350,12 @@
   $('shareImgBtn').addEventListener('click', function () { shareFile(shareImgFile, $('shareImgBtn'), $('shareDl')); });
 
   // アプリはテニス専用
-  // ?mode=tennis（ベータ案内ページからのリンク）でもテニスから始める
+  // ?mode=tennis / ?mode=golf（Tennis Replay・Golf Replay の案内ページからのリンク）はそのモードだけで使う
   const askTennis = /[?&]mode=tennis\b/.test(location.search);
-  if (askTennis) document.documentElement.classList.add('tennis-link');   // ベータ案内から来たらゴルフの切り替えを出さない
-  setMode(document.documentElement.classList.contains('native-app') || askTennis || load('cut.mode') === 'tennis' ? 'tennis' : 'golf');
+  const askGolf = !askTennis && /[?&]mode=golf\b/.test(location.search);
+  if (askTennis) document.documentElement.classList.add('tennis-link');   // 案内から来たらモードの切り替えを出さない
+  if (askGolf) document.documentElement.classList.add('golf-link');
+  const native = document.documentElement.classList.contains('native-app');
+  setMode(native || askTennis ? 'tennis' : askGolf ? 'golf' : load('cut.mode') === 'tennis' ? 'tennis' : 'golf');
   home();
 })();
