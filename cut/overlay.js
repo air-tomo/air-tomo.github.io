@@ -90,7 +90,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）
+  const BP = { ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
   function findBounces(track, court, hits, opts) {
     const doubles = !!(opts && opts.doubles);
     const P = clean(track), out = [];
@@ -131,6 +131,21 @@
       if (sc[i].du > BP.du) continue;                                                              // 横の速さが急に変わるのは打球（バウンドでは横の速さはほぼそのまま）
       cand.push(i);
     }
+    // 打つ直前のバウンド: 跳ねてすぐ打たれると、跳ねた後の傾きに打球が混ざって見逃す。打球の直前までの点だけで測り直す
+    if (BP.pre) allHits.forEach(function (h) {
+      let best = -1, bs = BP.th * BP.pre;
+      for (let i = 0; i < P.length; i++) {
+        if (P[i][0] < h - 0.3 || P[i][0] > h - 0.06) continue;
+        const q = [];
+        for (let j = i; j < P.length && P[j][0] < h - 0.02; j++) q.push(P[j]);
+        const sa = slope(i, -1);
+        if (q.length < 3 || sa === null) continue;
+        const v = (sa - fit(q, 2)[0]) * BP.ref / ppm(P[i]);
+        if (v > bs) { bs = v; best = i; }
+      }
+      if (best >= 0 && cand.every(function (j) { return Math.abs(P[j][0] - P[best][0]) > 0.15; })) { cand.push(best); sc[best] = { s: bs, after: 0, du: 0 }; }
+    });
+    cand.sort(function (x, y) { return x - y; });
     const picked = [];
     cand.slice().sort(function (x, y) { return sc[y].s - sc[x].s; }).forEach(function (i) {
       if (picked.every(function (j) { return Math.abs(P[i][0] - P[j][0]) >= 0.3; })) picked.push(i);
