@@ -166,7 +166,7 @@
       }
       const g = apply(court.Hinv, u1, v1), x = g[0], y = g[1];
       if (Math.abs(x) > (doubles ? 8 : 7) || y < -6 || y > 30) continue;                           // コートの外の動き
-      if (out.length && t1 - out[out.length - 1].t < 0.4) continue;
+      if (out.length && t1 - out[out.length - 1].t < 0.35) continue;
       // サーブ前のボールつき: 最初の打球（サーブ）より前の、ベースライン近くのバウンド。
       // 打球音を拾えなかった場面で本物のバウンドを消さないよう、2 回目のバウンドなどは打球音では外さない
       if ((y > 22.3 || y < 2.0) && allHits.length && t1 < allHits[0] - 0.05) continue;
