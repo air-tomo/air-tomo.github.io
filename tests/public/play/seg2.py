@@ -1,11 +1,10 @@
-import os
 import numpy as np,json,sys
-sys.path.insert(0,os.path.join(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','..'),'golf-swing-app'));import swing
+sys.path.insert(0,'/home/user/air-tomo.github.io/golf-swing-app');import swing
 from train import feat,fit,pred
 from combo import score
 def hitlist(n):
     env=np.fromfile(f'env{n}.f32',np.float32);t,_=swing.detect_hits(env,7,0.3);return np.array(t)
-def segment(steps,p,ht,hi=0.6,lo=0.35,sm=1,minlen=2,pre=1.5,post=3.0,merge=2,fault=0,flen=5,hb=2.5,ha=1.5,nohit=False,pp=1.0,pq=1.0):
+def segment(steps,p,ht,hi=0.6,lo=0.35,sm=1,minlen=2,pre=1.5,post=3.0,merge=2,fault=0,flen=5,hb=2.5,ha=1.5,nohit=False,pp=1.0,pq=1.0,shortloud=None,slmin=0.5,lmerge=0,llen=3):
     q=np.convolve(p,np.ones(2*sm+1)/(2*sm+1),'same') if sm else p
     segs=[];i=0
     while i<len(q):
@@ -18,11 +17,14 @@ def segment(steps,p,ht,hi=0.6,lo=0.35,sm=1,minlen=2,pre=1.5,post=3.0,merge=2,fau
         else: i+=1
     out=[]
     for a,b in segs:
-        if out and (a-out[-1][1]<=merge or (fault and a-out[-1][1]<=fault and out[-1][1]-out[-1][0]<=flen)): out[-1][1]=b
+        if out and (a-out[-1][1]<=merge or (lmerge and a-out[-1][1]<=lmerge and out[-1][1]-out[-1][0]>=llen and b-a>=llen) or (fault and a-out[-1][1]<=fault and out[-1][1]-out[-1][0]<=flen)): out[-1][1]=b
         else: out.append([a,b])
     C=[]
     for a,b in out:
-        if b-a<minlen: continue
+        if b-a<minlen:
+            if shortloud is None: continue
+            m=(shortloud[0]>=a-1)&(shortloud[0]<=b+1)
+            if not (shortloud[1][m]>0).any(): continue
         h=ht[(ht>=a-hb)&(ht<=b+ha)]
         if nohit: s=a-pp;e=b+pq
         else: s=(h[0]-pre) if len(h) else a-pp; e=(h[-1]+post) if len(h) else b+pq

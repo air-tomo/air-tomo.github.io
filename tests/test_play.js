@@ -57,6 +57,11 @@ function synth(k) {
   const c2 = Play.segment(steps, p, loud);
   check('segment: a short peak with a loud hit is kept (ace / return error)', c2.length === 2 && c2[1].start === 38 && c2[1].end === 43,
     JSON.stringify(c2.map(function (x) { return [x.start, x.end]; })));
+  // 長い山どうしの 3 秒の切れ目はつなぐ（ラリーの途中で確率が下がっただけ）。1 秒の山の後の 3 秒の切れ目はつながない
+  const pk = function (rs) { return steps.map(function (s) { return rs.some(function (r) { return s >= r[0] && s <= r[1]; }) ? 0.9 : 0.05; }); };
+  const c3 = Play.segment(steps, pk([[5, 12], [16, 25]])), c4 = Play.segment(steps, pk([[5, 5], [9, 20]]), steps.map(function (s) { return s === 5 ? 1 : 0; }));
+  check('segment: a 3 s dip between two long peaks is one point, not after a 1 s peak', c3.length === 1 && c3[0].start === 3 && c3[0].end === 28 && c4.length === 2,
+    JSON.stringify([c3, c4].map(function (c) { return c.map(function (x) { return [x.start, x.end]; }); })));
   // サーブの左右: 区間ごとに手前の左右へ動きを入れる
   const N = 240, mot = [], hn = [], hf = [];
   for (let s = 0; s < N; s++) { mot.push(new Float32Array(25)); hn.push(new Int32Array(Play.NB)); hf.push(new Int32Array(Play.NB)); }

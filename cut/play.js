@@ -16,8 +16,8 @@
  * （始まりが 18 秒未満しか離れていない組は、フォルトの後の 2nd サーブで同じ側かもしれないので数えない）。
  *
  * 精度（公開されている一般の人の試合 11 本＋練習 2 本、学習に使っていない動画で評価。tests/public/play/README.md）:
- *   ポイントごとに 1 区間で過不足なく切り出せた割合 96.1%（打球音だけの方法は 66%）、
- *   区間ごとの「サーブを含む（ポイント・フォルト）／含まない（練習・余計）」の正解率 96.8%（同 56%）、練習 2 本はどちらも練習と判定。
+ *   ポイントごとに 1 区間で過不足なく切り出せた割合 96.9%（打球音だけの方法は 66%）、
+ *   区間ごとの「サーブを含む（ポイント・フォルト）／含まない（練習・余計）」の正解率 97.6%（同 56%）、練習 2 本はどちらも練習と判定。
  * tests/public/play/ の Python と同じ計算（同じ入力なら同じ結果、tests/test_play.js で照合）。
  * 撮り方が想定と大きく違ってポイントをほとんど見つけられないとき（打球音の方法の 3 割未満）や、コートが見つからないときは、
  * 打球音だけの方法に戻る（cut/app.js）。
@@ -31,7 +31,7 @@
   const NB = 120;                    // サーブ位置の横方向のヒストグラムのビン数（-6〜6 m）
   const XB = [-9, -4.5, 0, 4.5, 9], YB = [-6, 0, 6.4, 11.885, 17.4, 23.77, 29.8];
   const DW = 5.485, CL = 23.77;      // シングルスコートの半幅・長さ (m)
-  const HI = 0.5, LO = 0.3, MERGE_SEC = 2, MIN_SEC = 2, PRE_SEC = 2, POST_SEC = 3;
+  const HI = 0.5, LO = 0.3, MERGE_SEC = 2, LONG_MERGE_SEC = 4, LONG_SEC = 3, MIN_SEC = 2, PRE_SEC = 2, POST_SEC = 3;
   const PRACTICE_ALT = 0.60;
   const PRACTICE_MIN_PAIRS = 8;     // 左右を比べられる組がこれ未満（1 ゲームだけの短い動画など）は、練習と決めつけない
   const SAME_SERVE_GAP = 18;         // 前の区間の始めからこれ未満で始まる区間は、フォルト後の 2nd サーブ（同じ側）かもしれないので数えない
@@ -275,7 +275,9 @@
     const merged = [];
     segs.forEach(function (s) {
       const last = merged[merged.length - 1];
-      if (last && s[0] - last[1] <= MERGE_SEC) last[1] = s[1]; else merged.push(s.slice());
+      const gap = last ? s[0] - last[1] : Infinity;
+      // 長い山どうしの短い切れ目は、ラリーの途中で確率が少し下がっただけ（公開の 11 本で ① 219 → 221/228）
+      if (gap <= MERGE_SEC || (gap <= LONG_MERGE_SEC && last[1] - last[0] >= LONG_SEC && s[1] - s[0] >= LONG_SEC)) last[1] = s[1]; else merged.push(s.slice());
     });
     const clips = merged.filter(function (s) {
       if (s[1] - s[0] >= MIN_SEC) return true;
