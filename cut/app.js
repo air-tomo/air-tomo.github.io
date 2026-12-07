@@ -1207,7 +1207,7 @@
         onProgress: function (x) { setProgress(0.75 + x * 0.25, '動画を作っています'); } });
       releaseWake();
       const name = state.file.name.replace(/\.[^.]+$/, '') + '_ball.mp4';
-      showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration, noCourt: !court });
+      showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration, noCourt: !court, ball: true });
     } catch (e) {
       console.error(e);
       showError('球の軌道つき動画を作れませんでした: ' + (e.message || e));
@@ -1222,6 +1222,9 @@
     $('downloadLink').href = state.outUrl;
     $('downloadLink').download = file.name;
     const on = state.clips.filter(function (c) { return c.on; }).length;
+    // 見出し: 何ができたか（試合名があれば「〇〇のハイライト」）
+    const mt = state.mode === 'tennis' && $('matchTitle') ? $('matchTitle').textContent.trim() : '';
+    $('doneTitle').textContent = (mt ? mt + 'の' : '') + (stats.ball ? '球の軌道つきハイライト' : state.mode === 'tennis' ? 'ハイライト' : 'スイング集');
     const box = $('doneSummary');
     box.innerHTML = '';
     box.appendChild(stat(state.unit, String(on), '本', true));

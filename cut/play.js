@@ -131,9 +131,12 @@
   }
 
   /* 1 秒ごとの白黒画像（Float32Array, GW×GH）を順に入れると、動きの 25 個の数とサーブ位置のヒストグラムを返す */
-  function stepper(geo) {
-    let prev = null;
+  /* lag: 何枚前の画像と比べるか（0.5 秒ごとのモデルは 2 枚前 = 1 秒前） */
+  function stepper(geo, lag) {
+    lag = lag || 1;
+    const hist = [];
     return function (g) {
+      const prev = hist.length >= lag ? hist[hist.length - lag] : null;
       const mot = new Float32Array(25), hn = new Int32Array(NB), hf = new Int32Array(NB);
       if (prev) {
         const N = GW * GH, moved = new Uint8Array(N);
@@ -152,7 +155,7 @@
         for (let i = 0; i < N; i++) if (moved[i] && !geo.over[i]) total++;
         mot[24] = total / N;
       }
-      prev = g;
+      hist.push(g); if (hist.length > lag) hist.shift();
       return { mot: mot, hn: hn, hf: hf };
     };
   }
@@ -168,7 +171,8 @@
   }
 
   /* 打球音の 4 個の数（1 秒ごと）: 数・最大の強さ・音量の中央値・強い打球の数 */
-  function audioFeatures(Detect, prep, steps) {
+  function audioFeatures(Detect, prep, steps, w) {
+    w = w || 0.5;   // 各時刻の前後 w 秒（0.5 秒ごとのモデルは 0.25）
     const env = prep.env, HS = Detect.HOP_SEC;
     const hits = Detect.detectHits(prep, 7, 0.3).times;
     const hl = hits.map(function (t) { return env[Math.min(env.length - 1, Math.round(t / HS - 0.5))]; });
@@ -176,9 +180,9 @@
     return steps.map(function (T) {
       let n = 0, mx = -Infinity, nl = 0;
       for (let i = 0; i < hits.length; i++) {
-        if (hits[i] >= T - 0.5 && hits[i] < T + 0.5) { n++; mx = Math.max(mx, hl[i] - loud); if (hl[i] >= loud) nl++; }
+        if (hits[i] >= T - w && hits[i] < T + w) { n++; mx = Math.max(mx, hl[i] - loud); if (hl[i] >= loud) nl++; }
       }
-      const e = env.subarray(Math.max(0, Math.floor((T - 0.5) / HS)), Math.max(0, Math.floor((T + 0.5) / HS)));
+      const e = env.subarray(Math.max(0, Math.floor((T - w) / HS)), Math.max(0, Math.floor((T + w) / HS)));
       // ラリーが続いているか: 直前の打球から・次の打球までの秒数（30 秒まで）と、前後 2 秒の打球の数
       const j = searchsorted(hits, T);
       const last = j > 0 ? T - hits[j - 1] : 30, next = j < hits.length ? hits[j] - T : 30;
@@ -347,10 +351,15 @@
   /* 特徴（動き・ヒストグラム・音）から区間と練習かどうかを出す（ブラウザでも Node のテストでも同じ） */
   function fromFeatures(M, Detect, prep, steps, rows) {
     const mot = rows.map(function (r) { return r.mot; });
-    const aud = audioFeatures(Detect, prep, steps);
+    const half = M.step === 0.5;
+    const aud = audioFeatures(Detect, prep, steps, half ? 0.25 : 0.5);
     const p = predict(M, inputs(mot, aud, M.nets[0][0].i));
-    const clips = markFaults(steps, mot, segment(steps, p, aud.map(function (r) { return r[3]; })));
-    const alt = alternation(steps, mot, rows.map(function (r) { return r.hn; }), rows.map(function (r) { return r.hf; }), clips);
+    const clips0 = segment(steps, p, aud.map(function (r) { return r[3]; }));
+    // サーブの左右・フォルトは 1 秒ごとの行で見る（0.5 秒ごとのときは整数秒の行。1 秒前との差なので 1 秒ごとのときと同じ）
+    const k1 = []; steps.forEach(function (s, i) { if (!half || Math.abs(s - Math.round(s)) < 1e-6) k1.push(i); });
+    const st1 = k1.map(function (i) { return steps[i]; }), r1 = k1.map(function (i) { return rows[i]; }), mot1 = r1.map(function (r) { return r.mot; });
+    const clips = markFaults(st1, mot1, clips0);
+    const alt = alternation(st1, mot1, r1.map(function (r) { return r.hn; }), r1.map(function (r) { return r.hf; }), clips);
     return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT };
   }
 
@@ -403,8 +412,9 @@
       }
       const geo = corners && geometry(corners);
       if (!geo) throw new Error('court not found');
-      const dur = opts.prep.duration, steps = [];
-      for (let s = 1; s < Math.floor(dur); s++) steps.push(s);
+      const dur = opts.prep.duration, steps = [], half = M.step === 0.5;
+      if (half) for (let s = 1; s < Math.floor(dur) - 1e-9; s += 0.5) steps.push(s);
+      else for (let s = 1; s < Math.floor(dur); s++) steps.push(s);
       // 各秒: その時刻以降で最初のキーフレーム
       const kt = keys.map(function (i) { return v.times[i]; });
       const pick = steps.map(function (s) { return keys[Math.min(keys.length - 1, searchsorted(kt, s))]; });
@@ -416,9 +426,14 @@
         for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
         grays.set(f.timestamp, g);
       };
-      const step = stepper(geo), rows = [];
-      const BATCH = 16;   // 16 枚ずつデコードしてから使う（1 枚ずつ待つより速い）
-      for (let s0 = 0; s0 < steps.length; s0 += BATCH) {
+      const step = stepper(geo, half ? 2 : 1), rows = [];
+      if (half) {
+        // 0.5 秒ごと: 全フレームを順にデコードし、各時刻以降で最初のフレームを使う
+        dec.close();
+        rows.push.apply(rows, await decodeSteps(reader, v, cfg, steps, ctx, step, opts));
+      }
+      const BATCH = half ? Infinity : 16;   // 16 枚ずつデコードしてから使う（1 枚ずつ待つより速い）
+      for (let s0 = 0; !half && s0 < steps.length; s0 += BATCH) {
         const s1 = Math.min(steps.length, s0 + BATCH), want = [];
         for (let s = s0; s < s1; s++) if (want.indexOf(pick[s]) < 0) want.push(pick[s]);
         for (const i of want) {
@@ -443,9 +458,54 @@
       result = fromFeatures(M, Detect, opts.prep, steps, rows);
       result.corners = corners;
     } catch (e) { console.warn('Play.analyze', e); result = null; }
-    try { dec.close(); } catch (e) { /* 閉じ済み */ }
+    try { if (dec.state !== 'closed') dec.close(); } catch (e) { /* 閉じ済み */ }
     if (result && opts.onProgress) opts.onProgress(1);
     return result;
+  }
+
+  /* 全フレームを順にデコードして、steps の各時刻以降で最初のフレームの灰色画像から行を作る */
+  async function decodeSteps(reader, v, cfg, steps, ctx, step, opts) {
+    const rows = [], pending = [];
+    let error = null, k = 0;
+    const dec = new VideoDecoder({ output: function (f) { pending.push(f); }, error: function (e) { error = e; } });
+    dec.configure(cfg);
+    const gray = function (f) {
+      ctx.drawImage(f, 0, 0, GW, GH);
+      const d = ctx.getImageData(0, 0, GW, GH).data, g = new Float32Array(GW * GH);
+      for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      return g;
+    };
+    const handle = function (f) {
+      const t = f.timestamp / 1e6;
+      if (k < steps.length && t >= steps[k] - 1e-4) {
+        const g = gray(f);
+        while (k < steps.length && t >= steps[k] - 1e-4) { rows.push(step(g)); k++; }
+      }
+      f.close();
+    };
+    const drain = function () { pending.sort(function (a, b) { return a.timestamp - b.timestamp; }); while (pending.length > 4) handle(pending.shift()); };
+    try {
+      for (let i = 0; i < v.count && k < steps.length; i++) {
+        if (error) throw error;
+        const data = await reader.read(v.offsets[i], v.sizes[i]);
+        const pts = v.times[i] + (v.cts ? v.cts[i] / v.timescale : 0);
+        dec.decode(new EncodedVideoChunk({ type: (!v.sync || v.sync[i]) ? 'key' : 'delta', timestamp: Math.round(pts * 1e6), data: data }));
+        while (dec.decodeQueueSize > 8) await new Promise(function (r) { setTimeout(r, 1); });
+        drain();
+        if (i % 60 === 0) {
+          if (opts.onProgress) opts.onProgress(0.02 + 0.98 * k / steps.length);
+          if (opts.cancelled && opts.cancelled()) throw new Error('cancelled');
+        }
+      }
+      await dec.flush();
+      if (error) throw error;
+      pending.sort(function (a, b) { return a.timestamp - b.timestamp; });
+      while (pending.length) handle(pending.shift());
+    } finally { pending.forEach(function (f) { f.close(); }); try { dec.close(); } catch (e) { /* 閉じ済み */ } }
+    // 動画の終わりで足りない時刻は最後の行を繰り返す
+    while (rows.length && rows.length < steps.length) rows.push(rows[rows.length - 1]);
+    if (rows.length < steps.length) throw new Error('no frames');
+    return rows;
   }
 
   const Play = {
