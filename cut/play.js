@@ -179,7 +179,12 @@
         if (hits[i] >= T - 0.5 && hits[i] < T + 0.5) { n++; mx = Math.max(mx, hl[i] - loud); if (hl[i] >= loud) nl++; }
       }
       const e = env.subarray(Math.max(0, Math.floor((T - 0.5) / HS)), Math.max(0, Math.floor((T + 0.5) / HS)));
-      return [n, n ? mx : -30, e.length ? median(e) : -60, nl];
+      // ラリーが続いているか: 直前の打球から・次の打球までの秒数（30 秒まで）と、前後 2 秒の打球の数
+      const j = searchsorted(hits, T);
+      const last = j > 0 ? T - hits[j - 1] : 30, next = j < hits.length ? hits[j] - T : 30;
+      let c = 0;
+      for (let i = searchsorted(hits, T - 2); i < hits.length && hits[i] <= T + 2; i++) c++;
+      return [n, n ? mx : -30, e.length ? median(e) : -60, nl, Math.log1p(Math.min(30, Math.max(0, last))), Math.log1p(Math.min(30, Math.max(0, next))), Math.log1p(c)];
     });
   }
 
@@ -247,15 +252,17 @@
   }
   /* 動き (T×25) と打球音 (T×4) をモデルの入力にする: 動きは動画全体の中央値で割って log(1+x)、音量は中央値を引く。
      続けて、動き 25 個の 1 秒前からの変化の大きさ（最初の 1 秒は 0）。モデルは先頭から自分の入力の数だけ使う */
-  function inputs(mot, aud) {
+  function inputs(mot, aud, dim) {
+    dim = dim || 54;
     const base = median(mot.map(function (r) { return r[24]; })) + 1e-4;
     const am = median(aud.map(function (r) { return r[2]; }));
     let prev = null;
     return mot.map(function (r, t) {
-      const x = new Array(54);
+      const x = new Array(dim);
       for (let k = 0; k < 25; k++) x[k] = Math.log1p(r[k] / base);
       x[25] = aud[t][0]; x[26] = aud[t][1]; x[27] = aud[t][2] - am; x[28] = aud[t][3];
       for (let k = 0; k < 25; k++) x[29 + k] = prev ? Math.abs(x[k] - prev[k]) : 0;
+      if (dim > 54) { x[54] = aud[t][4]; x[55] = aud[t][5]; x[56] = aud[t][6]; }
       prev = x;
       return x;
     });
@@ -341,7 +348,7 @@
   function fromFeatures(M, Detect, prep, steps, rows) {
     const mot = rows.map(function (r) { return r.mot; });
     const aud = audioFeatures(Detect, prep, steps);
-    const p = predict(M, inputs(mot, aud));
+    const p = predict(M, inputs(mot, aud, M.nets[0][0].i));
     const clips = markFaults(steps, mot, segment(steps, p, aud.map(function (r) { return r[3]; })));
     const alt = alternation(steps, mot, rows.map(function (r) { return r.hn; }), rows.map(function (r) { return r.hf; }), clips);
     return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT };

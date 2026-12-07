@@ -6,11 +6,13 @@ def segs(n,p,kw):
     return seg2.segment(st,p,np.array([]),shortloud=(st,d['aud'][:,3]),**kw)
 def strict(T,C,pre=3,post=4):
     on=[c for c in C if c['on']];ok=0;so=[];eo=[]
+    FL=[f[0] for f in T.get('faults',[])]
     for s,e in T['points']:
+        s0=min([s]+[f for f in FL if s-10<=f<s])   # a first-serve fault right before may be in the clip
         cs=[c for c in on if c['end']>s and c['start']<e]
         if len(cs)!=1: continue
         c=cs[0];so.append(s-c['start']);eo.append(c['end']-e)
-        ok+= (s-pre<=c['start']<=s+0.5) and (e-1<=c['end']<=e+post)
+        ok+= (s0-pre<=c['start']<=s+0.5) and (e-1<=c['end']<=e+post)
     tp=sum(e-s for s,e in T['points']);cp=sum(c['end']-c['start'] for c in on)
     return ok,len(T['points']),so,eo,tp,cp
 if __name__=='__main__':
