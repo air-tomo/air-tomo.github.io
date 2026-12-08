@@ -1396,13 +1396,13 @@
   $('shareClose').addEventListener('click', function () { $('shareSheet').hidden = true; });
   $('shareImgBtn').addEventListener('click', function () { shareFile(shareImgFile, $('shareImgBtn'), $('shareDl')); });
 
-  // アプリはテニス専用
-  // ?mode=tennis / ?mode=golf（Tennis Replay・Golf Replay の案内ページからのリンク）はそのモードだけで使う
+  // アプリは 1 つのモード専用: Tennis Replay はテニス、Golf Replay（apps/golf-app、<html data-app="golf">）はゴルフ。
+  // ?mode=tennis / ?mode=golf（Tennis Replay・Golf Replay の案内ページからのリンク）もそのモードだけで使う
   const askTennis = /[?&]mode=tennis\b/.test(location.search);
-  const askGolf = !askTennis && /[?&]mode=golf\b/.test(location.search);
+  const askGolf = !askTennis && (/[?&]mode=golf\b/.test(location.search) || document.documentElement.dataset.app === 'golf');
   if (askTennis) document.documentElement.classList.add('tennis-link');   // 案内から来たらモードの切り替えを出さない
   if (askGolf) document.documentElement.classList.add('golf-link');
   const native = document.documentElement.classList.contains('native-app');
-  setMode(native || askTennis ? 'tennis' : askGolf ? 'golf' : load('cut.mode') === 'tennis' ? 'tennis' : 'golf');
+  setMode(askGolf ? 'golf' : native || askTennis ? 'tennis' : load('cut.mode') === 'tennis' ? 'tennis' : 'golf');
   home();
 })();
