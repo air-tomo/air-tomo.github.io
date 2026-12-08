@@ -310,21 +310,27 @@
       state.play = null;
       if (tennisVideo) {
         // 映像も 1 秒ごとに見て、ポイントの区間を決める（cut/play.js）。うまくいかない動画は打球音だけの方法に戻る
-        try {
-          state.play = await Play.analyze({
-            reader: state.reader, info: state.info, prep: state.prep,
-            onCourt: function (c) { state.courtPx = c; },
-            grab: useNativeBall() ? nativeGrab : null,
-            onProgress: function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); },
-            cancelled: function () { return state.cancelled; }
-          });
-        } catch (e) { console.warn(e); state.play = null; }
+        const runPlay = async function (grab) {
+          try {
+            return await Play.analyze({
+              reader: state.reader, info: state.info, prep: state.prep, grab: grab,
+              onCourt: function (c) { state.courtPx = c; },
+              onProgress: function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); },
+              cancelled: function () { return state.cancelled; }
+            });
+          } catch (e) { console.warn(e); return null; }
+        };
+        state.playNote = '';
+        state.play = await runPlay(null);
+        // ブラウザの部分で読めない動画（iPhone の HDR の HEVC など）は、端末から映像を受け取ってやり直す
+        if (!state.play && !state.cancelled && useNativeBall()) state.play = await runPlay(nativeGrab);
         if (state.cancelled) throw new Error('cancelled');
         // 撮り方がモデルの想定と大きく違うと、ポイントをほとんど見つけられない。打球音の方法の 3 割未満なら使わない
         if (state.play && !state.play.practice) {
           const audioCount = Detect.tennisClips(state.prep, state.settings.tennis).count;
           if (state.play.clips.length < 0.3 * audioCount) { console.warn('Play: too few points', state.play.clips.length, audioCount); state.play = null; }
         }
+        if (!state.play) state.playNote = '映像でコートを確かめられなかったため、打球音だけで切り出しています（ほかのコートの音が混じることがあります）。コート全体が正面から写るように撮ると精度が上がります。';
       }
 
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
@@ -523,6 +529,8 @@
       $('matchMeta').textContent = '元の動画 ' + fmt(dur);
       $('matchTitle').textContent = '';
     }
+    const pn = $('playNote');
+    if (pn) { pn.hidden = !(tennis && state.playNote); pn.textContent = state.playNote || ''; }
     const kn = $('keyNote');
     kn.hidden = !(state.keyframeSec > 0.6);
     kn.textContent = '画質を保つため再エンコードしません。各区間の始まりと終わりは、動画のキーフレーム（約 ' +
