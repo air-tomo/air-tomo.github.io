@@ -3,12 +3,18 @@ request_id: 20261208-golf-replay-app
 from: Claude Code
 created_at: 2026-12-08 JST
 type: BUILD（Golf Replay の iOS アプリを作って TestFlight に上げる。Android は apk まで）
+priority: 最優先（他の OPEN より先に）
 
 # Golf Replay アプリ（ゴルフ練習のスイング切り抜き）を作る
 
 Tennis Replay（`apps/cut-app`）と同じ作りで、ゴルフ専用のアプリ **Golf Replay** を作ってください。
 中身は公開ページ `cut/` のゴルフモード（打球音でスイングを見つけ、打球の 3 秒前〜2 秒後を 1 本の動画にまとめる）。
 案内ページ: https://air-tomo.github.io/golf/ 、プライバシーポリシー: https://air-tomo.github.io/golf/privacy.html
+
+## 急ぐ理由
+オーナーがブラウザ（iPhone の Chrome）でゴルフ動画を選ぶたびに、iOS の「準備中」（iCloud からのダウンロード・変換）で待たされている。
+アプリの写真ピッカー（`ios/App/App/SceneDelegate.swift` の VideoPicker、Tennis Replay で実装済み）なら変換なしで受け取れるので、
+Golf Replay でも**写真から変換待ちなしで読み込めること**を一番に確かめてほしい。
 
 ## ページ側はもう対応済み
 `cut/app.js` は `<html data-app="golf">` のとき、アプリでもゴルフ固定で動く（モード切り替えを隠し、ボタンは「スイングを検出する」）。
@@ -32,6 +38,8 @@ Tennis Replay（`apps/cut-app`）と同じ作りで、ゴルフ専用のアプ�
    - 練習場で撮った動画（数分、複数スイング）を写真から選ぶ → 変換待ちなしで読み込める
    - 「スイングを検出する」→ スイングの一覧 → 書き出し → 共有シートで「ビデオを保存」→ 写真に入る
    - 画面にテニスへの切り替えが出ない
+   - 確認画面の「球筋をつける（β）」→ 再生で球筋の線が出る（`cut/golftrace.js`。打球の前後を video 要素でゆっくり再生して追う）。
+     出ない・落ちる場合は、その動画の長さ・iPhone・iOS と、Safari の Web インスペクタのエラーを報告に書く
 6. Archive → App Store Connect へ Upload → TestFlight（Tennis Replay と同じ設定）:
    プライバシーポリシー URL は `https://air-tomo.github.io/golf/privacy.html`、輸出コンプライアンスは独自暗号化なし。
    外部テストグループ「friends」に追加してベータ版審査に提出、公開リンクを有効にして**リンクはオーナーにだけ伝える**（リポジトリに書かない）。
