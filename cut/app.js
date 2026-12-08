@@ -1133,7 +1133,7 @@
   async function trackNative(c, crop, onP) {
     const sub = await NativeBall.addListener('progress', function (e) { onP(e.p); });
     try {
-      const r = await NativeBall.track({ path: state.file.nativePath, t0: c.start, t1: c.end, crop: crop });
+      const r = await NativeBall.track({ path: state.file.nativePath, t0: c.start, t1: c.end, crop: crop, lostEvery: 3 });   // 見失っている間の全体探索は 3 フレームに 1 回（Mac で確かめて結果はほぼ同じ・全体探索は 4 割減）
       console.log('BallTrack ' + JSON.stringify(r.stats));
       return r.t.map(function (t, i) { return r.u[i] < 0 ? [t, null, null] : [t, r.u[i], r.v[i]]; });
     } finally { sub.remove(); }
@@ -1212,10 +1212,14 @@
       const sorted = lv.slice().sort(function (a, b) { return a - b; });
       const loudLv = (sorted[Math.floor(sorted.length * 0.9)] || 0) - 6;
       const hits = hr.times.map(function (t, i) { return { t: t, loud: lv[i] >= loudLv }; });
-      const segs = [];
+      const segs = [], t0 = performance.now();
       for (let k = 0; k < clips.length; k++) {
         const c = clips[k];
-        const onP = function (r) { setProgress((k + r) / clips.length * 0.75, '球を探しています（' + (k + 1) + ' / ' + clips.length + ' 本目）'); };
+        const onP = function (r) {
+          const done = (k + r) / clips.length, sec = (performance.now() - t0) / 1000;
+          const left = done > 0.02 && sec > 5 ? sec * (1 - done) / done : 0;
+          setProgress(done * 0.75, '球を探しています（' + (k + 1) + ' / ' + clips.length + ' 本目' + (left ? '・残り約 ' + (left < 90 ? Math.ceil(left / 10) * 10 + ' 秒' : Math.ceil(left / 60) + ' 分') : '') + '）');
+        };
         const crop = Ball.cropFromCorners(state.courtPx);
         const track = det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop) : await trackNative(c, crop, onP);
         segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles }) : [] });
