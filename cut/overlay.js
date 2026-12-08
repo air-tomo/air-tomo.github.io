@@ -352,7 +352,8 @@
     [-S, L / 2 - SV, S, L / 2 - SV], [-S, L / 2 + SV, S, L / 2 + SV], [0, L / 2 - SV, 0, L / 2 + SV]];
 
   /* rgba（w x h）→ 白線の画素（明るく色が薄く、両隣より明るい細い線） */
-  function whiteMask(rgba, w, h) {
+  function whiteMask(rgba, w, h, ct) {
+    ct = ct || 22;
     const Y = new Float32Array(w * h), m = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) {
       const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
@@ -362,7 +363,7 @@
     for (let y = k; y < h - k; y++) for (let x = k; x < w - k; x++) {
       const i = y * w + x, v = Y[i];
       if (v < 120) continue;
-      const hx = v - Math.max(Y[i - k], Y[i + k]) > 22, vy = v - Math.max(Y[i - k * w], Y[i + k * w]) > 22;
+      const hx = v - Math.max(Y[i - k], Y[i + k]) > ct, vy = v - Math.max(Y[i - k * w], Y[i + k * w]) > ct;
       if (hx || vy) m[i] = 1;
     }
     return m;
@@ -596,9 +597,12 @@
       });
     }
     // 見つからなければ、低い位置から撮ったコートとして探す（点数 0.25 以上で採用。点数は 0.5 を足して上の探し方とそろえる）
-    if (!best || best.score < 0.5) {
-      const lo = lowCourt(m, hough(m, w, h, 48), w, h);
-      if (lo && lo.score >= 0.25) best = { score: 0.5 + lo.score, H: lo.H, low: true };
+    // 低い位置からは線が細く汚れて薄く写るので、白線の差のしきい値を下げた画像で探す。上の探し方で 0.5 を少し超える
+    // 取り違え（ネットの下端や手前のサービスラインを奥の線と見る）があるので、0.7 未満なら必ず試す。上の探し方の点数より 0.2 低い所までなら、低い位置からの方を採る
+    if (!best || best.score < 0.7) {
+      const m2 = whiteMask(rgba, w, h, 12);
+      const lo = lowCourt(m2, hough(m2, w, h, 48), w, h);
+      if (lo && lo.score >= 0.25 && (!best || best.score < 0.5 || lo.score > best.score - 0.2)) best = { score: 0.5 + lo.score, H: lo.H, low: true };
     }
     if (!best || best.score < 0.5) return best ? { score: best.score, corners: null } : null;
     const k = 1920 / w;
