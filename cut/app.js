@@ -308,29 +308,10 @@
       state.emptyCache = {};
       state.courtPx = null;
       state.play = null;
+      state.cutKind = 'points';
       if (tennisVideo) {
-        // 映像も 1 秒ごとに見て、ポイントの区間を決める（cut/play.js）。うまくいかない動画は打球音だけの方法に戻る
-        const runPlay = async function (grab) {
-          try {
-            return await Play.analyze({
-              reader: state.reader, info: state.info, prep: state.prep, grab: grab,
-              onCourt: function (c) { state.courtPx = c; },
-              onProgress: function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); },
-              cancelled: function () { return state.cancelled; }
-            });
-          } catch (e) { console.warn(e); return null; }
-        };
-        state.playNote = '';
-        state.play = await runPlay(null);
-        // ブラウザの部分で読めない動画（iPhone の HDR の HEVC など）は、端末から映像を受け取ってやり直す
-        if (!state.play && !state.cancelled && useNativeBall()) state.play = await runPlay(nativeGrab);
+        await analyzeVideo(function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); }, null);
         if (state.cancelled) throw new Error('cancelled');
-        // 撮り方がモデルの想定と大きく違うと、ポイントをほとんど見つけられない。打球音の方法の 3 割未満なら使わない
-        if (state.play && !state.play.practice) {
-          const audioCount = Detect.tennisClips(state.prep, state.settings.tennis).count;
-          if (state.play.clips.length < 0.3 * audioCount) { console.warn('Play: too few points', state.play.clips.length, audioCount); state.play = null; }
-        }
-        if (!state.play) state.playNote = '映像でコートを確かめられなかったため、打球音だけで切り出しています（ほかのコートの音が混じることがあります）。コート全体が正面から写るように撮ると精度が上がります。';
       }
 
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
@@ -404,11 +385,55 @@
     redetectTimer = setTimeout(redetect, 150);
   }
 
+  // 映像も 1 秒ごとに見て、ポイントの区間を決める（cut/play.js）。うまくいかない動画は打球音だけの方法に戻る。
+  // うまくいかなかった理由は確認画面に出す（コートが見つからなければ、タップで指定してやり直せる）
+  async function analyzeVideo(onProgress, corners) {
+    const run = async function (grab) {
+      try {
+        return await Play.analyze({
+          reader: state.reader, info: state.info, prep: state.prep, grab: grab, corners: corners,
+          onCourt: function (c) { state.courtPx = c; },
+          onProgress: onProgress, cancelled: function () { return state.cancelled; }
+        });
+      } catch (e) { console.warn(e); return null; }
+    };
+    state.play = await run(null);
+    state.playVia = state.play ? 'web' : '';
+    // ブラウザの部分で読めない動画（iPhone の HDR の HEVC など）は、端末から映像を受け取ってやり直す
+    if (!state.play && !state.cancelled && useNativeBall()) { state.play = await run(nativeGrab); if (state.play) state.playVia = 'native'; }
+    state.playReason = '';
+    if (!state.play) state.playReason = state.courtPx || corners ? 'fail' : 'nocourt';
+    // 撮り方がモデルの想定と大きく違うと、ポイントをほとんど見つけられない。打球音の方法の 3 割未満なら使わない
+    if (state.play && !state.play.practice) {
+      const audioCount = Detect.tennisClips(state.prep, state.settings.tennis).count;
+      if (state.play.clips.length < 0.3 * audioCount) { console.warn('Play: too few points', state.play.clips.length, audioCount); state.play = null; state.playReason = 'few'; }
+    }
+    state.playNote = !state.playReason ? '' :
+      state.playReason === 'nocourt' ? 'コートの白線を自動で見つけられなかったため、打球音だけで切り出しています（ほかのコートの音やサーブ練習が混じりやすくなります）。' :
+      state.playReason === 'few' ? '映像での判定がこの撮り方に合わなかったため、打球音だけで切り出しています。' :
+      '映像を読めなかったため、打球音だけで切り出しています。';
+  }
+  async function retryWithCorners() {
+    const dur = state.info.duration || 60;
+    const c = await askCorners(dur * 0.3);
+    if (!c) return;
+    state.courtPx = c;
+    startProgress('映像でポイントを確認しています', false);
+    await analyzeVideo(function (r) { setProgress(r, '映像でポイントを確認しています'); }, c);
+    releaseWake();
+    show('stepReview');
+    saveAnalysis();
+    redetect();
+  }
+
   function redetect() {
     if (!state.prep) return;
     stopPreview();
     const st = state.settings[state.mode];
-    const r = state.mode === 'tennis' ? (state.play ? playClips(state.play, st) : Detect.tennisClips(state.prep, st)) : Detect.golfClips(state.prep, st);
+    const kind = state.mode === 'tennis' ? (state.cutKind || 'points') : '';
+    const r = kind === 'serves' || kind === 'strokes' ? Detect.tennisShots(state.prep, st, kind, state.play ? state.play.clips : null)
+      : state.mode === 'tennis' ? (state.play ? playClips(state.play, st) : Detect.tennisClips(state.prep, st)) : Detect.golfClips(state.prep, st);
+    document.querySelectorAll('#kindChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.kind === (kind || 'points')); });
     state.clips = r.clips.map(function (c) { if (c.on === undefined) c.on = true; return c; });
     state.points = r.points || null;
     state.count = r.count;
@@ -442,7 +467,12 @@
 
   // サーブ練習: 打球 1〜2 回の短い区間が、短い間隔（開始どうし 30 秒以内）で 5 回以上続く（うち 4 回以上はサーブだけ）。
   // 試合のサービスゲームでエースやリターンミスが 5 本続くことはまれなので、外しておく（一覧には残るので戻せる）
+  document.querySelectorAll('#kindChips .chip').forEach(function (b) {
+    b.addEventListener('click', function () { state.cutKind = b.dataset.kind; redetect(); });
+  });
   function applyPractice() {
+    if (state.cutKind === 'serves' || state.cutKind === 'strokes') return;
+    applyWarmup();
     if (state.mode !== 'tennis' || !state.settings.tennis.skipServePractice) return;
     const C = state.clips;
     let i = 0;
@@ -455,6 +485,13 @@
       }
       i = Math.max(j, i + 1);
     }
+  }
+
+  // 試合前のラリー練習（ウォームアップ）: 45 秒以上つづく打ち合い。試合のポイントは公開の試合 322 本で最長 38 秒だった
+  function applyWarmup() {
+    state.clips.forEach(function (c) {
+      if (!c.fault && c.end - c.start >= 45 && (c.hits || 0) >= 20) { c.on = false; c.practice = true; c.practiceKind = 'ラリー練習（ウォームアップ）'; }
+    });
   }
 
   // 人の動きのない区間（チェンジコート中・空のコート）は最初から外しておく（cut/motion.js）。外した区間も一覧に残るので、戻せる
@@ -470,7 +507,7 @@
     const todo = state.clips.filter(function (c) { return !(clipKey(c) in state.emptyCache); });
     if (!todo.length) return;
     let res;
-    try { res = await Motion.emptyClips(state.reader, state.info, todo); } catch (e) { console.warn(e); return; }
+    try { res = await Motion.emptyClips(state.reader, state.info, todo, null, state.playVia === 'native' || (useNativeBall() && state.playReason === 'fail') ? nativeGrab : null); } catch (e) { console.warn(e); return; }
     todo.forEach(function (c, i) { state.emptyCache[clipKey(c)] = res[i]; });
     // 区間の 4 割以上が「動きなし」になるのは、カメラの位置が想定と違う（遠すぎる・人が下半分に映らない）とき。使わない
     const judged = Object.keys(state.emptyCache).map(function (k) { return state.emptyCache[k]; }).filter(function (x) { return x !== null; });
@@ -530,7 +567,14 @@
       $('matchTitle').textContent = '';
     }
     const pn = $('playNote');
-    if (pn) { pn.hidden = !(tennis && state.playNote); pn.textContent = state.playNote || ''; }
+    if (pn) {
+      pn.hidden = !(tennis && state.playNote); pn.textContent = state.playNote || '';
+      if (tennis && state.playReason) {
+        const b = el('button', 'chip', state.playReason === 'nocourt' ? 'コートの位置を指定して判定し直す' : 'コートの位置を指定し直す');
+        b.type = 'button'; b.style.marginTop = '8px'; b.onclick = retryWithCorners;
+        pn.appendChild(document.createElement('br')); pn.appendChild(b);
+      }
+    }
     const kn = $('keyNote');
     kn.hidden = !(state.keyframeSec > 0.6);
     kn.textContent = '画質を保つため再エンコードしません。各区間の始まりと終わりは、動画のキーフレーム（約 ' +
@@ -1337,7 +1381,7 @@
     const on = state.clips.filter(function (c) { return c.on; }).length;
     // 見出し: 何ができたか（試合名があれば「〇〇のハイライト」）
     const mt = state.mode === 'tennis' && $('matchTitle') ? $('matchTitle').textContent.trim() : '';
-    $('doneTitle').textContent = (mt ? mt + 'の' : '') + (stats.ball ? '球の軌道つきハイライト' : state.mode === 'tennis' ? 'ハイライト' : 'スイング集');
+    $('doneTitle').textContent = (mt ? mt + 'の' : '') + (stats.ball ? '球の軌道つきハイライト' : state.mode !== 'tennis' ? 'スイング集' : state.cutKind === 'serves' ? 'サーブ集' : state.cutKind === 'strokes' ? 'ストローク集' : 'ハイライト');
     const box = $('doneSummary');
     box.innerHTML = '';
     box.appendChild(stat(state.unit, String(stats.count || on), '本', true));

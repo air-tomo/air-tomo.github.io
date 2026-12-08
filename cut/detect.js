@@ -325,10 +325,43 @@
     return { clips: clips, count: points.length, unit: 'ポイント', points: points, hitCount: hits.times.length };
   }
 
+  // ---- 練習動画: サーブ集・ストローク集 ----
+  // ポイントの組み立て（tennisClips と同じ: ボールつきを除いた各ラリーの最初の打球がサーブ、フォルトも 1 本のサーブ）を使う。
+  // サーブ: トスから打った後まで。ストローク: ラリーの途中（サーブ以外）の打球のうち音の大きい（＝カメラに近い、手前の人の）打球
+  // ranges（映像でのポイント判定 cut/play.js の区間。始まりはサーブの約 2 秒前）があればそれを使う。
+  // 公開の試合 11 本でサーブ（フォルト含む）の 7 割を拾い、拾ったものの 8 割が本物（音だけだと約 5 割・4 割）
+  function tennisShots(prep, st, kind, ranges) {
+    const hits = detectHits(prep, st.sensitivity, HIT_MIN_GAP_SEC).times;
+    const lv = hits.map(function (t) { return prep.env[Math.min(prep.env.length - 1, Math.round(t / HOP_SEC - 0.5))]; });
+    const loud = hits.length ? percentile(lv, 90) - 6 : 0;
+    const parts = [];
+    if (ranges && ranges.length) ranges.forEach(function (r) {
+      let i = 0; while (i < hits.length && hits[i] < r.start) i++;
+      if (i < hits.length && hits[i] <= r.start + 3) parts.push({ start: hits[i], end: r.end });
+    });
+    else tennisClips(prep, st).points.forEach(function (p) { p.parts.forEach(function (q) { parts.push(q); }); });
+    const pick = [];
+    parts.forEach(function (q) {
+      if (kind === 'serves') { pick.push(q.start); return; }
+      hits.forEach(function (t, i) { if (t > q.start + 0.2 && t <= q.end + 1e-3 && lv[i] >= loud) pick.push(t); });
+    });
+    pick.sort(function (x, y) { return x - y; });
+    const pre = kind === 'serves' ? 2.5 : 1.2, post = kind === 'serves' ? 1.5 : 0.9, name = kind === 'serves' ? 'サーブ' : 'ストローク';
+    const clips = [];
+    pick.forEach(function (t) {
+      const start = Math.max(0, t - pre), end = Math.min(prep.duration, t + post);
+      const last = clips[clips.length - 1];
+      if (last && start < last.end) { last.end = end; last.n++; return; }
+      clips.push({ start: start, end: end, at: t, n: 1 });
+    });
+    clips.forEach(function (c, i) { c.label = name + ' ' + (i + 1); c.detail = (c.n > 1 ? c.n + ' 打・' : '') + '打球 ' + fmt(c.at); });
+    return { clips: clips, count: clips.length, unit: name, hitCount: hits.length };
+  }
+
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, fmt: fmt,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

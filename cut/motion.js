@@ -30,8 +30,9 @@
   }
 
   /* 区間ごとに true（人の動きなし）/ false / null（判断しない）を返す */
-  async function emptyClips(reader, info, clips, onProgress) {
+  async function emptyClips(reader, info, clips, onProgress, grab) {
     const v = info.video;
+    if (v && grab) return emptyGrab(v, clips, onProgress, grab);
     if (!v || typeof VideoDecoder === 'undefined' || !root.Ball) return clips.map(function () { return null; });
     let cfg;
     try {
@@ -78,6 +79,34 @@
             let n = 0;
             for (let j = 0; j < a.length; j++) if (Math.abs(a[j] - b[j]) > DIFF) n++;
             most = Math.max(most, n / a.length);
+          }
+          res = most < EMPTY;
+        }
+      }
+      out.push(res);
+      if (onProgress) onProgress((k + 1) / clips.length);
+    }
+    return out;
+  }
+
+  /* iPhone アプリ: フレームを端末から受け取る（grab(times, w, h, gray, after) → [Uint8ClampedArray|null]。cut/play.js analyzeGrab と同じ） */
+  async function emptyGrab(v, clips, onProgress, grab) {
+    const y0 = Math.floor(H * NEAR_FROM), out = [];
+    for (let k = 0; k < clips.length; k++) {
+      const c = clips[k];
+      let res = null;
+      const keys = c.end - c.start <= MAX_CLIP_SEC ? keyframes(v, c.start, c.end) : [];
+      let ok = keys.length >= MIN_KEYS;
+      for (let i = 1; ok && i < keys.length; i++) if (v.times[keys[i]] - v.times[keys[i - 1]] > MAX_KEY_GAP) ok = false;
+      if (ok) {
+        const fr = (await grab(keys.map(function (i) { return v.times[i]; }), W, H, true, 0.05)).filter(Boolean);
+        if (fr.length >= MIN_KEYS) {
+          let most = 0;
+          for (let i = 1; i < fr.length; i++) {
+            const a = fr[i - 1], b = fr[i];
+            let n = 0;
+            for (let j = y0 * W; j < W * H; j++) if (Math.abs(a[j] - b[j]) > DIFF) n++;
+            most = Math.max(most, n / ((H - y0) * W));
           }
           res = most < EMPTY;
         }
