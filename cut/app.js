@@ -314,6 +314,7 @@
           state.play = await Play.analyze({
             reader: state.reader, info: state.info, prep: state.prep,
             onCourt: function (c) { state.courtPx = c; },
+            grab: useNativeBall() ? nativeGrab : null,
             onProgress: function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); },
             cancelled: function () { return state.cancelled; }
           });
@@ -1130,6 +1131,16 @@
     return IN_APP && C && C.registerPlugin && C.getPlatform && C.getPlatform() === 'ios' ? C.registerPlugin('BallTrack') : null;
   })();
   const useNativeBall = function () { return !!(NativeBall && state.file && state.file.nativePath); };
+  // ポイント判定の映像: iPhone アプリでは端末からフレームを受け取る（cut/play.js analyzeGrab）
+  async function nativeGrab(times, w, h, gray, after) {
+    const r = await NativeBall.frames({ path: state.file.nativePath, times: times, w: w, h: h, gray: gray, after: after || 1.5 });
+    return r.data.map(function (b) {
+      if (!b) return null;
+      const s = atob(b), u = new Uint8ClampedArray(s.length);
+      for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+      return u;
+    });
+  }
   async function trackNative(c, crop, onP) {
     const sub = await NativeBall.addListener('progress', function (e) { onP(e.p); });
     try {

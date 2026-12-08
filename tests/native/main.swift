@@ -6,6 +6,18 @@ import CoreGraphics
 
 let a = CommandLine.arguments
 // usage: balltrack render <video> <track.json> <out.mp4>  -> 軌道つき動画（2 秒の位置に試しのバウンド IN）
+// usage: balltrack grab <video> <seconds> <out.bin>  -> 1 秒ごとの明るさ 320x180（ポイント判定の入力）と時間
+if a.count > 1 && a[1] == "grab" {
+  let g = FrameGrabber(url: URL(fileURLWithPath: a[2]), w: 320, h: 180, after: 1.5)
+  let T = Date(); var all = Data(), got = 0, ts: [Double] = []
+  for s in 1..<Int(Double(a[3])!) {
+    if let r = g.grab(Double(s), gray: true) { all.append(contentsOf: r.bytes); got += 1; ts.append(r.t) } else { all.append(Data(count: 320 * 180)); ts.append(-1) }
+  }
+  try all.write(to: URL(fileURLWithPath: a[4]))
+  var u = rusage(); getrusage(RUSAGE_SELF, &u)
+  print("grab ok", got, "frames", "sec", Date().timeIntervalSince(T), "peakMB", Double(u.ru_maxrss) / 1048576, "times", ts.prefix(12).map { ($0 * 100).rounded() / 100 })
+  exit(0)
+}
 if a.count > 1 && a[1] == "render" {
   let d = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: a[3]))) as! [String: Any]
   let tr = (d["track"] as! [[Any]]).compactMap { p -> (t: Double, u: Double, v: Double)? in

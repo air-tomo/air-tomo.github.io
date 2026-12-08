@@ -2,6 +2,7 @@ import Foundation
 import Capacitor
 import CoreML
 import CoreGraphics
+import AVFoundation
 
 /// JS から端末のボール追跡（BallTracker.swift）を呼ぶ。
 ///   const r = await BallTrack.track({ path, t0, t1, crop: {x, y, w, h} })   // r.t, r.u, r.v（見つからない時刻は u = v = -1）
@@ -13,7 +14,8 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "track", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "render", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "render", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "frames", returnType: CAPPluginReturnPromise)
     ]
     private var renderer: OverlayRenderer?
     private let queue = DispatchQueue(label: "balltrack", qos: .userInitiated)
@@ -109,5 +111,36 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("球の軌道つき動画を作れませんでした: " + error.localizedDescription)
             }
         }
+    }
+
+    /// ポイント判定（cut/play.js analyze）用に、指定した時刻のフレームを小さくして返す。
+    /// ブラウザの WebCodecs は iPhone の HDR の HEVC を読めないことがあり、そのとき映像を使わず音だけで判定していた。
+    ///   BallTrack.frames({ path, times: [秒...], w, h, gray, after })
+    ///   → { data: [base64（gray なら w*h の明るさ 0-255、でなければ w*h*4 の RGBA）...], t: [実際の時刻...] }
+    ///   各時刻以降 after 秒以内で一番取り出しやすいフレーム（キーフレーム）を使う
+    @objc func frames(_ call: CAPPluginCall) {
+        guard let path = call.getString("path") else { call.reject("path がありません"); return }
+        let url = path.hasPrefix("file:") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
+        let times = (call.getArray("times") ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+        let w = call.getInt("w") ?? 320, h = call.getInt("h") ?? 180, gray = call.getBool("gray") ?? true
+        let after = call.getDouble("after") ?? 1.5
+        frameQueue.async {
+            let gen = self.grabber(url, w: w, h: h, after: after)
+            var data: [String] = [], ts: [Double] = []
+            for t in times {
+                if let r = gen.grab(t, gray: gray) { data.append(Data(r.bytes).base64EncodedString()); ts.append(r.t) }
+                else { data.append(""); ts.append(-1) }
+            }
+            call.resolve(["data": data, "t": ts])
+        }
+    }
+    private let frameQueue = DispatchQueue(label: "frames", qos: .userInitiated)
+    private var grab: (String, FrameGrabber)? = nil
+    private func grabber(_ url: URL, w: Int, h: Int, after: Double) -> FrameGrabber {
+        let key = "\(url.absoluteString)|\(w)x\(h)|\(after)"
+        if let g = grab, g.0 == key { return g.1 }
+        let g = FrameGrabber(url: url, w: w, h: h, after: after)
+        grab = (key, g)
+        return g
     }
 }

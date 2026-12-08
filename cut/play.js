@@ -368,6 +368,7 @@
   async function analyze(opts) {
     const reader = opts.reader, info = opts.info, v = info && info.video;
     const M = opts.model || root.PlayModel, Detect = opts.Detect || root.Detect;
+    if (opts.grab && M && Detect && opts.prep) return analyzeGrab(opts, M, Detect);
     if (!v || !M || !Detect || !opts.prep || typeof VideoDecoder === 'undefined' || !root.Ball) return null;
     const keys = [];
     for (let i = 0; i < v.count; i++) if (!v.sync || v.sync[i]) keys.push(i);
@@ -461,6 +462,53 @@
     try { if (dec.state !== 'closed') dec.close(); } catch (e) { /* 閉じ済み */ }
     if (result && opts.onProgress) opts.onProgress(1);
     return result;
+  }
+
+  /*
+   * iPhone アプリ: フレームは端末（AVFoundation）から受け取る。opts.grab(times, w, h, gray, after) → [Uint8ClampedArray|null]
+   * （gray なら w*h の明るさ、でなければ RGBA。各時刻以降 after 秒以内のキーフレーム）。
+   * WebCodecs は iPhone の HDR の HEVC を読めないことがあり、そのときは映像を使わず音だけで判定していた
+   */
+  async function analyzeGrab(opts, M, Detect) {
+    try {
+      const dur = opts.prep.duration, half = M.step === 0.5;
+      let corners = opts.corners || null;
+      if (!corners && root.Overlay && root.Overlay.autoCourt) {
+        const ts = []; for (let k = 0; k < 7; k++) ts.push(dur * (0.1 + 0.8 * k / 6));
+        const fr = await opts.grab(ts, 480, 270, false, 1.5);
+        let best = null;
+        fr.forEach(function (d) {
+          if (!d) return;
+          const r = root.Overlay.autoCourt(d, 480, 270);
+          if (r && r.corners && (!best || r.score > best.score)) best = r;
+        });
+        corners = best && best.corners;
+        if (corners && opts.onCourt) opts.onCourt(corners);
+      }
+      if (opts.onProgress) opts.onProgress(0.02);
+      const geo = corners && geometry(corners);
+      if (!geo) throw new Error('court not found');
+      const steps = [];
+      if (half) for (let s = 1; s < Math.floor(dur) - 1e-9; s += 0.5) steps.push(s);
+      else for (let s = 1; s < Math.floor(dur); s++) steps.push(s);
+      const step = stepper(geo, half ? 2 : 1), rows = [], BATCH = 60;
+      let last = null, got = 0;
+      for (let s0 = 0; s0 < steps.length; s0 += BATCH) {
+        const fr = await opts.grab(steps.slice(s0, s0 + BATCH), GW, GH, true, half ? 0.1 : 1.5);
+        fr.forEach(function (d) {
+          if (d) { const g = new Float32Array(GW * GH); for (let j = 0; j < g.length; j++) g[j] = d[j]; last = g; got++; }
+          if (!last) throw new Error('no frame');
+          rows.push(step(last));
+        });
+        if (opts.onProgress) opts.onProgress(0.02 + 0.98 * Math.min(1, (s0 + BATCH) / steps.length));
+        if (opts.cancelled && opts.cancelled()) throw new Error('cancelled');
+      }
+      if (got < 0.8 * steps.length) throw new Error('too few frames ' + got + '/' + steps.length);
+      const result = fromFeatures(M, Detect, opts.prep, steps, rows);
+      result.corners = corners;
+      if (opts.onProgress) opts.onProgress(1);
+      return result;
+    } catch (e) { console.warn('Play.analyze (native frames)', e); return null; }
   }
 
   /* 全フレームを順にデコードして、steps の各時刻以降で最初のフレームの灰色画像から行を作る */

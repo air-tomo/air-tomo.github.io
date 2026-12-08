@@ -235,3 +235,36 @@ public final class BallTracker {
         return (res, stats)
     }
 }
+
+/// 指定した時刻のフレームを小さくして取り出す（ポイント判定 cut/play.js 用）。AVAssetImageGenerator は HDR の HEVC も読める。
+/// 各時刻以降 after 秒以内で一番取り出しやすいフレーム（キーフレーム）。gray なら明るさ（0.299R+0.587G+0.114B）、でなければ RGBA
+public final class FrameGrabber {
+    let gen: AVAssetImageGenerator
+    let w: Int, h: Int
+    let ctx: CGContext?
+    public init(url: URL, w: Int, h: Int, after: Double) {
+        self.w = w; self.h = h
+        gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        gen.appliesPreferredTrackTransform = false   // WebCodecs と同じ（回転しない）
+        gen.maximumSize = CGSize(width: w, height: h)
+        gen.requestedTimeToleranceBefore = .zero
+        gen.requestedTimeToleranceAfter = CMTime(seconds: after, preferredTimescale: 600)
+        ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ctx?.interpolationQuality = .medium
+    }
+    public func grab(_ t: Double, gray: Bool) -> (bytes: [UInt8], t: Double)? {
+        var actual = CMTime.zero
+        guard let g = ctx, let img = try? gen.copyCGImage(at: CMTime(seconds: t, preferredTimescale: 600), actualTime: &actual) else { return nil }
+        g.clear(CGRect(x: 0, y: 0, width: w, height: h))
+        g.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let p = g.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        if !gray { return (Array(UnsafeBufferPointer(start: p, count: w * h * 4)), actual.seconds) }
+        var out = [UInt8](repeating: 0, count: w * h)
+        for j in 0..<(w * h) {
+            let i = j * 4
+            out[j] = UInt8(min(255, (0.299 * Double(p[i]) + 0.587 * Double(p[i + 1]) + 0.114 * Double(p[i + 2])).rounded()))
+        }
+        return (out, actual.seconds)
+    }
+}

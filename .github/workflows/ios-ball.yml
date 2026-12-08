@@ -8,7 +8,7 @@ on:
       t0: { description: '開始秒', default: '104' }
       len: { description: '長さ（秒）', default: '9' }
       crop: { description: 'x y w h（1920x1080 換算）', default: '0 62 1920 960' }
-      configs: { description: '追跡の設定（計算装置 全体探索の間隔）', default: '"all 3"' }
+      configs: { description: '追跡の設定（計算装置 全体探索の間隔）。空なら追跡しない', default: '"all 3"' }
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,8 @@ jobs:
           ffmpeg -nostdin -v error -y -ss ${{ inputs.t0 }} -t ${{ inputs.len }} -i "https://huggingface.co/datasets/BrianGuo/Tennis_Data/resolve/main/${{ inputs.video }}.mp4" \
             -an -vf fps=30 -c:v libx264 -preset veryfast -crf 23 "$RUNNER_TEMP/w.mp4"
           ls -la "$RUNNER_TEMP/w.mp4"
+          ffmpeg -nostdin -v error -y -i "$RUNNER_TEMP/w.mp4" -c:v libx265 -preset fast -pix_fmt yuv420p10le -tag:v hvc1 \
+            -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -x265-params log-level=error "$RUNNER_TEMP/hlg.mov"
       - name: Build the command-line tracker
         run: swiftc -O apps/cut-app/ios/App/App/BallTracker.swift apps/cut-app/ios/App/App/OverlayRenderer.swift tests/native/main.swift -o "$RUNNER_TEMP/balltrack"
       - name: Track
@@ -37,11 +39,16 @@ jobs:
             "$RUNNER_TEMP/balltrack" apps/cut-app/native/Ball.mlpackage "$RUNNER_TEMP/w.mp4" 0 $L ${{ inputs.crop }} $1 $2 > "out/track_$1_$2.json"
             python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[1], json.dumps(d['stats']))" "out/track_$1_$2.json"
           done
+      - name: Frames for point detection (SDR, HLG, and 10 minutes of the original file)
+        run: |
+          ffmpeg -nostdin -v error -y -t 600 -i "https://huggingface.co/datasets/BrianGuo/Tennis_Data/resolve/main/${{ inputs.video }}.mp4" -c copy -an "$RUNNER_TEMP/long.mp4"
+          L=${{ inputs.len }}
+          "$RUNNER_TEMP/balltrack" grab "$RUNNER_TEMP/w.mp4" $L out/grab_w.bin
+          "$RUNNER_TEMP/balltrack" grab "$RUNNER_TEMP/hlg.mov" $L out/grab_hlg.bin
+          "$RUNNER_TEMP/balltrack" grab "$RUNNER_TEMP/long.mp4" 600 "$RUNNER_TEMP/grab_long.bin"
       - name: Render (SDR and a 10-bit HLG HEVC copy like an iPhone video)
         run: |
           T=$(ls out/track_*.json | head -1)
-          ffmpeg -nostdin -v error -y -i "$RUNNER_TEMP/w.mp4" -c:v libx265 -preset fast -pix_fmt yuv420p10le -tag:v hvc1 \
-            -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -x265-params log-level=error "$RUNNER_TEMP/hlg.mov"
           for v in w.mp4 hlg.mov; do
             "$RUNNER_TEMP/balltrack" render "$RUNNER_TEMP/$v" "$T" "out/render_$v.mp4"
             ffmpeg -nostdin -v error -y -ss 2.1 -i "out/render_$v.mp4" -frames:v 1 "out/frame_$v.png"
@@ -53,3 +60,4 @@ jobs:
           path: |
             out/*.json
             out/*.png
+            out/*.bin
