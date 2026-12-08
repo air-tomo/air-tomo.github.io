@@ -316,8 +316,9 @@
   }
 
   /* 低い位置から撮った動画: ポイントの頭の 1〜2 打のあと FAULT_GAP_SEC 以上あいて次の打球があれば、頭はフォルトのサーブとして外し、
-     セカンドサーブから始める。間に小さな打球音もないときだけ（ラリー中は返球の音を取りこぼして 5 秒以上あくことがある）。自分たちの試合 25 ポイントで、ぴったり 13 → 16 本 */
-  const FAULT_GAP_SEC = 4.5;
+     セカンドサーブから始める。間に小さな打球音もないときだけ（ラリー中は返球の音を取りこぼして 5 秒以上あくことがある）。自分たちの試合 25 ポイントで、ぴったり 13 → 16 本
+     終わりのボールつき（0.5 秒ほどの間隔で 3 回以上）も、ポイントのあとの片付けなので外す（16 → 17 本） */
+  const FAULT_GAP_SEC = 4.5, DRIBBLE_GAP_SEC = 0.55;
   function dropFaultServes(points, times, weak) {
     const G = FAULT_GAP_SEC;
     // 間に小さな打球音もない（＝ラリーが続いていない）ときだけ
@@ -328,9 +329,14 @@
       for (let k = 1; k <= 2 && k < hs.length; k++) {
         if (hs[k] - hs[k - 1] >= G && quiet(hs[k - 1], hs[k])) { parts = [{ start: hs[k], end: a.end, hits: Math.max(1, a.hits - k), fault: false }]; break; }
       }
+      {
+        // 終わりのボールつき（0.5 秒以下の間隔で 3 回以上続く音）は、ポイントのあとの片付け
+        const q0 = parts[parts.length - 1], ws = weak.filter(function (t) { return t >= q0.start - 0.05 && t <= q0.end + 0.05; });
+        let j = ws.length - 1; while (j > 0 && ws[j] - ws[j - 1] <= DRIBBLE_GAP_SEC) j--;
+        if (ws.length - j >= 3 && j > 0 && ws[j] - ws[j - 1] >= 1.2) { const e = ws[j - 1]; parts = parts.slice(0, -1).concat([Object.assign({}, q0, { end: e })]); }
+      }
       if (parts === p.parts) return p;
-      const q = parts[0];
-      return { start: q.start, end: q.end, hits: q.hits, parts: parts };
+      return { start: parts[0].start, end: parts[parts.length - 1].end, hits: parts.reduce(function (n, q) { return n + q.hits; }, 0), parts: parts };
     });
   }
 
