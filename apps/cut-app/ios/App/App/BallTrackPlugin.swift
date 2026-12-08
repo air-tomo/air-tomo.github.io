@@ -1,6 +1,7 @@
 import Foundation
 import Capacitor
 import CoreML
+import CoreGraphics
 
 /// JS から端末のボール追跡（BallTracker.swift）を呼ぶ。
 ///   const r = await BallTrack.track({ path, t0, t1, crop: {x, y, w, h} })   // r.t, r.u, r.v（見つからない時刻は u = v = -1）
@@ -11,8 +12,10 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "BallTrack"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "track", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "render", returnType: CAPPluginReturnPromise)
     ]
+    private var renderer: OverlayRenderer?
     private let queue = DispatchQueue(label: "balltrack", qos: .userInitiated)
     private var tracker: BallTracker?
     private var current: BallTracker?
@@ -67,6 +70,44 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func cancel(_ call: CAPPluginCall) {
         current?.cancelled = true
+        renderer?.cancel()
         call.resolve()
+    }
+
+    /// 球の軌道つき動画を書き出す（OverlayRenderer.swift）。
+    ///   BallTrack.render({ path, segs: JSON 文字列 [{t0, t1, track: [[t,u,v]...], bounces: [{t,u,v,x,y,call,ring:[[u,v]...]}]}], court })
+    ///   → { path（書き出した mp4 の file:// URL）, duration }
+    @objc func render(_ call: CAPPluginCall) {
+        guard let path = call.getString("path"), let js = call.getString("segs"),
+              let arr = (try? JSONSerialization.jsonObject(with: Data(js.utf8))) as? [[String: Any]] else { call.reject("引数が足りません"); return }
+        let url = path.hasPrefix("file:") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
+        let court = call.getBool("court") ?? false
+        func d(_ x: Any?) -> Double { (x as? NSNumber)?.doubleValue ?? 0 }
+        let segs: [OverlayRenderer.Segment] = arr.map { o in
+            let tr = (o["track"] as? [[Any]] ?? []).compactMap { p -> (t: Double, u: Double, v: Double)? in
+                p.count >= 3 && p[1] is NSNumber && p[2] is NSNumber ? (d(p[0]), d(p[1]), d(p[2])) : nil }
+            let bs = (o["bounces"] as? [[String: Any]] ?? []).map { b in
+                OverlayRenderer.Bounce(t: d(b["t"]), u: d(b["u"]), v: d(b["v"]), x: d(b["x"]), y: d(b["y"]), call: b["call"] as? String ?? "",
+                                       ring: (b["ring"] as? [[Any]] ?? []).map { CGPoint(x: d($0.first), y: d($0.count > 1 ? $0[1] : nil)) })
+            }
+            return OverlayRenderer.Segment(t0: d(o["t0"]), t1: d(o["t1"]), track: tr, bounces: bs)
+        }
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("ball_\(Int(Date().timeIntervalSince1970)).mp4")
+        queue.async {
+            let r = OverlayRenderer()
+            self.renderer = r
+            var lastSent = -1
+            do {
+                let res = try r.render(url: url, segs: segs, court: court, out: out) { p in
+                    let pct = Int(p * 100)
+                    if pct != lastSent { lastSent = pct; self.notifyListeners("progress", data: ["p": p]) }
+                }
+                self.renderer = nil
+                call.resolve(["path": res.url.absoluteString, "duration": res.duration])
+            } catch {
+                self.renderer = nil
+                call.reject("球の軌道つき動画を作れませんでした: " + error.localizedDescription)
+            }
+        }
     }
 }

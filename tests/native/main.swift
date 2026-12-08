@@ -2,8 +2,23 @@
 // usage: balltrack <Ball.mlpackage> <video> <t0> <t1> <x> <y> <w> <h> [all|cpu|gpu] [lostEvery]  -> JSON（track と stats）
 import Foundation
 import CoreML
+import CoreGraphics
 
 let a = CommandLine.arguments
+// usage: balltrack render <video> <track.json> <out.mp4>  -> 軌道つき動画（2 秒の位置に試しのバウンド IN）
+if a.count > 1 && a[1] == "render" {
+  let d = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: a[3]))) as! [String: Any]
+  let tr = (d["track"] as! [[Any]]).compactMap { p -> (t: Double, u: Double, v: Double)? in
+    guard let u = p[1] as? Double, let v = p[2] as? Double else { return nil }; return ((p[0] as! NSNumber).doubleValue, u, v) }
+  let b0 = tr.first { $0.t >= 2 } ?? tr[0]
+  let ring = (0...40).map { k -> CGPoint in let q = Double(k) / 40 * 2 * Double.pi; return CGPoint(x: b0.u + 30 * cos(q), y: b0.v + 12 * sin(q)) }
+  let seg = OverlayRenderer.Segment(t0: 0, t1: tr.last!.t, track: tr, bounces: [OverlayRenderer.Bounce(t: b0.t, u: b0.u, v: b0.v, x: 1, y: 20, call: "IN", ring: ring)])
+  let T = Date()
+  let r = try OverlayRenderer().render(url: URL(fileURLWithPath: a[2]), segs: [seg, seg], court: true, out: URL(fileURLWithPath: a[4]))
+  var u = rusage(); getrusage(RUSAGE_SELF, &u)
+  print("render ok", r.duration, "sec", Date().timeIntervalSince(T), "peakMB", Double(u.ru_maxrss) / 1048576)
+  exit(0)
+}
 let units: MLComputeUnits = a.count > 9 ? (a[9] == "cpu" ? .cpuOnly : a[9] == "gpu" ? .cpuAndGPU : .all) : .all
 if #available(macOS 14.0, *) { FileHandle.standardError.write(("devices: \(MLModel.availableComputeDevices)\n").data(using: .utf8)!) }
 let T = Date()

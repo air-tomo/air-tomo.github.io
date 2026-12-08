@@ -1138,6 +1138,24 @@
       return r.t.map(function (t, i) { return r.u[i] < 0 ? [t, null, null] : [t, r.u[i], r.v[i]]; });
     } finally { sub.remove(); }
   }
+  // iPhone アプリ: 軌道つき動画も端末で作る（OverlayRenderer.swift）。ブラウザの WebCodecs は iPhone の動画（HDR の HEVC）を
+  // 読めず「Decoder failure」で止まった
+  async function renderNative(segs, court, onP) {
+    const S = segs.map(function (g) {
+      return { t0: g.t0, t1: g.t1, track: Overlay.clean(g.track).filter(function (p) { return p[1] !== null; }),
+        bounces: g.bounces.map(function (b) {
+          const ring = [];
+          for (let k = 0; k <= 40; k++) { const a = k / 40 * Math.PI * 2; ring.push(Overlay.apply(court.H, b.x + 0.35 * Math.cos(a), b.y + 0.35 * Math.sin(a))); }
+          return { t: b.t, u: b.u, v: b.v, x: b.x, y: b.y, call: b.call, ring: ring };
+        }) };
+    });
+    const sub = await NativeBall.addListener('progress', function (e) { onP(e.p); });
+    try {
+      const r = await NativeBall.render({ path: state.file.nativePath, segs: JSON.stringify(S), court: !!court });
+      const blob = await (await fetch(window.Capacitor.convertFileSrc(r.path))).blob();
+      return { blob: blob, duration: r.duration };
+    } finally { sub.remove(); }
+  }
   async function ensureBall() {
     if (!window.Mp4Muxer) await loadScript(MUXER_URL);
     if (useNativeBall()) return null;
@@ -1224,8 +1242,8 @@
         const track = det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop) : await trackNative(c, crop, onP);
         segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles }) : [] });
       }
-      const r = await Overlay.render({ reader: state.reader, info: state.info, segs: segs, court: court,
-        onProgress: function (x) { setProgress(0.75 + x * 0.25, '動画を作っています'); } });
+      const onR = function (x) { setProgress(0.75 + x * 0.25, '動画を作っています'); };
+      const r = det ? await Overlay.render({ reader: state.reader, info: state.info, segs: segs, court: court, onProgress: onR }) : await renderNative(segs, court, onR);
       releaseWake();
       const name = state.file.name.replace(/\.[^.]+$/, '') + '_ball.mp4';
       showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration, noCourt: !court, ball: true });

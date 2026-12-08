@@ -1,5 +1,5 @@
 # アプリのボール追跡（apps/cut-app/ios/App/App/BallTracker.swift と Ball.mlpackage）を GitHub の Mac で動かして確かめる。手動実行のみ。
-# 公開データ（Hugging Face BrianGuo/Tennis_Data）の一部を取ってきて追跡し、結果（座標と時間）だけを成果物に残す。動画は残さない。
+# 公開データ（Hugging Face BrianGuo/Tennis_Data）の一部を取ってきて追跡し、結果（座標・時間・書き出した動画の 1 コマ）だけを成果物に残す。動画は残さない。
 name: ios-ball
 on:
   workflow_dispatch:
@@ -8,6 +8,7 @@ on:
       t0: { description: '開始秒', default: '104' }
       len: { description: '長さ（秒）', default: '9' }
       crop: { description: 'x y w h（1920x1080 換算）', default: '0 62 1920 960' }
+      configs: { description: '追跡の設定（計算装置 全体探索の間隔）', default: '"all 3"' }
 permissions:
   contents: read
 jobs:
@@ -27,14 +28,28 @@ jobs:
             -an -vf fps=30 -c:v libx264 -preset veryfast -crf 23 "$RUNNER_TEMP/w.mp4"
           ls -la "$RUNNER_TEMP/w.mp4"
       - name: Build the command-line tracker
-        run: swiftc -O apps/cut-app/ios/App/App/BallTracker.swift tests/native/main.swift -o "$RUNNER_TEMP/balltrack"
+        run: swiftc -O apps/cut-app/ios/App/App/BallTracker.swift apps/cut-app/ios/App/App/OverlayRenderer.swift tests/native/main.swift -o "$RUNNER_TEMP/balltrack"
       - name: Track
         run: |
           mkdir -p out; sysctl -n machdep.cpu.brand_string; sysctl -n hw.ncpu
           L=${{ inputs.len }}
-          for cfg in "all 1" "cpu 1" "all 3"; do set -- $cfg
+          for cfg in ${{ inputs.configs }}; do set -- $cfg
             "$RUNNER_TEMP/balltrack" apps/cut-app/native/Ball.mlpackage "$RUNNER_TEMP/w.mp4" 0 $L ${{ inputs.crop }} $1 $2 > "out/track_$1_$2.json"
             python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[1], json.dumps(d['stats']))" "out/track_$1_$2.json"
           done
+      - name: Render (SDR and a 10-bit HLG HEVC copy like an iPhone video)
+        run: |
+          T=$(ls out/track_*.json | head -1)
+          ffmpeg -nostdin -v error -y -i "$RUNNER_TEMP/w.mp4" -c:v libx265 -preset fast -pix_fmt yuv420p10le -tag:v hvc1 \
+            -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -x265-params log-level=error "$RUNNER_TEMP/hlg.mov"
+          for v in w.mp4 hlg.mov; do
+            "$RUNNER_TEMP/balltrack" render "$RUNNER_TEMP/$v" "$T" "out/render_$v.mp4"
+            ffmpeg -nostdin -v error -y -ss 2.1 -i "out/render_$v.mp4" -frames:v 1 "out/frame_$v.png"
+            ffprobe -v error -show_entries stream=codec_name,width,height,color_transfer -of csv "out/render_$v.mp4"
+          done
       - uses: actions/upload-artifact@v4
-        with: { name: ball-track, path: out/ }
+        with:
+          name: ball-track
+          path: |
+            out/*.json
+            out/*.png
