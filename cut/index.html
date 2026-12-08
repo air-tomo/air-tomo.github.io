@@ -64,8 +64,9 @@
   .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 800; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 
-  /* 下のタブ（記録 ／ ＋ ／ 成績） */
+  /* 下のタブ（ホーム ／ ＋ ／ 友達） */
   .tabbar { display: none; }
+  body.tabs main { padding-bottom: 110px; }
   body.tabs .tabbar {
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start;
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--bg); border-top: 1px solid var(--line);
@@ -285,7 +286,7 @@
 
   <!-- ホーム: 記録 -->
   <section id="stepHome" hidden>
-    <div class="head"><h1>記録</h1></div>
+    <div class="head"><h1>ホーム</h1><button type="button" class="chip" id="homeRecords">成績</button></div>
     <div class="week">
       <div class="label">今週</div>
       <div class="stats" id="weekStats"></div>
@@ -294,9 +295,15 @@
     <ol class="feed" id="feed"></ol>
   </section>
 
+  <!-- 友達の動画（準備中） -->
+  <section id="stepFriends" hidden>
+    <div class="head"><h1>友達</h1></div>
+    <p class="hint">友達のハイライト動画をここで見られるようにする予定です。</p>
+  </section>
+
   <!-- 成績 -->
   <section id="stepRecords" hidden>
-    <div class="head"><h1>成績</h1></div>
+    <div class="head"><button type="button" class="icon-btn" id="recordsBack" aria-label="ホームに戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 style="flex:1">成績</h1></div>
     <div id="recordsBody"></div>
   </section>
 
@@ -388,7 +395,7 @@
     <p class="hint" id="liveNote">途中の数は目安です。最後まで読むと確定します。</p>
     <p class="error" id="error" hidden></p>
     <button type="button" class="secondary" id="retryBtn" hidden>最初に戻る</button>
-    <p class="hint prog-note" id="progressHint">動画はこの端末の中だけで処理しています。<br>終わるまで、この画面を開いたままにしてください。</p>
+    <p class="hint prog-note" id="progressHint" hidden></p>
   </section>
 
   <!-- 2. 試合の詳細（確認・調整） -->
@@ -468,6 +475,7 @@
 
   <!-- 3. 完成 -->
   <section id="stepDone" hidden>
+    <div class="head"><button type="button" class="icon-btn" id="backBtn" aria-label="調整に戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
     <p class="done-title" id="doneTitle">ハイライト動画</p>
     <video id="outVideo" playsinline controls preload="metadata"></video>
     <div class="stats" id="doneSummary"></div>
@@ -475,9 +483,7 @@
     <a class="secondary" id="downloadLink" href="#" download>ファイルとしてダウンロード</a>
     <button type="button" class="secondary tennis-only" id="doneShareImg">共有画像を作る</button>
     <p class="hint">「写真に保存・共有」→「ビデオを保存」で写真アプリに保存できます。</p>
-    <button type="button" class="secondary" id="backBtn">調整に戻る</button>
     <button type="button" class="secondary golf-only" id="newBtn">別の動画を処理する</button>
-    <button type="button" class="secondary tennis-only" id="homeBtn">記録に戻る</button>
   </section>
 </main>
 
@@ -524,9 +530,9 @@
 </div>
 
 <nav class="tabbar" aria-label="メイン">
-  <button type="button" class="tab" id="tabHome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>記録</button>
+  <button type="button" class="tab" id="tabHome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>ホーム</button>
   <button type="button" class="add" id="addBtn" aria-label="試合動画を追加"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-  <button type="button" class="tab" id="tabRecords"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>成績</button>
+  <button type="button" class="tab" id="tabFriends"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.3-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.8"/><path d="M16.5 14.6c2.6.2 4.4 1.9 5 5.4"/></svg>友達</button>
 </nav>
 
 <script src="mp4.js"></script>

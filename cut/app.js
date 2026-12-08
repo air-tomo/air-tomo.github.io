@@ -71,14 +71,15 @@
   }
   function minutes(sec) { return sec >= 60 ? [String(Math.round(sec / 60)), '分'] : [String(Math.round(sec)), '秒']; }
 
-  const SCREENS = ['stepHome', 'stepRecords', 'stepSelect', 'stepProgress', 'stepReview', 'stepDone'];
+  const SCREENS = ['stepHome', 'stepRecords', 'stepFriends', 'stepSelect', 'stepProgress', 'stepReview', 'stepDone'];
   function show(id) {
     state.screen = id;
     SCREENS.forEach(function (s) { $(s).hidden = s !== id; });
-    const tabs = id === 'stepHome' || id === 'stepRecords';
+    // 下のタブ（ホーム・＋・友達）は、テニスのホーム・成績・友達・完成の画面で出す
+    const tabs = id === 'stepHome' || id === 'stepRecords' || id === 'stepFriends' || (id === 'stepDone' && state.mode === 'tennis');
     document.body.classList.toggle('tabs', tabs);
-    $('tabHome').classList.toggle('active', id === 'stepHome');
-    $('tabRecords').classList.toggle('active', id === 'stepRecords');
+    $('tabHome').classList.toggle('active', id === 'stepHome' || id === 'stepRecords');
+    $('tabFriends').classList.toggle('active', id === 'stepFriends');
     if (id === 'stepHome') renderHome();
     if (id === 'stepRecords') renderRecords();
     window.scrollTo(0, 0);
@@ -160,7 +161,9 @@
   // 下の「＋」: 動画を選ぶ画面に移って、そのまま選択を始める
   $('addBtn').addEventListener('click', function () { state.reopen = null; show('stepSelect'); startPick(); });
   $('tabHome').addEventListener('click', function () { show('stepHome'); });
-  $('tabRecords').addEventListener('click', function () { show('stepRecords'); });
+  $('tabFriends').addEventListener('click', function () { show('stepFriends'); });
+  $('homeRecords').addEventListener('click', function () { show('stepRecords'); });
+  $('recordsBack').addEventListener('click', function () { show('stepHome'); });
   $('selectBack').addEventListener('click', function () { show('stepHome'); });
 
   $('file').addEventListener('change', function () { setFile($('file').files[0]); });
@@ -271,7 +274,6 @@
     show('stepProgress');
     $('error').hidden = true;
     $('retryBtn').hidden = true;
-    $('progressHint').hidden = false;
     $('cancelBtn').hidden = !detecting;
     $('liveStats').hidden = !detecting;
     $('liveNote').hidden = !detecting;
@@ -1414,7 +1416,6 @@
   }
   $('shareBtn').addEventListener('click', function () { shareFile(state.outFile, $('shareBtn'), $('downloadLink')); });
   $('backBtn').addEventListener('click', function () { show('stepReview'); });
-  $('homeBtn').addEventListener('click', function () { show('stepHome'); });
   $('newBtn').addEventListener('click', function () {
     state.prep = null;
     state.clips = [];

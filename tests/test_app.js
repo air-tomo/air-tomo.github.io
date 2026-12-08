@@ -83,11 +83,11 @@ async function run(page, pick) {
     const h0 = hist[0] || {};
     check('match saved to history', hist.length === 1 && h0.points === 3 && h0.longest === 6 && (h0.shots || []).join() === '6,5,6',
       JSON.stringify({ n: hist.length, points: h0.points, longest: h0.longest, shots: h0.shots }));
-    await page.click('#homeBtn');
+    await page.click('#tabHome');
     const feed = await page.locator('#feed .match').count();
     const week = await page.textContent('#weekStats');
     check('home lists the match', feed === 1 && /試合1/.test(week), 'feed ' + feed + '・' + week.trim());
-    await page.click('#tabRecords');
+    await page.click('#homeRecords');
     const rec = await page.textContent('#recordsBody');
     check('records page', /最長ラリー\s*6 打/.test(rec), rec.replace(/\s+/g, ' ').slice(0, 60));
     await page.click('#tabHome');
