@@ -14,6 +14,14 @@ const PlayModel = require(path.join(ROOT, 'cut', 'play_model.js'));
 const Detect = require(path.join(ROOT, 'cut', 'detect.js'));
 const fails = [];
 function check(name, ok, msg) { console.log((ok ? '  ok   ' : '  FAIL ') + name + ': ' + msg); if (!ok) fails.push(name); }
+// 打球音で補う（地面近くの撮影）: 映像がラリーの途中から始めた区間は最初の打球の 2 秒前へ、映像が逃した 6 打以上の打ち合いは足す
+{
+  const W = require('../cut/play.js').withAudio;
+  const hits = [10, 11.5, 13, 14.5, 16, 17.5, 60, 61.4, 62.8, 64.2, 65.6, 67, 68.4, 100];
+  const out = W([{ start: 12.5, end: 20, core: [14, 18] }], hits, [{ start: 8, end: 20, hits: 6 }, { start: 58, end: 70, hits: 7 }, { start: 98, end: 102, hits: 1 }], 120);
+  check('withAudio: earlier start and a missed rally added', out.length === 2 && out[0].start === 8 && out[1].start === 58 && Math.abs(out[1].end - 70.9) < 1e-6,
+    JSON.stringify(out.map((c) => [c.start, +c.end.toFixed(2)])));
+}
 
 const REF = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'play_ref.json')));
 

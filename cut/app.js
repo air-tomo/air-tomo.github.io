@@ -308,7 +308,7 @@
       state.env = Detect.envelope(acc);
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
-      state.courtPx = null;
+      state.courtPx = null; state.courtLow = false;
       state.play = null;
       state.cutKind = 'points';
       if (tennisVideo) {
@@ -394,7 +394,7 @@
       try {
         return await Play.analyze({
           reader: state.reader, info: state.info, prep: state.prep, grab: grab, corners: corners,
-          onCourt: function (c) { state.courtPx = c; },
+          onCourt: function (c, low) { state.courtPx = c; state.courtLow = !!low; },
           onProgress: onProgress, cancelled: function () { return state.cancelled; }
         });
       } catch (e) { console.warn(e); return null; }
@@ -451,7 +451,9 @@
   function playClips(pl, st) {
     const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times, dur = state.prep.duration;
     let k = 0;
-    const clips = pl.clips.map(function (c) {
+    // 地面近くから撮った動画は映像のモデル（高い位置からの動画で学習）が取りこぼすので、打球音で補う（cut/play.js withAudio）
+    const src = state.courtLow && Play.withAudio ? Play.withAudio(pl.clips, hits, Detect.tennisClips(state.prep, st).clips, dur) : pl.clips;
+    const clips = src.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
       // ファーストサーブのフォルトだけらしい区間は外しておく（一覧には残るので戻せる）
@@ -630,7 +632,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
-        court: state.courtPx || null,
+        court: state.courtPx || null, courtLow: !!state.courtLow,
         play: state.play || null,
       });
     }, 400);
@@ -759,7 +761,7 @@
       state.env = rec.env;
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
-      state.courtPx = rec.court || null;
+      state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
       state.play = rec.play || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);

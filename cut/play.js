@@ -348,6 +348,42 @@
     return (alt(pix) + alt(grid)) / 2;
   }
 
+
+  /*
+   * 映像で決めた区間を打球音で補う（撮り方がモデルの学習と違うと、ポイントを取りこぼしたり、ラリーの途中から始まったりする）
+   *  - 始まり: 区間の始めより前に、間隔 GAP 秒以内で続く打球音があれば、その最初の打球（サーブ）の PRE 秒前まで広げる
+   *  - 取りこぼし: 打球音の区間（Detect.tennisClips）で 3 打以上・映像の区間と重ならないものを足す（最後の打球の POST 秒後まで）
+   * clips: [{start, end, core, fault}]、hits: 打球の時刻（昇順）、audio: tennisClips の clips
+   */
+  function withAudio(clips, hits, audio, dur, o) {
+    o = o || {};
+    const GAP = o.gap || 2, PRE = 2, POST = 2.5, BACK = o.back || 10, MINH = o.minHits || 6, AFTER = o.after || 0.8;
+    const out = clips.map(function (c) {
+      const s = c.core ? c.core[0] : c.start + 2;
+      let i = 0; while (i < hits.length && hits[i] < s) i++;
+      // s の直後の打球から前へたどる
+      // ラリーの途中から始まっているときだけ（始めの直後に打球がある）
+      let j = i < hits.length && hits[i] - s < AFTER ? i : -1, first = null;
+      if (j >= 0) {
+        first = hits[j];
+        while (j > 0 && hits[j] - hits[j - 1] < GAP && s - hits[j - 1] < BACK) { j--; first = hits[j]; }
+      }
+      const c2 = Object.assign({}, c);
+      if (!o.noExt && first !== null && first - PRE < c.start) c2.start = Math.max(0, first - PRE);
+      return c2;
+    });
+    (audio || []).forEach(function (a) {
+      if ((a.hits || 0) < MINH) return;
+      if (out.some(function (c) { return c.end > a.start && c.start < a.end; })) return;
+      const hs = hits.filter(function (t) { return t >= a.start && t <= a.end; });
+      if (hs.length < MINH) return;
+      out.push({ start: Math.max(0, hs[0] - PRE), end: Math.min(dur, hs[hs.length - 1] + POST), core: [hs[0], hs[hs.length - 1]], audio: true });
+    });
+    out.sort(function (a, b) { return a.start - b.start; });
+    for (let k = 1; k < out.length; k++) if (out[k].start < out[k - 1].end) out[k].start = out[k - 1].end;
+    return out.filter(function (c) { return c.end - c.start > 1; });
+  }
+
   /* 特徴（動き・ヒストグラム・音）から区間と練習かどうかを出す（ブラウザでも Node のテストでも同じ） */
   function fromFeatures(M, Detect, prep, steps, rows) {
     const mot = rows.map(function (r) { return r.mot; });
@@ -409,7 +445,7 @@
           if (opts.onProgress) opts.onProgress(0.02 * k / 6);
         }
         corners = best && best.corners;
-        if (corners && opts.onCourt) opts.onCourt(corners);
+        if (corners && opts.onCourt) opts.onCourt(corners, !!best.low);
       }
       const geo = corners && geometry(corners);
       if (!geo) throw new Error('court not found');
@@ -483,7 +519,7 @@
           if (r && r.corners && (!best || r.score > best.score)) best = r;
         });
         corners = best && best.corners;
-        if (corners && opts.onCourt) opts.onCourt(corners);
+        if (corners && opts.onCourt) opts.onCourt(corners, !!best.low);
       }
       if (opts.onProgress) opts.onProgress(0.02);
       const geo = corners && geometry(corners);
@@ -559,7 +595,7 @@
   const Play = {
     GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, PRACTICE_MIN_PAIRS: PRACTICE_MIN_PAIRS, SAME_SERVE_GAP: SAME_SERVE_GAP,
     homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
-    predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze
+    predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze, withAudio: withAudio
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Play;
   else root.Play = Play;
