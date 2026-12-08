@@ -410,7 +410,7 @@
       const audioCount = Detect.tennisClips(state.prep, state.settings.tennis).count;
       if (state.play.clips.length < 0.3 * audioCount) { console.warn('Play: too few points', state.play.clips.length, audioCount); state.play = null; state.playReason = 'few'; }
     }
-    state.playNote = !state.playReason ? '' :
+    state.playNote = !state.playReason || state.courtLow ? '' :
       state.playReason === 'nocourt' ? 'コートの白線を自動で見つけられなかったため、打球音だけで切り出しています（ほかのコートの音やサーブ練習が混じりやすくなります）。' :
       state.playReason === 'few' ? '映像での判定がこの撮り方に合わなかったため、打球音だけで切り出しています。' :
       '映像を読めなかったため、打球音だけで切り出しています。';
@@ -428,13 +428,18 @@
     redetect();
   }
 
+  // 地面近く（ベースラインの後ろの低い所）から撮った動画。映像のモデル（高い位置からの動画で学習）はポイントを半分ほど取りこぼし、
+  // 区間も短くなるので、打球音だけで切り出し、小さな打球音でラリーの終わりを延ばす（自分たちの試合 3 本: 映像＋音 7 / 18 → 音だけ 9 / 18・取りこぼし 0）
+  function lowCam() { return !!state.courtLow && state.mode === 'tennis'; }
+
   function redetect() {
     if (!state.prep) return;
     stopPreview();
     const st = state.settings[state.mode];
     const kind = state.mode === 'tennis' ? (state.cutKind || 'points') : '';
     const r = kind === 'serves' || kind === 'strokes' ? Detect.tennisShots(state.prep, st, kind, state.play ? state.play.clips : null)
-      : state.mode === 'tennis' ? (state.play ? playClips(state.play, st) : Detect.tennisClips(state.prep, st)) : Detect.golfClips(state.prep, st);
+      : state.mode === 'tennis' ? (lowCam() ? Detect.tennisClips(state.prep, Object.assign({}, st, { weakHits: true }))
+        : state.play ? playClips(state.play, st) : Detect.tennisClips(state.prep, st)) : Detect.golfClips(state.prep, st);
     document.querySelectorAll('#kindChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.kind === (kind || 'points')); });
     state.clips = r.clips.map(function (c) { if (c.on === undefined) c.on = true; return c; });
     state.points = r.points || null;

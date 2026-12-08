@@ -276,13 +276,54 @@
     return out;
   }
 
+  /* 小さな打球音（感度 +3 で拾える音: 奥の選手の打球、ネットに出た手前の選手の軽い打球）でポイントを補う。
+     低い位置から撮ると奥の打球が小さく、ラリーの最後の数打を落としてポイントの途中で切れていた（自分の試合動画 8 分・14 ポイントで 4 本）
+     1. フォルトとしたサーブのあとに小さな音が続いて 3 打以上のラリーになっていれば、フォルトではなく 1 つのポイント（次は別のポイント）
+     2. 最後の打球のあと、小さな音が WEAK_GAP_SEC 以内の間で続く間はラリーの続き（次のポイントの 1.5 秒前まで） */
+  const WEAK_GAP_SEC = 4.0;
+  function extendWithWeakHits(points, weak) {
+    const chainEnd = function (t, limit) {
+      let last = t;
+      for (let i = 0; i < weak.length; i++) {
+        const w = weak[i];
+        if (w <= last) continue;
+        if (w - last > WEAK_GAP_SEC || w >= limit) break;
+        last = w;
+      }
+      return last;
+    };
+    const out = [];
+    points.forEach(function (p) {
+      if (p.parts.length === 2 && p.parts[0].fault) {
+        const f = p.parts[0], sec = p.parts[1];
+        const e = chainEnd(f.end, sec.start - 1.5);
+        const n = weak.filter(function (w) { return w >= f.start - 0.05 && w <= e + 0.05; }).length;
+        if (n >= 3 && sec.start - e > JOIN_GAP_SEC) {
+          const a = { start: f.start, end: f.end, hits: f.hits, fault: false };
+          out.push({ start: a.start, end: a.end, hits: a.hits, parts: [a] });
+          out.push({ start: sec.start, end: sec.end, hits: sec.hits, parts: [sec] });
+          return;
+        }
+      }
+      out.push(p);
+    });
+    out.forEach(function (p, i) {
+      const next = out[i + 1], limit = next ? next.start - 1.5 : Infinity, last = p.parts[p.parts.length - 1];
+      const e = chainEnd(p.end, limit);
+      if (e > p.end) { last.end = p.end = e; }
+    });
+    return out;
+  }
+
   function tennisClips(prep, st) {
     const hits = detectHits(prep, st.sensitivity, HIT_MIN_GAP_SEC);
     // 打球の時刻から包絡線のフレームに戻して、元の音量を読む
     const levels = hits.times.map(function (t) {
       return prep.env[Math.min(prep.env.length - 1, Math.round(t / HOP_SEC - 0.5))];
     });
-    const points = findPoints(hits.times, hits.strengths, st, levels);
+    let points = findPoints(hits.times, hits.strengths, st, levels);
+    // 低い位置から撮った動画だけ（高い所からの公開の試合動画では、隣のコートの音でラリーが伸びすぎる: 音だけの正解 28 → 14 / 74）
+    if (st.weakHits) points = extendWithWeakHits(points, detectHits(prep, Math.min(10, st.sensitivity + 3), HIT_MIN_GAP_SEC).times);
     const clips = [];
     points.forEach(function (p, pi) {
       p.parts.forEach(function (part, ki) {

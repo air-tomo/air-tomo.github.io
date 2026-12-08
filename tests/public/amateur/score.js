@@ -8,10 +8,12 @@ function appClips(r, prep, o) {
   o = o || {};
   const audio = D.tennisClips(prep, st);
   let pl = r.clips, via = 'video';
-  if (!pl || o.audioOnly) { via = 'audio'; }
+  if (r.low && !o.noAudio && !o.forceAudio) { via = 'audioLow'; }
+  else if (!pl || o.audioOnly) { via = 'audio'; }
   else if (pl.length < 0.3 * audio.count) via = 'audio(few)';
   let C;
-  if (via !== 'video') C = audio.clips.map(c => ({ start: c.start, end: c.end, hits: c.hits, on: true }));
+  if (via === 'audioLow') C = D.tennisClips(prep, Object.assign({}, st, { weakHits: true })).clips.map(c => ({ start: c.start, end: c.end, hits: c.hits, on: !c.fault, fault: c.fault }));
+  else if (via !== 'video') C = audio.clips.map(c => ({ start: c.start, end: c.end, hits: c.hits, on: true }));
   else {
     const hits = D.detectHits(prep, st.sensitivity, 0.3).times, dur = prep.duration;
     const src = (r.low || o.forceAudio) && !o.noAudio ? P.withAudio(pl, hits, audio.clips, dur, o.wa) : pl;

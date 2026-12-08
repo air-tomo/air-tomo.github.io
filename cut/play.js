@@ -370,6 +370,8 @@
       }
       const c2 = Object.assign({}, c);
       if (!o.noExt && first !== null && first - PRE < c.start) c2.start = Math.max(0, first - PRE);
+      // 終わり: 重なる打球音の区間がもっと後まで続いていれば、そこまで伸ばす（ラリーの途中で切れないように）
+      if (o.extendEnd) (audio || []).forEach(function (a) { if (!a.fault && a.start < c2.end && a.end > c2.end) c2.end = Math.min(dur, a.end); });
       return c2;
     });
     (audio || []).forEach(function (a) {
