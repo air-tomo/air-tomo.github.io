@@ -5,7 +5,7 @@ import CoreML
 
 let a = CommandLine.arguments
 let units: MLComputeUnits = a.count > 9 ? (a[9] == "cpu" ? .cpuOnly : a[9] == "gpu" ? .cpuAndGPU : .all) : .all
-if #available(macOS 14.0, *) { FileHandle.standardError.write(("devices: \(MLAllComputeDevices())\n").data(using: .utf8)!) }
+if #available(macOS 14.0, *) { FileHandle.standardError.write(("devices: \(MLModel.availableComputeDevices)\n").data(using: .utf8)!) }
 let T = Date()
 let compiled = try BallTracker.compiledModel(package: URL(fileURLWithPath: a[1]), name: "Ball-cli-\(ProcessInfo.processInfo.processIdentifier)")
 let tr = try BallTracker(compiledModel: compiled, computeUnits: units)

@@ -19,4 +19,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install numpy scipy opencv-python-headless
       - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      # tests/test_app.js が apps/cut-app/build.js を動かす（@capacitor/core などが要る）
+      - run: npm ci || npm install
+        working-directory: apps/cut-app
       - run: bash tests/run_all.sh
