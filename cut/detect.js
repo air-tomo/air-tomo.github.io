@@ -315,6 +315,25 @@
     return out;
   }
 
+  /* 低い位置から撮った動画: ポイントの頭の 1〜2 打のあと FAULT_GAP_SEC 以上あいて次の打球があれば、頭はフォルトのサーブとして外し、
+     セカンドサーブから始める。間に小さな打球音もないときだけ（ラリー中は返球の音を取りこぼして 5 秒以上あくことがある）。自分たちの試合 25 ポイントで、ぴったり 13 → 16 本 */
+  const FAULT_GAP_SEC = 4.5;
+  function dropFaultServes(points, times, weak) {
+    const G = FAULT_GAP_SEC;
+    // 間に小さな打球音もない（＝ラリーが続いていない）ときだけ
+    const quiet = function (a, b) { return !weak.some(function (w) { return w > a + 0.3 && w < b - 0.3; }); };
+    return points.map(function (p) {
+      let parts = p.parts;
+      const a = { start: p.start, end: p.end, hits: p.hits }, hs = times.filter(function (t) { return t >= a.start - 0.05 && t <= a.end + 0.05; });
+      for (let k = 1; k <= 2 && k < hs.length; k++) {
+        if (hs[k] - hs[k - 1] >= G && quiet(hs[k - 1], hs[k])) { parts = [{ start: hs[k], end: a.end, hits: Math.max(1, a.hits - k), fault: false }]; break; }
+      }
+      if (parts === p.parts) return p;
+      const q = parts[0];
+      return { start: q.start, end: q.end, hits: q.hits, parts: parts };
+    });
+  }
+
   function tennisClips(prep, st) {
     const hits = detectHits(prep, st.sensitivity, HIT_MIN_GAP_SEC);
     // 打球の時刻から包絡線のフレームに戻して、元の音量を読む
@@ -323,7 +342,7 @@
     });
     let points = findPoints(hits.times, hits.strengths, st, levels);
     // 低い位置から撮った動画だけ（高い所からの公開の試合動画では、隣のコートの音でラリーが伸びすぎる: 音だけの正解 28 → 14 / 74）
-    if (st.weakHits) points = extendWithWeakHits(points, detectHits(prep, Math.min(10, st.sensitivity + 3), HIT_MIN_GAP_SEC).times);
+    if (st.weakHits) points = (function () { const weak = detectHits(prep, Math.min(10, st.sensitivity + 3), HIT_MIN_GAP_SEC).times; return dropFaultServes(extendWithWeakHits(points, weak), hits.times, weak); })();
     const clips = [];
     points.forEach(function (p, pi) {
       p.parts.forEach(function (part, ki) {
