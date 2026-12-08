@@ -890,7 +890,10 @@
     const what = el('span', 'what');
     what.appendChild(el('b', '', isLongest ? c.label + '・最長ラリー' : c.label));
     const detail = el('small');
-    const updateDetail = function () { detail.textContent = (c.empty ? '人の動きなし（外しました）・' : '') + (c.practice ? (c.practiceKind || 'サーブ練習') + '（外しました）・' : '') + c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end); };
+    const updateDetail = function () {
+      detail.textContent = (c.empty ? '人の動きなし（外しました）・' : '') + (c.practice ? (c.practiceKind || 'サーブ練習') + '（外しました）・' : '') + c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end) +
+        (c.trace ? (c.trace.track.length ? '・球筋あり' : '・球筋なし') : '');
+    };
     updateDetail();
     what.appendChild(detail);
     main.appendChild(what);
@@ -1395,6 +1398,157 @@
   $('doneShareImg').addEventListener('click', function () { openShare(currentShare()); });
   $('shareClose').addEventListener('click', function () { $('shareSheet').hidden = true; });
   $('shareImgBtn').addEventListener('click', function () { shareFile(shareImgFile, $('shareImgBtn'), $('shareDl')); });
+
+  // ---- ゴルフの球筋（β、cut/golftrace.js） ----
+  // 打球の前後を別の video でゆっくり再生し、1 コマずつ白さの画像にして GolfTrace に渡す。
+  // 追跡は続いたコマが要るので、1 コマの処理が間に合う速さまで再生を遅くする（コマが飛ぶと打ち出しを見失う）。
+  // WebCodecs は iPhone の HDR 動画を読めないので、Safari でも読める video 要素から取り出す
+  const TRACE_SHORT = 1080;   // 解析する画像の短い辺（これより大きい動画は縮める。小さくすると遠くの球を見失う）
+  function waitEvent(target, name, ms) {
+    return new Promise(function (resolve, reject) {
+      const tid = setTimeout(function () { reject(new Error('動画の読み込みが止まりました')); }, ms || 15000);
+      target.addEventListener(name, function () { clearTimeout(tid); resolve(); }, { once: true });
+    });
+  }
+  async function seekVideo(v, t) {
+    if (Math.abs(v.currentTime - t) < 1e-3 && v.readyState >= 2) return;
+    const p = waitEvent(v, 'seeked');
+    v.currentTime = t;
+    await p;
+  }
+  async function traceClip(c, onP) {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.setAttribute('playsinline', '');
+    v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+    document.body.appendChild(v);
+    try {
+      const meta = waitEvent(v, 'loadedmetadata');
+      v.src = $('srcVideo').currentSrc || state.srcUrl;
+      await meta;
+      const k = Math.min(1, TRACE_SHORT / Math.min(v.videoWidth, v.videoHeight));
+      const W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k);
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      const gray = new Uint8Array(W * H);
+      const tr = GolfTrace.create(c.at);
+      const t0 = Math.max(0, c.at - 0.45), t1 = Math.min(state.info.duration || Infinity, c.at + 4.2);
+      const times = [];
+      const grab = function (t) {
+        times.push(t);
+        g.drawImage(v, 0, 0, W, H);
+        // 追跡は前のコマの画像も使うので、コマごとに新しい配列にする
+        tr.push({ t: t, w: W, h: H, gray: GolfTrace.whiteness(g.getImageData(0, 0, W, H).data, W, H, t < c.at - 0.32 ? gray : null) });
+        onP(Math.min(1, Math.max(0, (t - t0) / (t1 - t0))));
+      };
+      await seekVideo(v, t0);
+      if (v.requestVideoFrameCallback) {
+        await new Promise(function (resolve, reject) {
+          const frameSec = (state.info.video && state.info.video.frameSec) || 1 / 30;
+          const cb = function (now, m) {
+            try {
+              const started = performance.now();
+              if (m.mediaTime >= t0 - 1e-3) grab(m.mediaTime);
+              // 次のコマまでの時間（frameSec / 速さ）が処理時間の 1.5 倍以上になるように速さを決める
+              const spent = (performance.now() - started) / 1000;
+              v.playbackRate = Math.max(0.0625, Math.min(0.5, frameSec / (spent * 1.5 + 1e-3)));
+              if (!tr.wantsMore() || m.mediaTime >= t1 || v.ended) { v.pause(); resolve(); return; }
+              v.requestVideoFrameCallback(cb);
+            } catch (e) { v.pause(); reject(e); }
+          };
+          v.requestVideoFrameCallback(cb);
+          v.addEventListener('ended', function () { resolve(); }, { once: true });
+          v.playbackRate = 0.25;
+          const p = v.play();
+          if (p && p.catch) p.catch(reject);
+        });
+      } else {
+        const step = (state.info.video && state.info.video.frameSec) || 1 / 30;
+        for (let t = t0; t <= t1 && tr.wantsMore(); t += step) { await seekVideo(v, t); grab(v.currentTime); }
+      }
+      const res = tr.result();
+      if (window.__golfTraceDebug) window.__golfTraceDebug.push({ at: c.at, times: times, result: res });   // 調べる用
+      return res;
+    } finally {
+      v.pause(); v.removeAttribute('src'); v.load(); v.remove();
+    }
+  }
+
+  // 再生中の動画の上に、今のスイングの球筋を描く
+  const traceCv = $('traceCanvas'), traceCtx = traceCv.getContext('2d');
+  function traceRect() {
+    const v = $('srcVideo'), cw = v.clientWidth, ch = v.clientHeight;
+    if (!v.videoWidth || !cw) return null;
+    const k = Math.min(cw / v.videoWidth, ch / v.videoHeight), dw = v.videoWidth * k, dh = v.videoHeight * k;
+    return { cw: cw, ch: ch, ox: (cw - dw) / 2, oy: (ch - dh) / 2, dw: dw, dh: dh };
+  }
+  function currentTraced() {
+    const c = state.current != null ? state.clips[state.current] : null;
+    return c && c.trace && c.trace.track.length ? c : null;
+  }
+  function drawTrace() {
+    requestAnimationFrame(drawTrace);
+    if (state.mode !== 'golf' || $('stepReview').hidden) return;
+    const r = traceRect(), c = currentTraced(), dpr = window.devicePixelRatio || 1;
+    if (!r) return;
+    if (traceCv.width !== Math.round(r.cw * dpr) || traceCv.height !== Math.round(r.ch * dpr)) {
+      traceCv.width = Math.round(r.cw * dpr); traceCv.height = Math.round(r.ch * dpr);
+      traceCv.style.width = r.cw + 'px'; traceCv.style.height = r.ch + 'px';
+    }
+    traceCtx.setTransform(1, 0, 0, 1, 0, 0);
+    traceCtx.clearRect(0, 0, traceCv.width, traceCv.height);
+    $('traceImgBtn').hidden = !c;
+    if (!c) return;
+    traceCtx.setTransform(dpr, 0, 0, dpr, r.ox * dpr, r.oy * dpr);
+    GolfTrace.draw(traceCtx, c.trace.track, $('srcVideo').currentTime, r.dw / c.trace.w, r.dh / c.trace.h, { width: Math.max(2.5, r.dw / 160) });
+  }
+  if (window.GolfTrace) requestAnimationFrame(drawTrace);
+
+  $('traceBtn').addEventListener('click', async function () {
+    if (!window.GolfTrace) return;
+    stopPreview(); $('srcVideo').pause();
+    const list = [];
+    state.clips.forEach(function (c, i) { if (c.on && c.at != null) list.push(i); });
+    if (!list.length) return;
+    startProgress('球筋を追っています', false);
+    let found = 0;
+    try {
+      for (let n = 0; n < list.length; n++) {
+        const c = state.clips[list[n]];
+        c.trace = await traceClip(c, function (r) {
+          setProgress((n + r) / list.length, '球筋を追っています（' + (n + 1) + ' / ' + list.length + ' スイング）');
+        });
+        if (c.trace.track.length) found++;
+      }
+    } catch (e) {
+      console.error(e);
+      showError('球筋を追えませんでした: ' + (e.message || e));
+      return;
+    }
+    releaseWake();
+    show('stepReview');
+    renderClips();
+    $('nowPlaying').textContent = list.length + ' スイング中 ' + found + ' スイングで球筋が見つかりました';
+    const first = list.find(function (i) { return state.clips[i].trace.track.length; });
+    if (first != null) startPreview([first]);
+  });
+
+  // 球筋の画像: 球が見えなくなったところのコマに、球筋を全部描いて保存する
+  $('traceImgBtn').addEventListener('click', async function () {
+    const c = currentTraced();
+    if (!c) return;
+    const v = $('srcVideo'), tr = c.trace.track, tEnd = tr[tr.length - 1][0];
+    stopPreview(); v.pause();
+    await seekVideo(v, Math.min(c.end, tEnd));
+    const cv = document.createElement('canvas'); cv.width = v.videoWidth; cv.height = v.videoHeight;
+    const g = cv.getContext('2d');
+    g.drawImage(v, 0, 0);
+    GolfTrace.draw(g, tr, Infinity, cv.width / c.trace.w, cv.height / c.trace.h, { width: Math.max(4, cv.width / 140) });
+    const blob = await new Promise(function (ok) { cv.toBlob(ok, 'image/jpeg', 0.92); });
+    const f = new File([blob], (state.file ? state.file.name.replace(/\.[^.]+$/, '') : 'golf') + '_shot.jpg', { type: 'image/jpeg' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
+    await shareFile(f, $('traceImgBtn'), a);
+  });
 
   // アプリは 1 つのモード専用: Tennis Replay はテニス、Golf Replay（apps/golf-app、<html data-app="golf">）はゴルフ。
   // ?mode=tennis / ?mode=golf（Tennis Replay・Golf Replay の案内ページからのリンク）もそのモードだけで使う

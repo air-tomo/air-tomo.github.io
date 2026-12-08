@@ -196,6 +196,7 @@
   .player { position: sticky; top: 0; z-index: 2; background: var(--bg); margin: 0 -16px; padding: 0 0 10px; }
   .player .frame { position: relative; }
   .player video { width: 100%; max-height: 34vh; background: #000; display: block; }
+  .player .trace { position: absolute; left: 0; top: 0; pointer-events: none; }
   .player .over { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; }
   .player .over .icon-btn { pointer-events: auto; background: rgba(10,10,10,.6); }
   .player .now { position: absolute; left: 12px; bottom: 10px; background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 800; border-radius: 6px; padding: 3px 8px; pointer-events: none; }
@@ -394,6 +395,7 @@
     <div class="player">
       <div class="frame">
         <video id="srcVideo" playsinline controls preload="metadata"></video>
+        <canvas id="traceCanvas" class="trace" aria-hidden="true"></canvas>
         <div class="over">
           <button type="button" class="icon-btn" id="reviewBack" aria-label="戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
           <button type="button" class="icon-btn tennis-only" id="reviewShare" aria-label="共有画像を作る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
@@ -432,6 +434,8 @@
     <div class="panel toolbar">
       <button type="button" class="chip" id="playAllBtn">▶ つなげて再生</button>
       <button type="button" class="chip golf-only" id="allOnBtn2">すべて選択</button>
+      <button type="button" class="chip golf-only" id="traceBtn">球筋をつける（β）</button>
+      <button type="button" class="chip golf-only" id="traceImgBtn" hidden>球筋の画像を保存</button>
       <button type="button" class="chip" id="allOffBtn">すべて解除</button>
     </div>
     <div class="modes" id="modes2" style="margin-top:14px">
@@ -506,6 +510,7 @@
 <script src="overlay.js"></script>
 <script src="play_model.js"></script>
 <script src="play.js"></script>
+<script src="golftrace.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
