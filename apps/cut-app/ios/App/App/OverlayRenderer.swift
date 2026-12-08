@@ -74,7 +74,10 @@ public final class OverlayRenderer {
         vc.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
 
         try? FileManager.default.removeItem(at: out)
-        let preset = OW >= 1920 ? AVAssetExportPreset1920x1080 : AVAssetExportPresetHighestQuality
+        // HEVC（H.264 の約半分の大きさ。H.264 の 1080p だと 1 分 100 MB を超え、保存・共有が重い）。使えなければ H.264
+        let ok = AVAssetExportSession.exportPresets(compatibleWith: comp)
+        let hevc = OW >= 1920 ? AVAssetExportPresetHEVC1920x1080 : AVAssetExportPresetHEVCHighestQuality
+        let preset = ok.contains(hevc) ? hevc : (OW >= 1920 ? AVAssetExportPreset1920x1080 : AVAssetExportPresetHighestQuality)
         guard let ex = AVAssetExportSession(asset: comp, presetName: preset) else { throw err("書き出しを始められません") }
         ex.outputURL = out
         ex.outputFileType = .mp4

@@ -1214,6 +1214,56 @@
     return best ? best.corners : null;
   }
 
+  // ---- コートの角をタップで指定 ----
+  // 全体: ダブルスの 4 隅（手前左・手前右・奥右・奥左）。手前が写っていなければ、奥の 2 隅とネットの左右（ダブルスのサイドライン）
+  const L_ = 23.77, HD_ = 5.485, NET_ = 11.885;
+  const CORNER_SETS = {
+    full: { pts: [[-HD_, 0], [HD_, 0], [HD_, L_], [-HD_, L_]], names: ['手前の左の角', '手前の右の角', '奥の右の角', '奥の左の角'] },
+    far: { pts: [[-HD_, NET_], [HD_, NET_], [HD_, L_], [-HD_, L_]], names: ['ネットの左端（外側のサイドラインとネットが交わる所）', 'ネットの右端', '奥の右の角', '奥の左の角'] }
+  };
+  function askCorners(t) {
+    return new Promise(async function (resolve) {
+      const video = $('srcVideo');
+      await seekTo(video, t);
+      const vw = video.videoWidth || 1920, vh = video.videoHeight || 1080, k = 1920 / vw;
+      const cv = $('cornerCanvas'), g = cv.getContext('2d');
+      cv.width = Math.min(1280, vw); cv.height = Math.round(cv.width * vh / vw);
+      const sc = cv.width / vw;
+      const frame = document.createElement('canvas'); frame.width = cv.width; frame.height = cv.height;
+      try { frame.getContext('2d').drawImage(video, 0, 0, cv.width, cv.height); } catch (e) { /* 描けなくても続ける */ }
+      let mode = 'full', taps = [];
+      const draw = function () {
+        g.drawImage(frame, 0, 0);
+        const set = CORNER_SETS[mode];
+        g.lineWidth = 3; g.strokeStyle = '#C8F135'; g.fillStyle = '#C8F135'; g.font = '900 22px sans-serif';
+        if (taps.length > 1) { g.beginPath(); taps.forEach(function (p, i) { if (i) g.lineTo(p[0] * sc, p[1] * sc); else g.moveTo(p[0] * sc, p[1] * sc); }); if (taps.length === 4) g.closePath(); g.stroke(); }
+        taps.forEach(function (p, i) { g.beginPath(); g.arc(p[0] * sc, p[1] * sc, 7, 0, Math.PI * 2); g.fill(); g.fillText(String(i + 1), p[0] * sc + 10, p[1] * sc - 10); });
+        $('cornerStep').textContent = taps.length < 4 ? (taps.length + 1) + ' / 4: 「' + set.names[taps.length] + '」をタップ' : 'よければ「この位置で作る」';
+        $('cornerOk').disabled = taps.length < 4;
+        $('cornerMode').textContent = mode === 'full' ? '手前の角が写っていない' : 'コート全体の 4 隅で指定する';
+      };
+      cv.onpointerdown = function (e) {
+        if (taps.length >= 4) return;
+        const r = cv.getBoundingClientRect();
+        taps.push([(e.clientX - r.left) / r.width * cv.width / sc, (e.clientY - r.top) / r.height * cv.height / sc]);
+        draw();
+      };
+      $('cornerUndo').onclick = function () { taps.pop(); draw(); };
+      $('cornerMode').onclick = function () { mode = mode === 'full' ? 'far' : 'full'; taps = []; draw(); };
+      const done = function (v) { $('cornerSheet').hidden = true; cv.onpointerdown = null; resolve(v); };
+      $('cornerSkip').onclick = function () { done(null); };
+      $('cornerOk').onclick = function () {
+        // タップした点（動画の画素）→ 1920 換算 → ダブルスの 4 隅
+        const px = taps.map(function (p) { return [p[0] * k, p[1] * k]; });
+        const H = Overlay.homography(CORNER_SETS[mode].pts, px);
+        if (!H) { done(null); return; }
+        done(Overlay.CORNERS.map(function (c) { return Overlay.apply(H, c[0], c[1]); }));
+      };
+      draw();
+      $('cornerSheet').hidden = false;
+    });
+  }
+
   function trackClips() {
     const on = state.clips.filter(function (c) { return c.on; });
     const scope = document.querySelector('input[name="trackScope"]:checked');
@@ -1238,6 +1288,11 @@
       let auto = null;
       try { auto = await autoCorners(times); } catch (e) { console.warn(e); }
       if (auto && Overlay.courtFromCorners(auto)) { state.courtPx = auto; saveAnalysis(); }
+    }
+    // 自動で見つからなければ、画面をタップして教えてもらう（IN／OUT に要る。やめれば軌道だけ）
+    if (!state.courtPx) {
+      const tapped = await askCorners(clips[0].start + 1);
+      if (tapped) { state.courtPx = tapped; saveAnalysis(); }
     }
     const court = state.courtPx ? Overlay.courtFromCorners(state.courtPx) : null;
     startProgress('準備しています', false);
@@ -1265,7 +1320,7 @@
       const r = det ? await Overlay.render({ reader: state.reader, info: state.info, segs: segs, court: court, onProgress: onR }) : await renderNative(segs, court, onR);
       releaseWake();
       const name = state.file.name.replace(/\.[^.]+$/, '') + '_ball.mp4';
-      showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration, noCourt: !court, ball: true });
+      showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration, noCourt: !court, ball: true, count: segs.length });
     } catch (e) {
       console.error(e);
       showError('球の軌道つき動画を作れませんでした: ' + (e.message || e));
@@ -1285,7 +1340,7 @@
     $('doneTitle').textContent = (mt ? mt + 'の' : '') + (stats.ball ? '球の軌道つきハイライト' : state.mode === 'tennis' ? 'ハイライト' : 'スイング集');
     const box = $('doneSummary');
     box.innerHTML = '';
-    box.appendChild(stat(state.unit, String(on), '本', true));
+    box.appendChild(stat(state.unit, String(stats.count || on), '本', true));
     box.appendChild(stat('長さ', fmt(stats.duration)));
     box.appendChild(stat('ファイル', formatSize(file.size)));
     if (stats.noCourt) box.appendChild(stat('IN／OUT', '判定なし'));

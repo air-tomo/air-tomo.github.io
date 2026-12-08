@@ -159,6 +159,7 @@
            padding: 18px 18px calc(16px + env(safe-area-inset-bottom)); animation: up .22s ease-out; }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
   .sheet h2 { font-size: 1.1rem; font-weight: 900; margin: 2px 0 12px; }
+  .corner-wrap { margin: 8px 0 10px; } .corner-wrap canvas { width: 100%; border-radius: 10px; display: block; touch-action: none; }
   .guide-art { display: flex; gap: 8px; margin-bottom: 10px; }
   .guide-art figure { flex: 1; margin: 0; background: var(--bg); border-radius: 12px; padding: 6px 6px 8px; }
   .guide-art svg { width: 100%; height: auto; display: block; }
@@ -477,6 +478,21 @@
     </ul>
     <button type="button" class="primary" id="trackGo">作る</button>
     <button type="button" class="link" id="trackClose">閉じる</button>
+  </div>
+</div>
+
+<!-- コートの角の指定（自動で見つからないとき。IN／OUT の判定に使う） -->
+<div class="sheet-back" id="cornerSheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cornerTitle">
+    <h2 id="cornerTitle">コートの位置を教えてください</h2>
+    <p class="hint" id="cornerStep"></p>
+    <div class="corner-wrap"><canvas id="cornerCanvas"></canvas></div>
+    <div class="chips">
+      <button type="button" class="chip" id="cornerUndo">1 つ戻す</button>
+      <button type="button" class="chip" id="cornerMode">手前の角が写っていない</button>
+    </div>
+    <button type="button" class="primary" id="cornerOk" disabled>この位置で作る</button>
+    <button type="button" class="link" id="cornerSkip">IN／OUT なしで作る</button>
   </div>
 </div>
 
