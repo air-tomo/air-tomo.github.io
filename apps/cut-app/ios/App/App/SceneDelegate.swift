@@ -29,6 +29,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 class AppBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(VideoPickerPlugin())
+        bridge?.registerPluginInstance(BallTrackPlugin())
     }
 }
 

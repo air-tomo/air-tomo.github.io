@@ -65,7 +65,9 @@
       try {
         const r = await Picker.pick();
         if (r.cancelled) { label.textContent = before; return; }
-        window.CutApp.setFile(window.MP4.urlFile(C.convertFileSrc(r.path), r.size, r.name, /\.mp4$/i.test(r.name) ? 'video/mp4' : 'video/quicktime'));
+        const f = window.MP4.urlFile(C.convertFileSrc(r.path), r.size, r.name, /\.mp4$/i.test(r.name) ? 'video/mp4' : 'video/quicktime');
+        f.nativePath = r.path;   // 端末のボール追跡（BallTrack）がファイルを直接読むため
+        window.CutApp.setFile(f);
         // 選んでからの時間。iOS によっては選択画面の中でダウンロードするので、開いてからの時間が長いときも出す
         const secs = chosenAt ? (Date.now() - chosenAt) / 1000 : 0, total = (Date.now() - openedAt) / 1000;
         if (secs > 15 || total > 90) {

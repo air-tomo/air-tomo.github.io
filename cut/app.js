@@ -1123,9 +1123,26 @@
     });
   }
   let ballDetector = null;
+  // iPhone アプリ: ボール検出は端末の Core ML で動かす（apps/cut-app/ios/App/App/BallTracker.swift）。
+  // ブラウザ用（ONNX Runtime Web の WebAssembly）は iPhone では 1 フレームに数秒・メモリ 1.5 GB 超で、アプリが落ちた
+  const NativeBall = (function () {
+    const C = window.Capacitor;
+    return IN_APP && C && C.registerPlugin && C.getPlatform && C.getPlatform() === 'ios' ? C.registerPlugin('BallTrack') : null;
+  })();
+  const useNativeBall = function () { return !!(NativeBall && state.file && state.file.nativePath); };
+  async function trackNative(c, crop, onP) {
+    const sub = await NativeBall.addListener('progress', function (e) { onP(e.p); });
+    try {
+      const r = await NativeBall.track({ path: state.file.nativePath, t0: c.start, t1: c.end, crop: crop });
+      console.log('BallTrack ' + JSON.stringify(r.stats));
+      return r.t.map(function (t, i) { return r.u[i] < 0 ? [t, null, null] : [t, r.u[i], r.v[i]]; });
+    } finally { sub.remove(); }
+  }
   async function ensureBall() {
-    if (!window.ort) await loadScript(ORT_BASE + 'ort.webgpu.min.js');
     if (!window.Mp4Muxer) await loadScript(MUXER_URL);
+    if (useNativeBall()) return null;
+    if (IN_APP) throw new Error('この動画は端末のボール検出で読めません（写真ライブラリから選び直してください）');
+    if (!window.ort) await loadScript(ORT_BASE + 'ort.webgpu.min.js');
     window.ort.env.wasm.wasmPaths = ORT_BASE;
     window.ort.env.wasm.numThreads = 1;
     if (!ballDetector) ballDetector = await Ball.createDetector(window.ort, MODEL_URL);
@@ -1198,9 +1215,9 @@
       const segs = [];
       for (let k = 0; k < clips.length; k++) {
         const c = clips[k];
-        const track = await Ball.track(state.reader, state.info, c.start, c.end, det, function (r) {
-          setProgress((k + r) / clips.length * 0.75, '球を探しています（' + (k + 1) + ' / ' + clips.length + ' 本目）');
-        }, Ball.cropFromCorners(state.courtPx));
+        const onP = function (r) { setProgress((k + r) / clips.length * 0.75, '球を探しています（' + (k + 1) + ' / ' + clips.length + ' 本目）'); };
+        const crop = Ball.cropFromCorners(state.courtPx);
+        const track = det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop) : await trackNative(c, crop, onP);
         segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles }) : [] });
       }
       const r = await Overlay.render({ reader: state.reader, info: state.info, segs: segs, court: court,
