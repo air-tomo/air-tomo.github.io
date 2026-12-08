@@ -70,6 +70,32 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const far = r && r.corners ? Math.max(...[2, 3].map((i) => Math.hypot(r.corners[i][0] - truth[i][0], r.corners[i][1] - truth[i][1]))) : Infinity;
   check('auto court from a low camera (far half hidden)', near < 40 && far < 160, r ? 'score ' + r.score.toFixed(2) + ' near err ' + near.toFixed(0) + 'px, far ' + far.toFixed(0) + 'px' : 'null');
 }
+// 地面近く（高さ 0.85 m、ベースラインの 6 m 後ろ）から撮ったコート: サイドラインもほぼ横に寝て、奥の半面は数画素に潰れる。
+// 手前は砂で一面に白い点がある（クレー・砂入り人工芝）。ネットの白帯も描く
+{
+  const W = 480, Hh = 270, k = 1920 / W, L = 23.77, D = 5.485, S = 4.115, SV = 6.40;
+  const f = 336, hc = 0.85, Zc = 6, yh = 115, u0 = 240;
+  const P = (X, Y, Z) => [u0 + f * X / (Y + Zc), yh + f * (hc - (Z || 0)) / (Y + Zc)];
+  const img = new Uint8ClampedArray(W * Hh * 4);
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, sand = y > yh + 8 && rnd() < 0.05 * (y - yh) / (Hh - yh);
+    img[i] = sand ? 200 : 40; img[i + 1] = sand ? 205 : 60; img[i + 2] = sand ? 230 : 150; img[i + 3] = 255;
+  }
+  const line = (a, b) => { for (let j = 0; j <= 3000; j++) {
+    const t = j / 3000, p = P(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+    const x = Math.round(p[0]), y = Math.round(p[1]);
+    if (x >= 0 && y >= 0 && x < W && y < Hh) { const i = (y * W + x) * 4; img[i] = img[i + 1] = img[i + 2] = 235; }
+  } };
+  [[-D, 0, D, 0], [-D, 0, -D, L], [D, 0, D, L], [-S, 0, -S, L], [S, 0, S, L], [-S, L / 2 - SV, S, L / 2 - SV], [0, L / 2 - SV, 0, L / 2 + SV],
+    [-S, L / 2 + SV, S, L / 2 + SV], [-D, L, D, L]].forEach((l) => line([l[0], l[1], 0], [l[2], l[3], 0]));
+  line([-6.4, L / 2, 1.07], [0, L / 2, 0.914]); line([0, L / 2, 0.914], [6.4, L / 2, 1.07]);
+  const truth = O.CORNERS.map((c) => P(c[0], c[1]).map((v) => v * k));
+  const r = O.autoCourt(img, W, Hh);
+  const near = r && r.corners ? Math.max(...[0, 1].map((i) => Math.hypot(r.corners[i][0] - truth[i][0], r.corners[i][1] - truth[i][1]))) : Infinity;
+  const far = r && r.corners ? Math.max(...[2, 3].map((i) => Math.hypot(r.corners[i][0] - truth[i][0], r.corners[i][1] - truth[i][1]))) : Infinity;
+  check('auto court from ground level (camera 0.85 m)', near < 40 && far < 40, r ? 'score ' + r.score.toFixed(2) + ' near err ' + near.toFixed(0) + 'px, far ' + far.toFixed(0) + 'px' : 'null');
+}
 // コートの線が見つからない動画: 軌道だけ描く（IN／OUT・コートの図なし）で落ちない
 {
   const calls = [];

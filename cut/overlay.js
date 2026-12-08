@@ -415,6 +415,135 @@
     return n < 120 ? 0 : on / n * Math.min(1, n / 250);
   }
 
+  /*
+   * 低い位置（地面近く・ネットより低いくらい）から撮ったコート。サイドラインもほぼ横に寝て写り、奥の半面は数画素に潰れるので、
+   * 上の探し方（横の線とサイドラインを傾きで分ける）では見つからない。カメラは左右に傾いておらず、コートの縦方向を向いているとして:
+   *   横の線はすべて水平で、行 v は v - yh = k / (Y + Zc)（Zc: カメラからベースラインまで、yh: 地平線）
+   *   サイドラインはすべて消失点 (u0, yh) を通り、(u - u0) / (v - yh) = B (X - Xc)
+   *   → H = [[Bk, u0, u0 Zc - Bk Xc], [0, yh, yh Zc + k], [0, 1, Zc]]
+   * 傾きが逆の線 2 本の交点を消失点の候補にし、水平な線 2 本に横の線（ベースライン・サービスライン）を、消失点を通る線 2 本にサイドラインを
+   * 当てて全部試す。点数は手前の半面の線ごとの「線の上 − 線から 4 画素ずらした所」の白線の割合（砂などで一面に白い所を線と取り違えない）。
+   * 線が無いはずの所（アレーのサービスライン、センターラインの手前、ベースラインより手前のサイドライン）に白線があれば減点。
+   */
+  const NEARL = [[-D, 0, D, 0], [-D, 0, -D, L / 2], [D, 0, D, L / 2], [-S, 0, -S, L / 2], [S, 0, S, L / 2], [-S, L / 2 - SV, S, L / 2 - SV], [0, L / 2 - SV, 0, L / 2]];
+  const NEG = [[S + 0.2, L / 2 - SV, D - 0.2, L / 2 - SV], [-D + 0.2, L / 2 - SV, -S - 0.2, L / 2 - SV], [0, 0.6, 0, L / 2 - SV - 0.6],
+    [-D, -0.5, -D, -3], [D, -0.5, D, -3], [-S, -0.5, -S, -3], [S, -0.5, S, -3]];
+  function contrast(H, m, w, h, l) {
+    const hit = function (x, y) { return (m[y * w + x] || m[(y - 1) * w + x] || m[(y + 1) * w + x] || m[y * w + x - 1] || m[y * w + x + 1]) ? 1 : 0; };
+    const a = O.apply(H, l[0], l[1]), b = O.apply(H, l[2], l[3]);
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!(len > 0) || len > 4 * w) return null;
+    const nx = -(b[1] - a[1]) / len * 4, ny = (b[0] - a[0]) / len * 4, steps = Math.ceil(len);
+    let on = 0, off = 0, n = 0;
+    for (let k = 0; k <= steps; k++) {
+      const p = O.apply(H, l[0] + (l[2] - l[0]) * k / steps, l[1] + (l[3] - l[1]) * k / steps);
+      const x = Math.round(p[0]), y = Math.round(p[1]);
+      if (!(x >= 5 && y >= 5 && x < w - 5 && y < h - 5)) continue;
+      n++; on += hit(x, y); off += 0.5 * (hit(Math.round(x + nx), Math.round(y + ny)) + hit(Math.round(x - nx), Math.round(y - ny)));
+    }
+    return { c: n ? (on - off) / n : 0, n: n };
+  }
+  function lowScore(H, m, w, h) {
+    let total = 0;
+    for (let i = 0; i < NEARL.length; i++) {
+      const r = contrast(H, m, w, h, NEARL[i]);
+      // 手前のベースラインとサービスラインは、はっきり白線の上にあること
+      if ((i === 0 || i === 5) && !(r && r.n >= 0.2 * w && r.c >= (i === 0 ? 0.3 : 0.15))) return 0;
+      // センターライン（短く写る）は長さで割り引かない
+      if (r && r.n >= 6) total += r.c * Math.min(1, r.n / ((i === 6 ? 0.02 : 0.08) * w)) * (i === 6 ? 2 : 1);
+    }
+    // ネットの白帯（中央 0.914 m、ポスト 1.07 m）。H の形から焦点距離 f = Bk、カメラの高さ k / f が分かるので、帯の写る行が決まる
+    const yh = H[4], Zc = H[8], k = H[5] - yh * Zc, f = H[0];
+    const net = function (X, Z) { const dd = L / 2 + Zc; return [(H[0] * X + H[1] * L / 2 + H[2]) / dd, yh + (k - f * Z) / dd]; };
+    const tape = function (a, b) {
+      let on = 0, n = 0;
+      for (let q = 0; q <= 40; q++) {
+        const t = q / 40, X = a + (b - a) * t, Z = 0.914 + 0.156 * Math.abs(X) / 6.4, p = net(X, Z), x = Math.round(p[0]), y = Math.round(p[1]);
+        if (!(x >= 2 && y >= 2 && x < w - 2 && y < h - 2)) continue;
+        n++; if (m[y * w + x] || m[(y - 1) * w + x] || m[(y + 1) * w + x]) on++;
+      }
+      return n >= 10 ? on / n : 0;
+    };
+    total += 2 * 0.5 * (tape(-6.4, 0) + tape(0, 6.4));
+    for (let i = 0; i < NEG.length; i++) {
+      const r = contrast(H, m, w, h, NEG[i]);
+      if (r && r.n >= 4) total -= Math.max(0, r.c) * Math.min(1, r.n / 10);
+    }
+    return total / (NEARL.length + 3);
+  }
+  const FMIN = 0.3;
+  function lowCourt(m, lines, w, h) {
+    const YS = HL, XS = VL;
+    const dev = function (l) { return Math.abs(l.theta - Math.PI / 2); };
+    const dist = function (l, p) { return Math.abs(p[0] * Math.cos(l.theta) + p[1] * Math.sin(l.theta) - l.rho); };
+    // 水平な線の行: 行ごとの白線画素（横に 3 画素以上続くもの）の数の山。ハフ変換だと近くの傾いた線とまとめられて行がずれる
+    const cnt = new Float32Array(h);
+    for (let y = 1; y < h - 1; y++) {
+      let c = 0;
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        if ((m[i] || m[i - w] || m[i + w]) && (m[i - 1] || m[i - 1 - w] || m[i - 1 + w]) && (m[i + 1] || m[i + 1 - w] || m[i + 1 + w])) c++;
+      }
+      cnt[y] = c;
+    }
+    const rows = [];
+    for (let y = 3; y < h - 3; y++) {
+      let peak = cnt[y] >= 0.15 * w;
+      for (let d = -3; d <= 3 && peak; d++) if (d && (cnt[y + d] > cnt[y] || (cnt[y + d] === cnt[y] && d < 0))) peak = false;
+      if (peak) rows.push({ y: y, c: cnt[y] });
+    }
+    rows.sort(function (a, b) { return b.c - a.c; });
+    rows.length = Math.min(rows.length, 12);
+    const slo = lines.filter(function (l) { return dev(l) >= 0.05; });
+    const neg = slo.filter(function (l) { return l.theta < Math.PI / 2; }).slice(0, 10);
+    const pos = slo.filter(function (l) { return l.theta > Math.PI / 2; }).slice(0, 10);
+    const vps = [];
+    neg.forEach(function (a) {
+      pos.forEach(function (b) {
+        const p = meet(a, b);
+        if (!p || !(p[0] > 0.1 * w && p[0] < 0.9 * w && p[1] > 0 && p[1] < 0.75 * h)) return;
+        if (vps.every(function (q) { return Math.hypot(q[0] - p[0], q[1] - p[1]) > 3; })) vps.push(p);
+      });
+    });
+    let best = null;
+    const thr = 1.5 + 0.004 * w;
+    vps.forEach(function (vp) {
+      const u0 = vp[0], yh = vp[1];
+      const hs = rows.map(function (r) { return r.y; }).filter(function (y) { return y > yh + 2 && y < h; });
+      // 消失点を通る線の (u - u0) / (v - yh)
+      const ts = slo.filter(function (l) { return dist(l, vp) < thr; }).map(function (l) {
+        const v = yh + 100; return ((l.rho - v * Math.sin(l.theta)) / Math.cos(l.theta) - u0) / 100;
+      }).sort(function (a, b) { return a - b; });
+      for (let a = 0; a < hs.length; a++) for (let b = 0; b < hs.length; b++) {
+        if (hs[b] <= hs[a] + 2) continue;                     // b が手前（下）
+        const p = hs[b] - yh, q = hs[a] - yh;
+        for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {   // 手前の線 YS[i]、奥の線 YS[j]
+          const Zc = (q * YS[j] - p * YS[i]) / (p - q);
+          if (!(Zc > 0.5 && Zc < 40)) continue;
+          const k = p * (YS[i] + Zc);
+          for (let c = 0; c < ts.length; c++) for (let d = c + 1; d < ts.length; d++) {
+            for (let x1 = 0; x1 < 4; x1++) for (let x2 = x1 + 1; x2 < 4; x2++) {
+              if (XS[x2] - XS[x1] < 2) continue;
+              const B = (ts[d] - ts[c]) / (XS[x2] - XS[x1]), Xc = XS[x1] - ts[c] / B;
+              if (!(B > 0) || Math.abs(Xc) > 30) continue;
+              if (B * k * 2 * D / Zc < 0.25 * w) continue;          // 手前のベースラインのコート幅が画面の 1/4 以上
+              const H = [B * k, u0, u0 * Zc - B * k * Xc, 0, yh, yh * Zc + k, 0, 1, Zc];
+              // 焦点距離 f = Bk が iPhone のカメラらしい範囲（超広角〜標準: 画面の幅の FMIN〜1.2 倍）
+              const f = B * k;
+              if (!(f > FMIN * w && f < 1.2 * w)) continue;
+              // ネットの中央が画面の中ほどにあり、手前のベースラインからネットまでが画面の高さの 5% 以上
+              const pn = O.apply(H, 0, L / 2), pb = O.apply(H, 0, 0);
+              if (!(pn[0] > 0.15 * w && pn[0] < 0.85 * w && pn[1] > 0.1 * h && pn[1] < 0.85 * h && pb[1] - pn[1] > 0.05 * h)) continue;
+              const sc = lowScore(H, m, w, h);
+              if (!best || sc > best.score) best = { score: sc, H: H };
+            }
+          }
+        }
+      }
+    });
+    return best;
+  }
+
   function autoCourt(rgba, w, h) {
     const m = whiteMask(rgba, w, h);
     const lines = hough(m, w, h, 24);
@@ -466,9 +595,14 @@
         }
       });
     }
+    // 見つからなければ、低い位置から撮ったコートとして探す（点数 0.25 以上で採用。点数は 0.5 を足して上の探し方とそろえる）
+    if (!best || best.score < 0.5) {
+      const lo = lowCourt(m, hough(m, w, h, 48), w, h);
+      if (lo && lo.score >= 0.25) best = { score: 0.5 + lo.score, H: lo.H, low: true };
+    }
     if (!best || best.score < 0.5) return best ? { score: best.score, corners: null } : null;
     const k = 1920 / w;
-    return { score: best.score, corners: O.CORNERS.map(function (c) { const p = O.apply(best.H, c[0], c[1]); return [p[0] * k, p[1] * k]; }) };
+    return { score: best.score, low: !!best.low, corners: O.CORNERS.map(function (c) { const p = O.apply(best.H, c[0], c[1]); return [p[0] * k, p[1] * k]; }) };
   }
 
   O.autoCourt = autoCourt;
