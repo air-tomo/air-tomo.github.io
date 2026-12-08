@@ -404,7 +404,7 @@
     state.playReason = '';
     if (!state.play) state.playReason = state.courtPx || corners ? 'fail' : 'nocourt';
     // 撮り方がモデルの想定と大きく違うと、ポイントをほとんど見つけられない。打球音の方法の 3 割未満なら使わない
-    if (state.play && !state.play.practice) {
+    if (state.play) {
       const audioCount = Detect.tennisClips(state.prep, state.settings.tennis).count;
       if (state.play.clips.length < 0.3 * audioCount) { console.warn('Play: too few points', state.play.clips.length, audioCount); state.play = null; state.playReason = 'few'; }
     }
@@ -453,16 +453,17 @@
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
       // ファーストサーブのフォルトだけらしい区間は外しておく（一覧には残るので戻せる）
-      if (c.fault) return { start: a, end: b, at: c.core[0], hits: n, on: false, fault: true, practice: !!pl.practice, label: 'フォルト？', detail: n + ' 打（フォルトらしいので外しました）' };
+      if (c.fault) return { start: a, end: b, at: c.core[0], hits: n, on: false, fault: true, label: 'フォルト？', detail: n + ' 打（フォルトらしいので外しました）' };
       k++;
       return {
-        start: a, end: b, at: c.core[0], hits: n, on: !pl.practice, practice: !!pl.practice, practiceKind: pl.practice ? '練習' : null,
+        start: a, end: b, at: c.core[0], hits: n,
         label: 'ポイント ' + k, detail: n + ' 打'
       };
     });
     const real = clips.filter(function (c) { return !c.fault; });
     const points = real.map(function (c) { return { hits: c.hits, parts: [{ start: c.at, end: c.end, hits: c.hits }] }; });
-    return { clips: clips, count: pl.practice ? 0 : real.length, unit: 'ポイント', points: points };
+    // 動画全体を「練習」と決めて全部外すことはしない（サーブの左右の見分けは、地面近くから撮ると当てにならず、試合が 0 本になった）
+    return { clips: clips, count: real.length, unit: 'ポイント', points: points };
   }
 
   // サーブ練習: 打球 1〜2 回の短い区間が、短い間隔（開始どうし 30 秒以内）で 5 回以上続く（うち 4 回以上はサーブだけ）。
