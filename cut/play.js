@@ -391,17 +391,31 @@
    * 区間の中の最後の打球から、1.5 秒以内の間隔で続く打球をたどり（区間の終わりから 6 秒まで・次の区間の 0.5 秒前まで）、その 2 秒後まで延ばす
    * 公開の試合 3 本（73 ポイント）: 始まり・終わりとも合う 59 → 62
    */
-  function extendEnds(clips, hits, dur) {
-    const GAP = 1.5, POST = 2, MAXX = 6;
+  // 最後の打球から 1.5 秒以内に次の打球があれば区間を延ばす。3 秒以内でも、その間ずっと画面が
+  // ポイント中と同じくらい動いていれば（選手が走っている）ラリーが続いているとみなす
+  function extendEnds(clips, hits, dur, motion) {
+    const GAP = 1.5, GAP_MOVING = 3, POST = 2, MAXX = 6;
+    const tot = function (a, b) {
+      const v = [];
+      if (motion) motion.steps.forEach(function (t, j) { if (t >= a && t <= b) v.push(motion.tot[j]); });
+      return v;
+    };
     return clips.map(function (c, i) {
       const nx = clips[i + 1], lim = nx ? nx.start - 0.5 : dur;
       let last = null;
       for (let k = 0; k < hits.length; k++) if (hits[k] >= c.start && hits[k] <= c.end) last = hits[k];
       if (last === null) return c;
+      const core = tot(c.start, c.end).sort(function (a, b) { return a - b; });
+      const med = core.length ? core[core.length >> 1] : Infinity;
       for (let k = 0; k < hits.length; k++) {
         const t = hits[k];
         if (t <= last) continue;
-        if (t - last > GAP || t >= lim || t - c.end > MAXX) break;
+        if (t >= lim || t - c.end > MAXX) break;
+        const g = t - last;
+        if (g > GAP) {
+          const gap = tot(last + 0.5, t + 1);
+          if (g > GAP_MOVING || !gap.length || Math.min.apply(null, gap) < med) break;
+        }
         last = t;
       }
       const e = Math.min(lim, last + POST);

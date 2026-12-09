@@ -460,7 +460,7 @@
     let k = 0;
     // 地面近くから撮った動画は映像のモデル（高い位置からの動画で学習）が取りこぼすので、打球音で補う（cut/play.js withAudio）
     const src = state.courtLow && Play.withAudio ? Play.withAudio(pl.clips, hits, Detect.tennisClips(state.prep, st).clips, dur)
-      : Play.extendEnds ? Play.extendEnds(pl.clips, hits, dur) : pl.clips;
+      : Play.extendEnds ? Play.extendEnds(pl.clips, hits, dur, state.motion) : pl.clips;
     const clips = src.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
