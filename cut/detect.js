@@ -373,6 +373,30 @@
     });
   }
 
+  /* 始まりも映像と組み合わせる: 最初の打球の前 3 秒以内に、映像が止まった状態（動画全体の動きの中央値の 8 割未満）から動き出していて、
+     その動き出しに重なる打球音があれば、それがサーブ（音の判定ではサーブ前のボールつきとして落としていた）。そこから始める
+     （34 ポイント: ぴったり 26 → 27 本） */
+  const START_BACK_SEC = 3, START_MOTION = 0.8;
+  function startByMotion(clips, times, motion, pre) {
+    const st = motion.steps, tot = motion.tot;
+    if (!st || !tot || st.length !== tot.length || st.length < 3) return;
+    const sorted = tot.slice().sort(function (a, b) { return a - b; }), lim = START_MOTION * sorted[sorted.length >> 1];
+    clips.forEach(function (c, k) {
+      const h0 = c.at, prevEnd = k ? clips[k - 1].end : -Infinity;
+      let i = -1;
+      for (let j = 0; j < st.length && st[j] <= Math.floor(h0); j++) i = j;
+      if (i < 1 || st[i] < h0 - START_BACK_SEC) return;
+      if (tot[i] < lim && (i + 1 >= tot.length || tot[i + 1] < lim)) return;
+      while (i > 0 && st[i] > h0 - START_BACK_SEC && tot[i - 1] >= lim) i--;
+      const rise = st[i] - 1;
+      if (rise >= h0 - 0.6) return;
+      const pool = times.filter(function (t) { return t >= rise - 0.5 && t < h0 - 0.4 && t > prevEnd + 1; });
+      if (!pool.length) return;
+      const ns = Math.max(prevEnd, pool[0] - pre);
+      if (ns < c.start) c.start = ns;
+    });
+  }
+
   function tennisClips(prep, st) {
     const hits = detectHits(prep, st.sensitivity, HIT_MIN_GAP_SEC);
     // 打球の時刻から包絡線のフレームに戻して、元の音量を読む
@@ -405,7 +429,10 @@
         clips[clips.length - 1].lastHit = part.end;
       });
     });
-    if (st.weakHits && st.motion) trimByMotion(clips, weak, st.motion, prep.duration, Math.min(st.postSec, LOW_POST_SEC));
+    if (st.weakHits && st.motion) {
+      trimByMotion(clips, weak, st.motion, prep.duration, Math.min(st.postSec, LOW_POST_SEC));
+      startByMotion(clips, hits.times, st.motion, st.preSec);
+    }
     clips.forEach(function (c) {
       const first = c.members[0], last = c.members[c.members.length - 1];
       const p = points[first[0]];
