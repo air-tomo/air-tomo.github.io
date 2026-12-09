@@ -155,6 +155,15 @@
   .points-list li b { color: var(--text); }
 
   /* 撮り方ガイド（下から出るシート） */
+  .form-phases { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 4px 0 12px; }
+  .form-phases figure { margin: 0; text-align: center; font-size: .78rem; color: var(--muted); }
+  .form-phases canvas { width: 100%; border-radius: 8px; background: #000; display: block; margin-bottom: 4px; }
+  .form-items { list-style: none; margin: 0 0 10px; padding: 0; }
+  .form-items li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--line, rgba(128,128,128,.2)); font-size: .9rem; line-height: 1.5; }
+  .form-items li b { display: block; }
+  .form-items .mark { flex: none; width: 26px; height: 26px; border-radius: 13px; display: grid; place-items: center; font-weight: 700; color: #fff; }
+  .form-items .ok .mark { background: #2e9e52; }
+  .form-items .ng .mark { background: #d9443a; }
   .sheet-back { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
   .sheet { background: var(--raise); width: 100%; max-width: 600px; max-height: 92vh; overflow-y: auto; border-radius: 20px 20px 0 0;
            padding: 18px 18px calc(16px + env(safe-area-inset-bottom)); animation: up .22s ease-out; }
@@ -452,6 +461,7 @@
     <div class="panel toolbar">
       <button type="button" class="chip" id="playAllBtn">▶ つなげて再生</button>
       <button type="button" class="chip golf-only" id="allOnBtn2">すべて選択</button>
+      <button type="button" class="chip golf-only" id="formBtn">フォームチェック</button>
       <button type="button" class="chip golf-only" id="traceBtn">球筋をつける（β）</button>
       <button type="button" class="chip golf-only" id="traceImgBtn" hidden>球筋の画像を保存</button>
       <button type="button" class="chip golf-only" id="traceVideoBtn" hidden>球筋つきで書き出す</button>
@@ -489,6 +499,17 @@
 </main>
 
 <!-- 球の軌道つき（β）: どのラリーに付けるか -->
+<!-- ゴルフのフォームチェック（cut/golfpose.js） -->
+<div class="sheet-back" id="formSheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+    <h2 id="formTitle">フォームチェック</h2>
+    <div class="form-phases" id="formPhases"></div>
+    <ul class="form-items" id="formItems"></ul>
+    <p class="hint">緑の線は、構えのときの自分の骨格を基準にした理想の位置（頭の円・前傾の線・腰の位置）。黄色が実際の骨格で、赤い点は目安から外れた所です。目安はレッスンで一般的なもので、右打ち・後方か正面から撮った動画を想定しています。</p>
+    <button type="button" class="link" id="formClose">閉じる</button>
+  </div>
+</div>
+
 <div class="sheet-back" id="trackSheet" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="trackTitle">
     <h2 id="trackTitle">球の軌道・IN/OUT つき動画（β）</h2>
@@ -544,6 +565,7 @@
 <script src="play_model.js"></script>
 <script src="play.js"></script>
 <script src="golftrace.js"></script>
+<script src="golfpose.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

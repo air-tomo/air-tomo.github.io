@@ -15,3 +15,4 @@ ios/App/build/
 ios/DerivedData/
 ios/App/App.xcodeproj/xcuserdata/
 ios/App/App.xcodeproj/project.xcworkspace/xcuserdata/
+native/pose_landmarker_full.task

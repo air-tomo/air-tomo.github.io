@@ -1703,6 +1703,135 @@
     await shareFile(f, $('traceImgBtn'), a);
   });
 
+  // ---- ゴルフのフォームチェック（cut/golfpose.js。骨格は MediaPipe Pose、Apache 2.0） ----
+  // アプリは端末に入れたもの（apps/cut-app/build.js が vendor/mediapipe/ に置く）、ページは CDN から読む
+  const MP_BASE = IN_APP ? new URL('vendor/mediapipe/', location.href).href : 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/';
+  const POSE_MODEL = IN_APP ? new URL('vendor/mediapipe/pose_landmarker_full.task', location.href).href
+    : 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+  let poseLm = null;
+  async function ensurePose() {
+    if (poseLm) return poseLm;
+    const vision = await import(MP_BASE + 'vision_bundle.mjs');
+    const files = await vision.FilesetResolver.forVisionTasks(MP_BASE + 'wasm');
+    const make = function (delegate) {
+      return vision.PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: POSE_MODEL, delegate: delegate }, runningMode: 'VIDEO', numPoses: 1 });
+    };
+    try { poseLm = await make('GPU'); } catch (e) { console.warn(e); poseLm = await make('CPU'); }
+    return poseLm;
+  }
+
+  // 打球の 2.5 秒前〜1 秒後をゆっくり再生して、コマごとの骨格を取る。終わったら 4 場面の画像を作る
+  async function poseClip(c, onP) {
+    const lm = await ensurePose();
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.setAttribute('playsinline', '');
+    v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+    document.body.appendChild(v);
+    try {
+      const meta = waitEvent(v, 'loadedmetadata');
+      v.src = $('srcVideo').currentSrc || state.srcUrl;
+      await meta;
+      const W = v.videoWidth, H = v.videoHeight;
+      const t0 = Math.max(0, c.at - 2.5), t1 = Math.min(state.info.duration || Infinity, c.at + 1.0);
+      const frames = [];
+      let lastTs = -1;
+      await seekVideo(v, t0);
+      const grab = function (t) {
+        let ts = Math.round(t * 1000);
+        if (ts <= lastTs) ts = lastTs + 1;   // MediaPipe は時刻が増えていく必要がある
+        lastTs = ts;
+        const r = lm.detectForVideo(v, ts);
+        const q = r && r.landmarks && r.landmarks[0];
+        frames.push({ t: t, p: q ? q.map(function (k) { return [k.x * W, k.y * H, k.visibility == null ? 1 : k.visibility]; }) : null });
+        onP(Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) * 0.9);
+      };
+      if (v.requestVideoFrameCallback) {
+        await new Promise(function (resolve, reject) {
+          const frameSec = (state.info.video && state.info.video.frameSec) || 1 / 30;
+          const cb = function (now, m) {
+            try {
+              const started = performance.now();
+              if (m.mediaTime >= t0 - 1e-3) grab(m.mediaTime);
+              const spent = (performance.now() - started) / 1000;
+              v.playbackRate = Math.max(0.0625, Math.min(1, frameSec / (spent * 1.3 + 1e-3)));
+              if (m.mediaTime >= t1 || v.ended) { v.pause(); resolve(); return; }
+              v.requestVideoFrameCallback(cb);
+            } catch (e) { v.pause(); reject(e); }
+          };
+          v.requestVideoFrameCallback(cb);
+          v.addEventListener('ended', function () { resolve(); }, { once: true });
+          v.playbackRate = 0.5;
+          const p = v.play();
+          if (p && p.catch) p.catch(reject);
+        });
+      } else {
+        const step = (state.info.video && state.info.video.frameSec) || 1 / 30;
+        for (let t = t0; t <= t1; t += step) { await seekVideo(v, t); grab(v.currentTime); }
+      }
+      const ph = GolfPose.phases(frames, c.at);
+      if (!ph) throw new Error('体が写っていないか、スイングの場面が見つかりませんでした（全身が入るように撮ってください）');
+      const res = GolfPose.check(ph);
+      // 4 場面の画像（短い辺 360px）
+      const k = 360 / Math.min(W, H), CW = Math.round(W * k), CH = Math.round(H * k);
+      const shots = [];
+      for (const which of ['address', 'top', 'impact', 'finish']) {
+        await seekVideo(v, ph[which].t);
+        const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH;
+        const g = cv.getContext('2d');
+        g.drawImage(v, 0, 0, CW, CH);
+        GolfPose.draw(g, ph, res, which, k, k);
+        shots.push({ which: which, canvas: cv });
+      }
+      onP(1);
+      return { phases: ph, result: res, shots: shots };
+    } finally {
+      v.pause(); v.removeAttribute('src'); v.load(); v.remove();
+    }
+  }
+
+  const PHASE_NAMES = { address: '構え', top: 'トップ', impact: 'インパクト', finish: 'フィニッシュ' };
+  function showForm(c, fc) {
+    const box = $('formPhases'); box.innerHTML = '';
+    fc.shots.forEach(function (s) {
+      const fig = el('figure');
+      fig.appendChild(s.canvas);
+      fig.appendChild(el('figcaption', '', PHASE_NAMES[s.which]));
+      box.appendChild(fig);
+    });
+    const list = $('formItems'); list.innerHTML = '';
+    fc.result.items.forEach(function (it) {
+      const li = el('li', it.ok ? 'ok' : 'ng');
+      li.appendChild(el('span', 'mark', it.ok ? '○' : '×'));
+      const txt = el('span');
+      txt.appendChild(el('b', '', it.name));
+      txt.appendChild(document.createTextNode(it.message));
+      li.appendChild(txt);
+      list.appendChild(li);
+    });
+    $('formTitle').textContent = 'フォームチェック・' + c.label + (fc.result.view === 'behind' ? '（後方から）' : '（正面から）');
+    $('formSheet').hidden = false;
+  }
+  $('formClose').addEventListener('click', function () { $('formSheet').hidden = true; });
+  $('formBtn').addEventListener('click', async function () {
+    if (!window.GolfPose) return;
+    const i = state.current != null ? state.current : state.clips.findIndex(function (c) { return c.on && c.at != null; });
+    const c = state.clips[i];
+    if (!c || c.at == null) return;
+    stopPreview(); $('srcVideo').pause();
+    if (c.form) { showForm(c, c.form); return; }
+    startProgress('骨格を調べています', false);
+    try {
+      c.form = await poseClip(c, function (r) { setProgress(r, '骨格を調べています（' + c.label + '）'); });
+    } catch (e) {
+      console.error(e);
+      showError('フォームチェックできませんでした: ' + (e.message || e));
+      return;
+    }
+    releaseWake();
+    show('stepReview');
+    showForm(c, c.form);
+  });
+
   // アプリは 1 つのモード専用: Tennis Replay はテニス、Golf Replay（apps/golf-app、<html data-app="golf">）はゴルフ。
   // ?mode=tennis / ?mode=golf（Tennis Replay・Golf Replay の案内ページからのリンク）もそのモードだけで使う
   const askTennis = /[?&]mode=tennis\b/.test(location.search);
