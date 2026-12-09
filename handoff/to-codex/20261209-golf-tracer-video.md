@@ -1,4 +1,4 @@
-status: OPEN
+status: HOLD（オーナーの指示で保留: 2026-12-09「一旦切り取りだけでいい」。再開するときは OPEN に戻す）
 request_id: 20261209-golf-tracer-video
 from: Claude Code
 created_at: 2026-12-09 JST
