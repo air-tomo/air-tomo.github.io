@@ -12,7 +12,7 @@ function appClips(r, prep, o) {
   else if (!pl || o.audioOnly) { via = 'audio'; }
   else if (pl.length < 0.3 * audio.count) via = 'audio(few)';
   let C;
-  if (via === 'audioLow') C = D.tennisClips(prep, Object.assign({}, st, { weakHits: true })).clips.map(c => ({ start: c.start, end: c.end, hits: c.hits, on: !c.fault, fault: c.fault }));
+  if (via === 'audioLow') C = D.tennisClips(prep, Object.assign({}, st, { weakHits: true, motion: r.motion })).clips.map(c => ({ start: c.start, end: c.end, hits: c.hits, on: !c.fault, fault: c.fault }));
   else if (via !== 'video') C = audio.clips.map(c => ({ start: c.start, end: c.end, hits: c.hits, on: true }));
   else {
     const hits = D.detectHits(prep, st.sensitivity, 0.3).times, dur = prep.duration;
