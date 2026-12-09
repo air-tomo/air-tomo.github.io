@@ -317,8 +317,10 @@
 
   /* 低い位置から撮った動画: ポイントの頭の 1〜2 打のあと FAULT_GAP_SEC 以上あいて次の打球があれば、頭はフォルトのサーブとして外し、
      セカンドサーブから始める。間に小さな打球音もないときだけ（ラリー中は返球の音を取りこぼして 5 秒以上あくことがある）。自分たちの試合 25 ポイントで、ぴったり 13 → 16 本
-     終わりのボールつき（0.5 秒ほどの間隔で 3 回以上）も、ポイントのあとの片付けなので外す（16 → 17 本） */
-  const FAULT_GAP_SEC = 4.5, DRIBBLE_GAP_SEC = 0.55;
+     終わりのボールつき（0.5 秒ほどの間隔で 4 回以上）も、ポイントのあとの片付けなので外す
+     終わりの余白: 最後の打球のあと 2.5 秒まで（高い所からは 3 秒）。最後に間をあけた 1 打（ボールを返す音）も外す
+     （34 ポイント: ぴったり 23 → 25 本、終わりが 3 秒以上長いもの 6 → 3 本、途中で切れるものは 0 のまま） */
+  const FAULT_GAP_SEC = 4.5, DRIBBLE_GAP_SEC = 0.55, LONE_GAP_SEC = 3.5, LOW_POST_SEC = 2.5;
   function dropFaultServes(points, times, weak) {
     const G = FAULT_GAP_SEC;
     // 間に小さな打球音もない（＝ラリーが続いていない）ときだけ
@@ -330,10 +332,15 @@
         if (hs[k] - hs[k - 1] >= G && quiet(hs[k - 1], hs[k])) { parts = [{ start: hs[k], end: a.end, hits: Math.max(1, a.hits - k), fault: false }]; break; }
       }
       {
-        // 終わりのボールつき（0.5 秒以下の間隔で 3 回以上続く音）は、ポイントのあとの片付け
+        // 終わりのボールつき（0.5 秒以下の間隔で 4 回以上続く音）は、ポイントのあとの片付け（3 回だとネット際の速いボレーの打ち合いを切った）
         const q0 = parts[parts.length - 1], ws = weak.filter(function (t) { return t >= q0.start - 0.05 && t <= q0.end + 0.05; });
         let j = ws.length - 1; while (j > 0 && ws[j] - ws[j - 1] <= DRIBBLE_GAP_SEC) j--;
-        if (ws.length - j >= 3 && j > 0 && ws[j] - ws[j - 1] >= 1.2) { const e = ws[j - 1]; parts = parts.slice(0, -1).concat([Object.assign({}, q0, { end: e })]); }
+        if (ws.length - j >= 4 && j > 0 && ws[j] - ws[j - 1] >= 1.2) { const e = ws[j - 1]; parts = parts.slice(0, -1).concat([Object.assign({}, q0, { end: e })]); }
+      }
+      {
+        // 終わりの、3.5 秒以上あけてぽつんと 1 打は、ポイントのあとにボールを相手へ返した音なので外す
+        const q1 = parts[parts.length - 1], hl = times.filter(function (t) { return t >= q1.start - 0.05 && t <= q1.end + 0.05; }), n = hl.length;
+        if (n >= 3 && hl[n - 1] - hl[n - 2] >= LONE_GAP_SEC) parts = parts.slice(0, -1).concat([Object.assign({}, q1, { end: hl[n - 2], hits: Math.max(1, q1.hits - 1) })]);
       }
       if (parts === p.parts) return p;
       return { start: parts[0].start, end: parts[parts.length - 1].end, hits: parts.reduce(function (n, q) { return n + q.hits; }, 0), parts: parts };
@@ -352,7 +359,7 @@
     const clips = [];
     points.forEach(function (p, pi) {
       p.parts.forEach(function (part, ki) {
-        const start = Math.max(0, part.start - st.preSec), end = Math.min(prep.duration, part.end + st.postSec);
+        const start = Math.max(0, part.start - st.preSec), end = Math.min(prep.duration, part.end + (st.weakHits ? Math.min(st.postSec, LOW_POST_SEC) : st.postSec));
         const last = clips[clips.length - 1];
         const samePoint = last && last.members[last.members.length - 1][0] === pi;
         if (last && samePoint && start - last.end < st.mergeGapSec) {
