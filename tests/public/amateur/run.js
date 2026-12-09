@@ -31,7 +31,7 @@ function envOf(id) {
       let court = null, low = false;
       let res = null;
       try { res = await Play.analyze({ reader, info, prep, onCourt: (c, l) => { court = c; low = !!l; } }); } catch (e) { console.warn('analyze', e.message); }
-      return { court, low, clips: res ? res.clips.map(c => ({ start: c.start, end: c.end, core: c.core, fault: !!c.fault })) : null, practice: res ? res.practice : null };
+      return { court, low, clips: res ? res.clips.map(c => ({ start: c.start, end: c.end, core: c.core, fault: !!c.fault })) : null, practice: res ? res.practice : null, motion: res ? res.motion : null };
     }, { id, env: Array.from(env) });
     await page.close();
     fs.writeFileSync(path.join(OUT, id + '.json'), JSON.stringify(r));

@@ -347,6 +347,32 @@
     });
   }
 
+  /* 映像と組み合わせる（低い位置から撮った動画）: 区間の終わりの方の打球音のうち、その時刻に映像がほとんど動いていない
+     （その区間の中の動きの中央値の 2 割未満）ものはラリーの音ではない（ポイント後にボールを返す・拾う音、隣のコートの音）とみなし、
+     最後の「動きのある打球音」の post 秒後で終える。motion: {steps, tot}（cut/play.js の 1 秒ごとの画面全体の動き）
+     自分たちの試合 34 ポイント: 終わりが 2 秒以上長いもの 11 → 6 本、ぴったり 25 → 26 本、途中で切れるものは 0 のまま */
+  const MOTION_QUIET = 0.2;
+  function trimByMotion(clips, weak, motion, dur, post) {
+    const st = motion.steps, tot = motion.tot;
+    if (!st || !tot || st.length !== tot.length || !st.length) return;
+    const at = function (t) { let i = 0, j = st.length - 1; while (i < j) { const m = (i + j) >> 1; if (st[m] < t) i = m + 1; else j = m; } return i; };
+    clips.forEach(function (c, k) {
+      const core = [];
+      for (let i = at(c.start + 1.5); i < st.length && st[i] <= c.end - 2.5; i++) core.push(tot[i]);
+      if (core.length < 2) return;
+      core.sort(function (a, b) { return a - b; });
+      const lim = MOTION_QUIET * core[core.length >> 1];
+      // 打球の時刻 t の動き: t 以降で最初の時刻と次の時刻（1 秒前の画像との差なので、打った直後の動きが入る）の大きい方
+      const mw = function (t) { const i = at(t); return Math.max(tot[i] || 0, i + 1 < tot.length && st[i + 1] <= t + 1 ? tot[i + 1] : 0); };
+      const ws = weak.filter(function (t) { return t >= c.start + 1 && t <= c.end - 1; });
+      let j = ws.length - 1;
+      while (j > 0 && mw(ws[j]) < lim) j--;
+      if (j < 0) return;
+      const e = Math.min(dur, ws[j] + post);
+      if (e < c.end && e > c.start + 1) c.end = e;
+    });
+  }
+
   function tennisClips(prep, st) {
     const hits = detectHits(prep, st.sensitivity, HIT_MIN_GAP_SEC);
     // 打球の時刻から包絡線のフレームに戻して、元の音量を読む
@@ -355,7 +381,8 @@
     });
     let points = findPoints(hits.times, hits.strengths, st, levels);
     // 低い位置から撮った動画だけ（高い所からの公開の試合動画では、隣のコートの音でラリーが伸びすぎる: 音だけの正解 28 → 14 / 74）
-    if (st.weakHits) points = (function () { const weak = detectHits(prep, Math.min(10, st.sensitivity + 3), HIT_MIN_GAP_SEC).times; return dropFaultServes(extendWithWeakHits(points, weak), hits.times, weak); })();
+    const weak = st.weakHits ? detectHits(prep, Math.min(10, st.sensitivity + 3), HIT_MIN_GAP_SEC).times : null;
+    if (st.weakHits) points = dropFaultServes(extendWithWeakHits(points, weak), hits.times, weak);
     const clips = [];
     points.forEach(function (p, pi) {
       p.parts.forEach(function (part, ki) {
@@ -378,6 +405,7 @@
         clips[clips.length - 1].lastHit = part.end;
       });
     });
+    if (st.weakHits && st.motion) trimByMotion(clips, weak, st.motion, prep.duration, Math.min(st.postSec, LOW_POST_SEC));
     clips.forEach(function (c) {
       const first = c.members[0], last = c.members[c.members.length - 1];
       const p = points[first[0]];

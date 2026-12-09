@@ -309,7 +309,7 @@
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
       state.courtPx = null; state.courtLow = false;
-      state.play = null;
+      state.play = null; state.motion = null;
       state.cutKind = 'points';
       if (tennisVideo) {
         await analyzeVideo(function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); }, null);
@@ -406,6 +406,8 @@
     state.playReason = '';
     if (!state.play) state.playReason = state.courtPx || corners ? 'fail' : 'nocourt';
     // 撮り方がモデルの想定と大きく違うと、ポイントをほとんど見つけられない。打球音の方法の 3 割未満なら使わない
+    // 映像の動き（打球音と組み合わせる）は、映像での判定を使わないときも残す
+    state.motion = state.play && state.play.motion ? state.play.motion : null;
     if (state.play) {
       const audioCount = Detect.tennisClips(state.prep, state.settings.tennis).count;
       if (state.play.clips.length < 0.3 * audioCount) { console.warn('Play: too few points', state.play.clips.length, audioCount); state.play = null; state.playReason = 'few'; }
@@ -638,7 +640,7 @@
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
         court: state.courtPx || null, courtLow: !!state.courtLow,
-        play: state.play || null,
+        play: state.play || null, motion: state.motion || null,
       });
     }, 400);
   }
@@ -768,6 +770,7 @@
       state.emptyCache = rec.emptyCache || {};
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
       state.play = rec.play || null;
+      state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);
       $('srcVideo').src = state.srcUrl;
