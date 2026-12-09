@@ -386,6 +386,29 @@
     return out.filter(function (c) { return c.end - c.start > 1; });
   }
 
+  /*
+   * 映像で決めた区間の終わりを打球音で延ばす（高い位置から撮った動画）: 映像の判定はラリーの最後の打球の直後に区間を閉じがちなので、
+   * 区間の中の最後の打球から、1.5 秒以内の間隔で続く打球をたどり（区間の終わりから 6 秒まで・次の区間の 0.5 秒前まで）、その 2 秒後まで延ばす
+   * 公開の試合 3 本（73 ポイント）: 始まり・終わりとも合う 59 → 62
+   */
+  function extendEnds(clips, hits, dur) {
+    const GAP = 1.5, POST = 2, MAXX = 6;
+    return clips.map(function (c, i) {
+      const nx = clips[i + 1], lim = nx ? nx.start - 0.5 : dur;
+      let last = null;
+      for (let k = 0; k < hits.length; k++) if (hits[k] >= c.start && hits[k] <= c.end) last = hits[k];
+      if (last === null) return c;
+      for (let k = 0; k < hits.length; k++) {
+        const t = hits[k];
+        if (t <= last) continue;
+        if (t - last > GAP || t >= lim || t - c.end > MAXX) break;
+        last = t;
+      }
+      const e = Math.min(lim, last + POST);
+      return e > c.end ? Object.assign({}, c, { end: e }) : c;
+    });
+  }
+
   /* 特徴（動き・ヒストグラム・音）から区間と練習かどうかを出す（ブラウザでも Node のテストでも同じ） */
   function fromFeatures(M, Detect, prep, steps, rows) {
     const mot = rows.map(function (r) { return r.mot; });
@@ -598,7 +621,7 @@
   const Play = {
     GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, PRACTICE_MIN_PAIRS: PRACTICE_MIN_PAIRS, SAME_SERVE_GAP: SAME_SERVE_GAP,
     homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
-    predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze, withAudio: withAudio
+    predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze, withAudio: withAudio, extendEnds: extendEnds
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Play;
   else root.Play = Play;
