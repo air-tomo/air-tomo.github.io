@@ -1394,7 +1394,7 @@
     const on = state.clips.filter(function (c) { return c.on; }).length;
     // 見出し: 何ができたか（試合名があれば「〇〇のハイライト」）
     const mt = state.mode === 'tennis' && $('matchTitle') ? $('matchTitle').textContent.trim() : '';
-    $('doneTitle').textContent = (mt ? mt + 'の' : '') + (stats.ball ? '球の軌道つきハイライト' : state.mode !== 'tennis' ? 'スイング集' : state.cutKind === 'serves' ? 'サーブ集' : state.cutKind === 'strokes' ? 'ストローク集' : 'ハイライト');
+    $('doneTitle').textContent = (mt ? mt + 'の' : '') + (stats.ball ? (state.mode === 'tennis' ? '球の軌道つきハイライト' : '球筋つきスイング集') : state.mode !== 'tennis' ? 'スイング集' : state.cutKind === 'serves' ? 'サーブ集' : state.cutKind === 'strokes' ? 'ストローク集' : 'ハイライト');
     const box = $('doneSummary');
     box.innerHTML = '';
     box.appendChild(stat(state.unit, String(stats.count || on), '本', true));
@@ -1625,6 +1625,7 @@
     traceCtx.setTransform(1, 0, 0, 1, 0, 0);
     traceCtx.clearRect(0, 0, traceCv.width, traceCv.height);
     $('traceImgBtn').hidden = !c;
+    $('traceVideoBtn').hidden = !(useNativeBall() && state.clips.some(function (x) { return x.on && x.trace && x.trace.track.length; }));
     if (!c) return;
     traceCtx.setTransform(dpr, 0, 0, dpr, r.ox * dpr, r.oy * dpr);
     GolfTrace.draw(traceCtx, c.trace.track, $('srcVideo').currentTime, r.dw / c.trace.w, r.dh / c.trace.h, { width: Math.max(2.5, r.dw / 160) });
@@ -1658,6 +1659,31 @@
     $('nowPlaying').textContent = list.length + ' スイング中 ' + found + ' スイングで球筋が見つかりました';
     const first = list.find(function (i) { return state.clips[i].trace.track.length; });
     if (first != null) startPreview([first]);
+  });
+
+  // 球筋つき動画（アプリだけ）: 端末で書き出す（OverlayRenderer.swift の tracer。iPhone の HDR 動画は WebCodecs で読めない）。
+  // 座標はテニスと同じく、表示の横幅を 1920 とした画素で渡す
+  $('traceVideoBtn').addEventListener('click', async function () {
+    const clips = state.clips.filter(function (c) { return c.on && c.trace && c.trace.track.length; });
+    if (!clips.length || !useNativeBall()) return;
+    stopPreview(); $('srcVideo').pause();
+    startProgress('球筋つきの動画を作っています', false);
+    const segs = clips.map(function (c) {
+      const k = 1920 / c.trace.w;
+      return { t0: c.start, t1: c.end, tracer: true, bounces: [],
+        track: c.trace.track.map(function (p) { return [p[0], p[1] * k, p[2] * k]; }) };
+    });
+    const sub = await NativeBall.addListener('progress', function (e) { setProgress(e.p, '球筋つきの動画を作っています'); });
+    try {
+      const r = await NativeBall.render({ path: state.file.nativePath, segs: JSON.stringify(segs), court: false });
+      const blob = await (await fetch(window.Capacitor.convertFileSrc(r.path))).blob();
+      releaseWake();
+      const name = state.file.name.replace(/\.[^.]+$/, '') + '_shot.mp4';
+      showDone(new File([blob], name, { type: 'video/mp4' }), { duration: r.duration, ball: true, count: segs.length });
+    } catch (e) {
+      console.error(e);
+      showError('球筋つきの動画を作れませんでした: ' + (e.message || e));
+    } finally { sub.remove(); }
   });
 
   // 球筋の画像: 球が見えなくなったところのコマに、球筋を全部描いて保存する
