@@ -1761,7 +1761,7 @@
               const started = performance.now();
               if (m.mediaTime >= t0 - 1e-3) grab(m.mediaTime);
               const spent = (performance.now() - started) / 1000;
-              v.playbackRate = Math.max(0.03, Math.min(1, frameSec / (spent * 1.5 + 1e-3)));
+              v.playbackRate = Math.max(0.0625, Math.min(1, frameSec / (spent * 1.5 + 1e-3)));   // Chrome は 0.0625 倍より遅くできない
               if (m.mediaTime >= t1 || v.ended) { v.pause(); resolve(); return; }
               v.requestVideoFrameCallback(cb);
             } catch (e) { v.pause(); reject(e); }
@@ -1911,7 +1911,11 @@
       show('stepReview');
     }
     const ok = formList.filter(function (i) { return state.clips[i].form; });
-    if (!ok.length) { alert('フォームチェックできませんでした（全身が写るように撮ってください）'); return; }
+    if (!ok.length) {
+      const why = formList.map(function (i) { return state.clips[i].formFailed; }).filter(Boolean)[0] || '';
+      showError('フォームチェックできませんでした（全身が写るように撮ってください）' + (why ? ': ' + why : ''));
+      return;
+    }
     if (formList.length === 1) showFormDetail(state.clips[ok[0]]);
     else showFormSummary();
   });
