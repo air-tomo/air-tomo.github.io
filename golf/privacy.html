@@ -20,9 +20,11 @@
 <main>
 <section lang="ja">
   <h1>Golf Replay プライバシーポリシー</h1>
-  <p class="muted">最終更新: 2026年12月8日</p>
+  <p class="muted">最終更新: 2026年12月10日</p>
   <h2>動画の扱い</h2>
-  <p>選んだ動画の解析（打球音の検出・スイングの切り出し・ボールの位置の推定）と、切り出した動画の作成は、すべてお使いの端末の中で行います。動画や解析結果を、開発者や第三者のサーバーに送ることはありません。</p>
+  <p>選んだ動画の解析（打球音の検出・スイングの切り出し・体の骨格の推定によるフォームチェック・ボールの位置の推定）と、切り出した動画や結果の画像の作成は、すべてお使いの端末の中で行います。動画、骨格のデータ、解析結果を、開発者や第三者のサーバーに送ることはありません。</p>
+  <h2>解析用のプログラムの読み込み（ブラウザ版のみ）</h2>
+  <p>ブラウザ版では、骨格の推定に使うプログラムとモデル（Google の MediaPipe）を、jsDelivr と Google のサーバーから読み込みます。このとき送られるのは通常のファイルの取得の情報（IP アドレスなど）で、動画は送りません。アプリ版はプログラムとモデルを内蔵しているので、この通信はありません。</p>
   <h2>集める情報</h2>
   <p>個人情報、利用状況、位置情報、広告用の識別子は集めません。アカウント登録もありません。</p>
   <h2>写真ライブラリ</h2>
@@ -40,9 +42,11 @@
 
 <section lang="en">
   <h1>Golf Replay Privacy Policy</h1>
-  <p class="muted">Last updated: December 8, 2026</p>
+  <p class="muted">Last updated: December 10, 2026</p>
   <h2>Your videos</h2>
-  <p>Analysis of the videos you choose (hit-sound detection, swing cutting, ball tracking) and creation of the cut video happen entirely on your device. Videos and results are never sent to the developer or any third-party server.</p>
+  <p>Analysis of the videos you choose (hit-sound detection, swing cutting, form check by body pose estimation, ball tracking) and creation of the cut video and result images happen entirely on your device. Videos, pose data and results are never sent to the developer or any third-party server.</p>
+  <h2>Analysis software (browser version only)</h2>
+  <p>The browser version downloads the pose estimation software and model (Google MediaPipe) from jsDelivr and Google servers. Only ordinary file-request information (such as your IP address) is sent; your videos are not. The app has the software built in and makes no such requests.</p>
   <h2>Data we collect</h2>
   <p>None. We do not collect personal data, usage data, location or advertising identifiers. There is no account.</p>
   <h2>Photo library</h2>

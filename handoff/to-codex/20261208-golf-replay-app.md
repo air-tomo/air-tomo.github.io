@@ -45,6 +45,7 @@ Golf Replay でも**写真から変換待ちなしで読み込めること**を�
      出ない・落ちる場合は、その動画の長さ・iPhone・iOS と、Safari の Web インスペクタのエラーを報告に書く
 6. Archive → App Store Connect へ Upload → TestFlight（Tennis Replay と同じ設定）:
    プライバシーポリシー URL は `https://air-tomo.github.io/golf/privacy.html`、輸出コンプライアンスは独自暗号化なし。
+   TestFlight の「テストの内容」は `handoff/specs/golf-replay-store.md` の文を使う。
    外部テストグループ「friends」に追加してベータ版審査に提出、公開リンクを有効にして**リンクはオーナーにだけ伝える**（リポジトリに書かない）。
 7. Android: `cd android && ./gradlew assembleDebug` で apk を作り、ビルドできたことを報告（配布はしない）。
 
