@@ -1,0 +1,6 @@
+{
+  "appId": "io.github.airtomo.golfreplay",
+  "appName": "Golf Replay",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

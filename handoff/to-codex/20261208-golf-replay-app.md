@@ -20,6 +20,11 @@ Golf Replay でも**写真から変換待ちなしで読み込めること**を�
 `cut/app.js` は `<html data-app="golf">` のとき、アプリでもゴルフ固定で動く（モード切り替えを隠し、ボタンは「スイングを検出する」）。
 `data-app` がないアプリ（Tennis Replay）は今まで通りテニス固定。
 
+## 更新（2026-12-10、Claude）: `apps/golf-app` はもう作ってある
+バンドル ID `io.github.airtomo.golfreplay`、表示名 Golf Replay、ゴルフ固定（`build.js` が `<html data-app="golf">` を付ける）、
+バージョン 0.1.0 まで済ませ、Android の apk はこちらでビルドできた（`./gradlew assembleDebug`、パッケージ名・表示名・同梱物を確認済み）。
+**下の手順 1〜2 は済んでいるので飛ばし、3 から**（iOS のビルド・App Store Connect・実機確認・TestFlight）。直す必要があれば `apps/golf-app` を直す。
+
 ## 手順
 1. `git pull`。`apps/cut-app` を `apps/golf-app` にコピーする（`node_modules/`・`www/`・`ios/App/Pods`・ビルド生成物は除く）。
 2. `apps/golf-app` を Golf Replay 用に変える:
