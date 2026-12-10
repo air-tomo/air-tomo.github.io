@@ -1711,7 +1711,7 @@
   const MP_BASE = IN_APP ? new URL('vendor/mediapipe/', location.href).href : 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/';
   const POSE_MODEL = IN_APP ? new URL('vendor/mediapipe/pose_landmarker_full.task', location.href).href
     : 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
-  let poseLm = null;
+  let poseLm = null, poseTs = 0;   // MediaPipe に渡す時刻（ミリ秒）。同じモデルには増え続ける時刻を渡す必要がある
   async function ensurePose() {
     if (poseLm) return poseLm;
     const vision = await import(MP_BASE + 'vision_bundle.mjs');
@@ -1737,12 +1737,17 @@
       const W = v.videoWidth, H = v.videoHeight;
       const t0 = Math.max(0, c.at - 2.5), t1 = Math.min(state.info.duration || Infinity, c.at + 1.0);
       const frames = [];
-      let lastTs = -1;
       await seekVideo(v, t0);
+      // MediaPipe に渡す時刻は、スイングをまたいでも増え続ける必要がある（前のスイングを後から調べても止まらないように）。
+      // スイングごとに、前回の最後より 1 秒先から始める
+      const base = poseTs + 1000 - Math.round(t0 * 1000);
+      // 最初の 1 回はモデルの準備で時間がかかるので、再生する前に済ませる（その間にコマを取りこぼさないように）
+      poseTs += 500;
+      lm.detectForVideo(v, poseTs);
       const grab = function (t) {
-        let ts = Math.round(t * 1000);
-        if (ts <= lastTs) ts = lastTs + 1;   // MediaPipe は時刻が増えていく必要がある
-        lastTs = ts;
+        let ts = base + Math.round(t * 1000);
+        if (ts <= poseTs) ts = poseTs + 1;
+        poseTs = ts;
         const r = lm.detectForVideo(v, ts);
         const q = r && r.landmarks && r.landmarks[0];
         frames.push({ t: t, p: q ? q.map(function (k) { return [k.x * W, k.y * H, k.visibility == null ? 1 : k.visibility]; }) : null });
@@ -1756,14 +1761,14 @@
               const started = performance.now();
               if (m.mediaTime >= t0 - 1e-3) grab(m.mediaTime);
               const spent = (performance.now() - started) / 1000;
-              v.playbackRate = Math.max(0.0625, Math.min(1, frameSec / (spent * 1.3 + 1e-3)));
+              v.playbackRate = Math.max(0.03, Math.min(1, frameSec / (spent * 1.5 + 1e-3)));
               if (m.mediaTime >= t1 || v.ended) { v.pause(); resolve(); return; }
               v.requestVideoFrameCallback(cb);
             } catch (e) { v.pause(); reject(e); }
           };
           v.requestVideoFrameCallback(cb);
           v.addEventListener('ended', function () { resolve(); }, { once: true });
-          v.playbackRate = 0.5;
+          v.playbackRate = 0.15;   // ゆっくり始めて、処理が間に合えば速くする
           const p = v.play();
           if (p && p.catch) p.catch(reject);
         });
@@ -1772,6 +1777,7 @@
         for (let t = t0; t <= t1; t += step) { await seekVideo(v, t); grab(v.currentTime); }
       }
       const ph = GolfPose.phases(frames, c.at);
+      if (window.__golfPoseDebug) window.__golfPoseDebug.push({ at: c.at, frames: frames, ph: ph });   // 調べる用
       if (!ph) throw new Error('体が写っていないか、スイングの場面が見つかりませんでした（全身が入るように撮ってください）');
       const res = GolfPose.check(ph);
       // 4 場面の画像（短い辺 360px）
@@ -1793,7 +1799,15 @@
   }
 
   const PHASE_NAMES = { address: '構え', top: 'トップ', impact: 'インパクト', finish: 'フィニッシュ' };
-  function showForm(c, fc) {
+  let formList = [];   // まとめに並べるスイング（clips の番号）
+  function viewName(r) { return (r.view === 'behind' ? '後方から' : '正面から') + '・' + (r.handed === 'left' ? '左打ち' : '右打ち'); }
+
+  // 1 スイングの詳細: 4 場面の画像と ○× の一覧
+  function showFormDetail(c) {
+    const fc = c.form;
+    $('formSummaryBox').hidden = true;
+    $('formDetailBox').hidden = false;
+    $('formBack').hidden = formList.length < 2;
     const box = $('formPhases'); box.innerHTML = '';
     fc.shots.forEach(function (s) {
       const fig = el('figure');
@@ -1803,36 +1817,103 @@
     });
     const list = $('formItems'); list.innerHTML = '';
     fc.result.items.forEach(function (it) {
-      const li = el('li', it.ok ? 'ok' : 'ng');
-      li.appendChild(el('span', 'mark', it.ok ? '○' : '×'));
+      const li = el('li', it.level);
+      li.appendChild(el('span', 'mark', it.level === 'ok' ? '○' : it.level === 'warn' ? '△' : '×'));
       const txt = el('span');
       txt.appendChild(el('b', '', it.name));
       txt.appendChild(document.createTextNode(it.message));
       li.appendChild(txt);
       list.appendChild(li);
     });
-    $('formTitle').textContent = 'フォームチェック・' + c.label + (fc.result.view === 'behind' ? '（後方から）' : '（正面から）');
+    $('formTitle').textContent = c.label + '（' + viewName(fc.result) + '）';
     $('formSheet').hidden = false;
+    $('formSheet').querySelector('.sheet').scrollTop = 0;
   }
+
+  // まとめ: チェックごとに、外れたスイングの数（多い順）と、スイングの一覧
+  function showFormSummary() {
+    const done = formList.map(function (i) { return state.clips[i]; }).filter(function (c) { return c.form; });
+    $('formSummaryBox').hidden = false;
+    $('formDetailBox').hidden = true;
+    const stats = {};
+    done.forEach(function (c) {
+      c.form.result.items.forEach(function (it) {
+        const s = stats[it.id] || (stats[it.id] = { name: it.name, ng: 0, warn: 0, n: 0, msg: null });
+        s.n++;
+        if (it.level === 'ng') { s.ng++; s.msg = it.message.replace(/^目安ぎりぎりです。/, ''); }
+        else if (it.level === 'warn') { s.warn++; if (!s.msg) s.msg = it.message.replace(/^目安ぎりぎりです。/, ''); }
+      });
+    });
+    const sum = $('formSummary'); sum.innerHTML = '';
+    const score = function (s) { return (s.ng + s.warn * 0.4) / s.n; };
+    Object.keys(stats).map(function (k) { return stats[k]; }).sort(function (a, b) { return score(b) - score(a); }).forEach(function (s) {
+      // 半分以上が × なら ×、× と △ で半分以上なら △
+      const level = s.ng / s.n >= 0.5 ? 'ng' : (s.ng + s.warn) / s.n >= 0.5 ? 'warn' : 'ok';
+      const li = el('li', level);
+      li.appendChild(el('span', 'mark', level === 'ok' ? '○' : level === 'warn' ? '△' : '×'));
+      const txt = el('span');
+      const counts = [s.ng ? '× ' + s.ng : '', s.warn ? '△ ' + s.warn : ''].filter(Boolean).join('・');
+      txt.appendChild(el('b', '', s.name + '　' + (counts ? s.n + ' 回中 ' + counts : 'すべて ○')));
+      if (s.msg) txt.appendChild(document.createTextNode(s.msg.replace(/（[^）]*）/g, '')));
+      li.appendChild(txt);
+      sum.appendChild(li);
+    });
+    const sw = $('formSwings'); sw.innerHTML = '';
+    formList.forEach(function (i) {
+      const c = state.clips[i], li = el('li'), b = el('button');
+      b.type = 'button';
+      b.appendChild(el('span', '', c.label + (c.at != null ? '（' + fmt(c.at) + '）' : '')));
+      if (c.form) {
+        const ng = c.form.result.items.filter(function (it) { return it.level === 'ng'; }).length;
+        const wn = c.form.result.items.filter(function (it) { return it.level === 'warn'; }).length;
+        b.appendChild(el('span', ng || wn ? 'ngs' : 'allok', ng || wn ? [ng ? '× ' + ng : '', wn ? '△ ' + wn : ''].filter(Boolean).join(' ') : 'すべて ○'));
+        b.addEventListener('click', function () { showFormDetail(c); });
+      } else {
+        b.appendChild(el('span', 'ngs', '調べられませんでした'));
+        b.disabled = true;
+      }
+      li.appendChild(b);
+      sw.appendChild(li);
+    });
+    $('formTitle').textContent = 'フォームチェック・' + done.length + ' スイングのまとめ';
+    $('formSheet').hidden = false;
+    $('formSheet').querySelector('.sheet').scrollTop = 0;
+  }
+  $('formBack').addEventListener('click', showFormSummary);
   $('formClose').addEventListener('click', function () { $('formSheet').hidden = true; });
+
+  // 選んでいるスイングを全部調べる（調べたものは覚えておく）。1 本だけなら詳細を、2 本以上ならまとめを出す
   $('formBtn').addEventListener('click', async function () {
     if (!window.GolfPose) return;
-    const i = state.current != null ? state.current : state.clips.findIndex(function (c) { return c.on && c.at != null; });
-    const c = state.clips[i];
-    if (!c || c.at == null) return;
     stopPreview(); $('srcVideo').pause();
-    if (c.form) { showForm(c, c.form); return; }
-    startProgress('骨格を調べています', false);
-    try {
-      c.form = await poseClip(c, function (r) { setProgress(r, '骨格を調べています（' + c.label + '）'); });
-    } catch (e) {
-      console.error(e);
-      showError('フォームチェックできませんでした: ' + (e.message || e));
-      return;
+    formList = [];
+    state.clips.forEach(function (c, i) { if (c.on && c.at != null) formList.push(i); });
+    if (!formList.length) return;
+    const todo = formList.filter(function (i) { return !state.clips[i].form && !state.clips[i].formFailed; });
+    if (todo.length) {
+      startProgress('骨格を調べています', false);
+      const t0 = performance.now();
+      for (let n = 0; n < todo.length; n++) {
+        const c = state.clips[todo[n]];
+        try {
+          c.form = await poseClip(c, function (r) {
+            const done = (n + r) / todo.length, sec = (performance.now() - t0) / 1000;
+            const left = done > 0.05 && sec > 5 ? sec * (1 - done) / done : 0;
+            setProgress(done, '骨格を調べています（' + (n + 1) + ' / ' + todo.length + ' スイング' + (left ? '・残り約 ' + (left < 90 ? Math.ceil(left / 10) * 10 + ' 秒' : Math.ceil(left / 60) + ' 分') : '') + '）');
+          });
+        } catch (e) {
+          console.error(e);
+          c.formFailed = e.message || String(e);
+          if (formList.length === 1) { showError('フォームチェックできませんでした: ' + c.formFailed); return; }
+        }
+      }
+      releaseWake();
+      show('stepReview');
     }
-    releaseWake();
-    show('stepReview');
-    showForm(c, c.form);
+    const ok = formList.filter(function (i) { return state.clips[i].form; });
+    if (!ok.length) { alert('フォームチェックできませんでした（全身が写るように撮ってください）'); return; }
+    if (formList.length === 1) showFormDetail(state.clips[ok[0]]);
+    else showFormSummary();
   });
 
   // アプリは 1 つのモード専用: Tennis Replay はテニス、Golf Replay（apps/golf-app、<html data-app="golf">）はゴルフ。

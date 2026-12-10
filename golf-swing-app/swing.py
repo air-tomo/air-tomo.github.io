@@ -154,8 +154,19 @@ def detect_hits(env, sensitivity, min_gap_sec):
 
 
 def detect_impacts(env, settings):
-    """ゴルフの打球の瞬間 (秒) のリストを返す。"""
-    return detect_hits(env, settings.sensitivity, settings.min_interval_sec)[0]
+    """ゴルフの打球の瞬間 (秒) のリストを返す。
+
+    打球音を大きい順に選び、選んだ打球の前後 min_interval_sec 以内の音は除く。
+    近い音を順につなぐと、スイングの間の小さな音（振り抜き・隣の打席）で何回分もが 1 回にまとまってしまうため。
+    cut/detect.js の golfImpacts と同じ。
+    """
+    times, strengths = detect_hits(env, settings.sensitivity, 0.3)
+    order = sorted(range(len(times)), key=lambda i: (-strengths[i], i))
+    picked = []
+    for i in order:
+        if all(abs(times[i] - times[j]) >= settings.min_interval_sec for j in picked):
+            picked.append(i)
+    return sorted(times[i] for i in picked)
 
 
 def build_segments(impacts, duration, pre_sec, post_sec):

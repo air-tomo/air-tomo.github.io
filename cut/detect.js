@@ -120,8 +120,21 @@
 
   const GOLF = { preSec: 3, postSec: 2, sensitivity: 5, minIntervalSec: 5 };
 
+  /* ゴルフの打球: 打球音を大きい順に選び、選んだ打球の前後 minIntervalSec 以内の音は除く。
+     （近い音を順につなぐと、スイングの間の小さな音（振り抜き・隣の打席）で何回分もが 1 回にまとまってしまう）
+     golf-swing-app/swing.py の detect_impacts と同じ */
+  function golfImpacts(prep, st) {
+    const h = detectHits(prep, st.sensitivity, 0.3);
+    const order = h.times.map(function (t, i) { return i; }).sort(function (a, b) { return h.strengths[b] - h.strengths[a] || a - b; });
+    const picked = [];
+    order.forEach(function (i) {
+      if (picked.every(function (j) { return Math.abs(h.times[i] - h.times[j]) >= st.minIntervalSec; })) picked.push(i);
+    });
+    return picked.map(function (i) { return h.times[i]; }).sort(function (a, b) { return a - b; });
+  }
+
   function golfClips(prep, st) {
-    const impacts = detectHits(prep, st.sensitivity, st.minIntervalSec).times;
+    const impacts = golfImpacts(prep, st);
     const clips = [];
     impacts.forEach(function (t, i) {
       const start = Math.max(0, t - st.preSec), end = Math.min(prep.duration, t + st.postSec);
