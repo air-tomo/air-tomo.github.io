@@ -211,9 +211,15 @@
       ctx.lineWidth = 6 * s; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(label, b.u * s + 22 * s, b.v * s - 30 * s);
       ctx.fillStyle = col; ctx.fillText(label, b.u * s + 22 * s, b.v * s - 30 * s);
     });
-    // 右上: コートを上から見た図と、このラリーの落下点（IN は塗り、OUT は輪。いま落ちた所は大きく）
-    const PW = 210 * s, PH = 400 * s, M = 20 * s, x0 = W - PW - 24 * s, y0 = 24 * s, HEAD = 40 * s;
-    const mc = function (x, y) { return [x0 + M + (x + HALF_D) / (2 * HALF_D) * (PW - 2 * M), y0 + HEAD + PH - HEAD - M - y / L * (PH - HEAD - 2 * M)]; };
+    // 右上: コートを上から見た図と、このラリーの落下点
+    drawMap(ctx, seg.bounces, t, W - 210 * s - 24 * s, 24 * s, s);
+    drawBrand(ctx, s, W, H);
+  }
+  /* コートを上から見た図（幅 210・高さ 400 を s 倍）と落下点。t までのバウンドを描き、いま（1.5 秒以内）落ちた所は大きく。
+     IN は塗り、OUT は輪。上に IN・OUT の数。書き出しの右上、一覧の再生中、完成画面の試合全体の図で使う */
+  function drawMap(ctx, bounces, t, x0, y0, s) {
+    const PW = 210 * s, PH = 400 * s, M = 20 * s, HEAD = 40 * s;
+    const mc = function (x, y) { return [x0 + M + (x + HALF_D) / (2 * HALF_D) * (PW - 2 * M), y0 + PH - M - y / L * (PH - HEAD - 2 * M)]; };
     ctx.fillStyle = 'rgba(10,13,11,.82)';
     ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y0, PW, PH, 16 * s); else ctx.rect(x0, y0, PW, PH); ctx.fill();
     ctx.fillStyle = 'rgba(46,110,70,.55)';
@@ -225,7 +231,7 @@
     });
     ctx.lineWidth = 3 * s; const n0 = mc(-5.9, NET_Y), n1 = mc(5.9, NET_Y); ctx.beginPath(); ctx.moveTo(n0[0], n0[1]); ctx.lineTo(n1[0], n1[1]); ctx.stroke();
     let nIn = 0, nOut = 0;
-    seg.bounces.forEach(function (b) {
+    bounces.forEach(function (b) {
       if (b.t > t) return;
       if (b.call === 'IN') nIn++; else nOut++;
       const p = mc(Math.max(-6, Math.min(6, b.x)), Math.max(-1.5, Math.min(25, b.y)));
@@ -237,7 +243,6 @@
     ctx.font = '900 ' + Math.round(24 * s) + 'px "Hiragino Sans", "Noto Sans JP", sans-serif';
     ctx.fillStyle = LIME; ctx.fillText('IN ' + nIn, x0 + 16 * s, y0 + 30 * s);
     ctx.textAlign = 'right'; ctx.fillStyle = ORANGE; ctx.fillText('OUT ' + nOut, x0 + PW - 16 * s, y0 + 30 * s); ctx.textAlign = 'left';
-    drawBrand(ctx, s, W, H);
   }
   // 右下: アプリ名（右上はコートの図）
   function drawBrand(ctx, s, W, H) {
@@ -341,7 +346,7 @@
   }
 
   const Overlay = { _bp: BP, CORNERS: CORNERS, homography: homography, apply: apply, invert: invert, courtFromCorners: courtFromCorners,
-    clean: clean, findBounces: findBounces, call: call, drawFrame: drawFrame, render: render };
+    clean: clean, findBounces: findBounces, call: call, drawFrame: drawFrame, drawMap: drawMap, render: render };
   if (typeof module !== 'undefined' && module.exports) module.exports = Overlay;
   else root.Overlay = Overlay;
 })(typeof self !== 'undefined' ? self : this);

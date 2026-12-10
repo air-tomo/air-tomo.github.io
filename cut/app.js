@@ -1054,9 +1054,20 @@
     state.stopAt = null;
     state.current = null;
     if ($('hlBar')) $('hlBar').hidden = true;
+    if ($('mapCanvas')) $('mapCanvas').hidden = true;
     $('nowPlaying').textContent = '';
     document.querySelectorAll('.clip.playing').forEach(function (e) { e.classList.remove('playing'); });
   }
+  // 一覧で再生中: 落下点を出した区間なら、右上にコートの図（いまの時刻までの落下点）
+  function drawPreviewMap() {
+    const cv = $('mapCanvas'), c = state.current != null ? state.clips[state.current] : null;
+    const on = !!(c && c.bounces && c.bounces.length && Overlay.drawMap);
+    cv.hidden = !on;
+    if (!on) return;
+    const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
+    Overlay.drawMap(g, c.bounces, $('srcVideo').currentTime, 0, 0, 1);
+  }
+  $('srcVideo').addEventListener('timeupdate', drawPreviewMap);
   $('srcVideo').addEventListener('timeupdate', function () {
     const video = $('srcVideo');
     if (state.stopAt == null || video.currentTime < state.stopAt) return;
@@ -1379,12 +1390,14 @@
         const crop = Ball.cropFromCorners(state.courtPx);
         const track = det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop) : await trackNative(c, crop, onP);
         segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles }) : [] });
+        if (court) c.bounces = segs[k].bounces;     // 一覧で再生するときも右上にコートの図を出す
       }
       const onR = function (x) { setProgress(0.75 + x * 0.25, '動画を作っています'); };
       const r = det ? await Overlay.render({ reader: state.reader, info: state.info, segs: segs, court: court, onProgress: onR }) : await renderNative(segs, court, onR);
       releaseWake();
       const name = state.file.name.replace(/\.[^.]+$/, '') + '_ball.mp4';
-      showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration, noCourt: !court, ball: true, count: segs.length });
+      showDone(new File([r.blob], name, { type: 'video/mp4' }), { duration: r.duration, noCourt: !court, ball: true, count: segs.length,
+        bounces: court ? [].concat.apply([], segs.map(function (g) { return g.bounces; })) : null });
     } catch (e) {
       console.error(e);
       showError('球の軌道つき動画を作れませんでした: ' + (e.message || e));
@@ -1408,6 +1421,10 @@
     box.appendChild(stat('長さ', fmt(stats.duration)));
     box.appendChild(stat('ファイル', formatSize(file.size)));
     if (stats.noCourt) box.appendChild(stat('IN／OUT', '判定なし'));
+    // 落下点・IN/OUT つきのときは、この動画全部の落下点をコートの図で
+    const mm = $('matchMap');
+    mm.hidden = !stats.bounces;
+    if (stats.bounces) { const g = mm.getContext('2d'); g.clearRect(0, 0, mm.width, mm.height); Overlay.drawMap(g, stats.bounces, Infinity, 0, 0, 2); }
     box.setAttribute('aria-label', '完成: ' + fmt(stats.duration) + '・' + formatSize(file.size) + '（元 ' + fmt(state.info.duration) + '）');
     show('stepDone');
   }

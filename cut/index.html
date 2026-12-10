@@ -216,6 +216,8 @@
   .player .frame { position: relative; }
   .player video { width: 100%; max-height: 34vh; background: #000; display: block; }
   .player .trace { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .player .minimap { position: absolute; right: 8px; top: 56px; width: 18%; max-width: 105px; height: auto; pointer-events: none; }
+  .matchmap { display: block; width: 52%; max-width: 230px; margin: 14px auto 0; }
   .player .over { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; }
   .player .over .icon-btn { pointer-events: auto; background: rgba(10,10,10,.6); }
   .player .now { position: absolute; left: 12px; bottom: 10px; background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 800; border-radius: 6px; padding: 3px 8px; pointer-events: none; }
@@ -421,6 +423,7 @@
       <div class="frame">
         <video id="srcVideo" playsinline controls preload="metadata"></video>
         <canvas id="traceCanvas" class="trace" aria-hidden="true"></canvas>
+        <canvas id="mapCanvas" class="minimap" width="210" height="400" aria-hidden="true" hidden></canvas>
         <div class="over">
           <button type="button" class="icon-btn" id="reviewBack" aria-label="戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
           <button type="button" class="icon-btn tennis-only" id="reviewShare" aria-label="共有画像を作る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
@@ -503,6 +506,7 @@
     <p class="done-title" id="doneTitle">ハイライト動画</p>
     <video id="outVideo" playsinline controls preload="metadata"></video>
     <div class="stats" id="doneSummary"></div>
+    <canvas id="matchMap" class="matchmap" width="420" height="800" aria-label="この動画の落下点" hidden></canvas>
     <button type="button" class="primary" id="shareBtn">写真に保存・共有</button>
     <a class="secondary" id="downloadLink" href="#" download>ファイルとしてダウンロード</a>
     <button type="button" class="secondary tennis-only" id="doneShareImg">共有画像を作る</button>
