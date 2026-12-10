@@ -317,6 +317,12 @@
           out.push({ start: sec.start, end: sec.end, hits: sec.hits, parts: [sec] });
           return;
         }
+        // 小さな打球音がフォルトから次の打球まで切れずに続いていれば、フォルトではなく 1 つのラリー（大きな音を取りこぼしただけ）
+        if (n >= 3 && sec.start - e <= WEAK_GAP_SEC) {
+          const a = { start: f.start, end: sec.end, hits: f.hits + sec.hits, fault: false };
+          out.push({ start: a.start, end: a.end, hits: a.hits, parts: [a] });
+          return;
+        }
       }
       out.push(p);
     });
