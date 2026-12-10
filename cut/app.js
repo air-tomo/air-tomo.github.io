@@ -1348,6 +1348,7 @@
   }
   $('trackBtn').addEventListener('click', function () {
     stopPreview(); $('srcVideo').pause();
+    $('trackLowNote').hidden = !state.courtLow;    // 地面近くからの動画は、自分の試合で落下点を 20 個中 3 個しか取れなかった（2026-12-10）
     $('trackSheet').hidden = false;
   });
   $('trackClose').addEventListener('click', function () { $('trackSheet').hidden = true; });

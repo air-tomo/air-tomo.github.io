@@ -23,3 +23,8 @@ python3 tests/public/eval_bounces.py          # コートの角と Label.csv を
 tests/public/e2e/run.sh /tmp/e2e               # 2.6 GB、CPU で約 5 時間
 node tests/public/e2e/score.js /tmp/e2e
 ```
+
+## 地面近く（約 0.8 m）から撮った自分の試合での確認（2026-12-10、数字だけ）
+
+- 36 秒のラリー 1 本（20 回以上バウンド）で、アプリと同じ追跡（`../racketvision/track.py`）と findBounces を通した。球を見つけたのは 1078 コマ中 373 コマで、その多くは手前の選手の黄色い服・ラケット・隣のコートの人。バウンドは 3 個しか取れなかった
+- コートが細くつぶれて奥の球が数画素になり、奥行きの誤差も大きいので、この高さでは IN／OUT は当てにならない。アプリは地面近くの動画のとき、書き出しの前にそのことを出す
