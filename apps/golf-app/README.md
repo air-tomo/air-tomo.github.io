@@ -10,6 +10,6 @@
 - iOS: Mac で `npm ci && npm run ios && npx cap open ios` → Xcode で Signing & Capabilities の Team を選ぶ。バンドル ID は `io.github.airtomo.golfreplay`
 - iOS では写真ライブラリから動画を変換せずに受け取る（`ios/App/App/SceneDelegate.swift` の VideoPicker）
 - ストア掲載文の下書き: `handoff/specs/golf-replay-store.md`、プライバシーポリシー: https://air-tomo.github.io/golf/privacy.html
-- アイコンは今は Tennis Replay と同じ（差し替えは別の作業）
+- アイコン: 緑の旗とボール（Tennis Replay と同じ作り）
 
 撮り方のおすすめ: スマホを三脚・スタンドで固定し、飛球線の後ろか体の正面から、頭からクラブの先まで入るように音ありで撮る。

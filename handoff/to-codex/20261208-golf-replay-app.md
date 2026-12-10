@@ -35,7 +35,7 @@ Golf Replay でも**写真から変換待ちなしで読み込めること**を�
    - iOS: Bundle Identifier・表示名を Golf Replay に。Android: `applicationId`・パッケージ名・`strings.xml` の app_name を Golf Replay に
      （Java のパッケージは `io.github.airtomo.golfreplay`）
    - `README.md` を Golf Replay 用に短く書き直す（作り方は cut-app と同じ、と書けばよい）
-   - アイコンは今は Tennis Replay のままでよい（差し替えは別の依頼）
+   - アイコンは Golf Replay 用に差し替え済み
 3. `cd apps/golf-app && npm install && npm run build && npx cap sync ios && npx cap sync android`
 4. App Store Connect で新規 App: 名前 `Golf Replay`（重複なら `Golf Replay - Swing Cut`、それも駄目ならオーナーに聞く）、
    主言語 日本語、バンドル ID `io.github.airtomo.golfreplay`、SKU `golfreplay`。Version `0.1.0` / Build `1`。
