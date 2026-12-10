@@ -16,7 +16,7 @@ function appClips(r, prep, o) {
   else if (via !== 'video') C = audio.clips.map(c => ({ start: c.start, end: c.end, hits: c.hits, on: true }));
   else {
     const hits = D.detectHits(prep, st.sensitivity, 0.3).times, dur = prep.duration;
-    const src = (r.low || o.forceAudio) && !o.noAudio ? P.withAudio(pl, hits, audio.clips, dur, o.wa) : pl;
+    const src = (r.low || o.forceAudio) && !o.noAudio ? P.withAudio(pl, hits, audio.clips, dur, o.wa) : o.noExt ? pl : P.extendEnds(pl, hits, dur, r.motion);
     C = src.map(c => { const a = Math.max(0, c.start), b = Math.min(dur, c.end); return { start: a, end: b, hits: hits.filter(t => t >= a && t <= b).length, on: !c.fault, fault: c.fault }; });
   }
   C.forEach(c => { if (!c.fault && c.end - c.start >= 45 && c.hits >= 20) c.on = false; });

@@ -386,6 +386,43 @@
     return out.filter(function (c) { return c.end - c.start > 1; });
   }
 
+  /*
+   * 映像で決めた区間の終わりを打球音で延ばす（高い位置から撮った動画）: 映像の判定はラリーの最後の打球の直後に区間を閉じがちなので、
+   * 区間の中の最後の打球から、1.5 秒以内の間隔で続く打球をたどり（区間の終わりから 6 秒まで・次の区間の 0.5 秒前まで）、その 2 秒後まで延ばす
+   * 公開の試合 3 本（73 ポイント）: 始まり・終わりとも合う 59 → 62
+   */
+  // 最後の打球から 1.5 秒以内に次の打球があれば区間を延ばす。3 秒以内でも、その間ずっと画面が
+  // ポイント中と同じくらい動いていれば（選手が走っている）ラリーが続いているとみなす
+  function extendEnds(clips, hits, dur, motion) {
+    const GAP = 1.5, GAP_MOVING = 3, POST = 2, MAXX = 6;
+    const tot = function (a, b) {
+      const v = [];
+      if (motion) motion.steps.forEach(function (t, j) { if (t >= a && t <= b) v.push(motion.tot[j]); });
+      return v;
+    };
+    return clips.map(function (c, i) {
+      const nx = clips[i + 1], lim = nx ? nx.start - 0.5 : dur;
+      let last = null;
+      for (let k = 0; k < hits.length; k++) if (hits[k] >= c.start && hits[k] <= c.end) last = hits[k];
+      if (last === null) return c;
+      const core = tot(c.start, c.end).sort(function (a, b) { return a - b; });
+      const med = core.length ? core[core.length >> 1] : Infinity;
+      for (let k = 0; k < hits.length; k++) {
+        const t = hits[k];
+        if (t <= last) continue;
+        if (t >= lim || t - c.end > MAXX) break;
+        const g = t - last;
+        if (g > GAP) {
+          const gap = tot(last + 0.5, t + 1);
+          if (g > GAP_MOVING || !gap.length || Math.min.apply(null, gap) < med) break;
+        }
+        last = t;
+      }
+      const e = Math.min(lim, last + POST);
+      return e > c.end ? Object.assign({}, c, { end: e }) : c;
+    });
+  }
+
   /* 特徴（動き・ヒストグラム・音）から区間と練習かどうかを出す（ブラウザでも Node のテストでも同じ） */
   function fromFeatures(M, Detect, prep, steps, rows) {
     const mot = rows.map(function (r) { return r.mot; });
@@ -399,7 +436,7 @@
     const clips = markFaults(st1, mot1, clips0);
     const alt = alternation(st1, mot1, r1.map(function (r) { return r.hn; }), r1.map(function (r) { return r.hf; }), clips);
     // motion（各時刻の画面全体の動きの量）は、地面近くから撮った動画で打球音と組み合わせるのに使う（Detect.tennisClips の st.motion）
-    return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT, motion: { steps: steps.slice(), tot: mot.map(function (r) { return +r[24].toFixed(4); }) } };
+    return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT, motion: { steps: steps.slice(), tot: mot.map(function (r) { return +r[24].toFixed(4); }), p: Array.from(p, function (x) { return +x.toFixed(3); }) } };
   }
 
   // ---- 動画から（ブラウザ: WebCodecs でキーフレームだけデコード） ----
@@ -598,7 +635,7 @@
   const Play = {
     GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, PRACTICE_MIN_PAIRS: PRACTICE_MIN_PAIRS, SAME_SERVE_GAP: SAME_SERVE_GAP,
     homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
-    predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze, withAudio: withAudio
+    predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze, withAudio: withAudio, extendEnds: extendEnds
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Play;
   else root.Play = Play;
