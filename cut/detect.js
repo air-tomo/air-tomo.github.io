@@ -438,6 +438,30 @@
     });
   }
 
+  const END_VIDEO_PEAK = 0.5, END_VIDEO_LOW = 0.15, END_VIDEO_HOLD_SEC = 3, END_RALLY_GAP_SEC = 3;
+  // ポイントのあと、ボールを拾いに行く間の音（拾うときに打つ・つく音）で区間が延びるのを止める。
+  // 区間の中で映像の判定がはっきりポイントと見たあと、3 秒以上ずっとポイントではないと見ている所の音は使わない（強い打球が 3 秒以内に続いていればラリー中なので切らない）
+  function endByVideo(clips, times, weak, motion, post) {
+    clips.forEach(function (c) {
+      let mx = 0, lastHi = null;
+      motion.steps.forEach(function (t, i) {
+        if (t < c.start || t > c.end) return;
+        mx = Math.max(mx, motion.p[i]);
+        if (motion.p[i] >= END_VIDEO_LOW) lastHi = t;
+      });
+      if (mx < END_VIDEO_PEAK || lastHi === null) return;
+      const cut = lastHi + END_VIDEO_HOLD_SEC;
+      if (cut >= c.end - post) return;
+      // 切る所に、強い打球が続く（打ち合いのリズムがある）ならラリーは続いている
+      const after = times.filter(function (t) { return t > cut && t <= c.end; });
+      for (let i = 1; i < after.length; i++) if (after[i] - after[i - 1] < END_RALLY_GAP_SEC) return;
+      const all = times.concat(weak || []).filter(function (t) { return t >= c.at && t <= cut; });
+      if (!all.length) return;
+      const e = Math.max.apply(null, all) + post;
+      if (e < c.end) c.end = e;
+    });
+  }
+
   function startByMotion(clips, times, motion, pre) {
     const st = motion.steps, tot = motion.tot;
     if (!st || !tot || st.length !== tot.length || st.length < 3) return;
@@ -495,6 +519,7 @@
       trimByMotion(clips, weak, st.motion, prep.duration, Math.min(st.postSec, LOW_POST_SEC));
       startByMotion(clips, hits.times, st.motion, st.preSec);
       if (st.motion.p) startByVideo(clips, hits.times, st.motion, st.preSec);
+      if (st.motion.p) endByVideo(clips, hits.times, weak, st.motion, Math.min(st.postSec, LOW_POST_SEC));
     }
     if (st.weakHits) startByFarServe(clips, hits.times, weakRes, st.preSec);
     clips.forEach(function (c) {
