@@ -338,6 +338,7 @@
     const G = FAULT_GAP_SEC;
     // 間に小さな打球音もない（＝ラリーが続いていない）ときだけ
     const quiet = function (a, b) { return !weak.some(function (w) { return w > a + 0.3 && w < b - 0.3; }); };
+    const quietN = function (a, b) { return weak.filter(function (w) { return w > a + 0.3 && w < b - 0.3; }).length < 3; }; // 間に小さな音が 3 つ以上あればラリーは続いている
     return points.map(function (p) {
       let parts = p.parts;
       const a = { start: p.start, end: p.end, hits: p.hits }, hs = times.filter(function (t) { return t >= a.start - 0.05 && t <= a.end + 0.05; });
@@ -353,7 +354,7 @@
       {
         // 終わりの、3.5 秒以上あけてぽつんと 1 打は、ポイントのあとにボールを相手へ返した音なので外す
         const q1 = parts[parts.length - 1], hl = times.filter(function (t) { return t >= q1.start - 0.05 && t <= q1.end + 0.05; }), n = hl.length;
-        if (n >= 3 && hl[n - 1] - hl[n - 2] >= LONE_GAP_SEC) parts = parts.slice(0, -1).concat([Object.assign({}, q1, { end: hl[n - 2], hits: Math.max(1, q1.hits - 1) })]);
+        if (n >= 3 && hl[n - 1] - hl[n - 2] >= LONE_GAP_SEC && quietN(hl[n - 2], hl[n - 1])) parts = parts.slice(0, -1).concat([Object.assign({}, q1, { end: hl[n - 2], hits: Math.max(1, q1.hits - 1) })]);
       }
       if (parts === p.parts) return p;
       return { start: parts[0].start, end: parts[parts.length - 1].end, hits: parts.reduce(function (n, q) { return n + q.hits; }, 0), parts: parts };
