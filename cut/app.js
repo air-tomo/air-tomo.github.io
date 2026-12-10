@@ -449,6 +449,8 @@
     state.unit = r.unit;
     applyEmpty();
     applyPractice();
+    // 自動で出した区間を覚えておく（修正データの書き出しで、手で直した結果と並べる）
+    state.auto = state.clips.map(function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2), c.on ? 1 : 0]; });
     renderClips();
     checkEmpty();
     if (state.autoPlay) { state.autoPlay = false; setTimeout(playHighlights, 300); }
@@ -1410,6 +1412,42 @@
   }
 
   // 端末に保存して OS の共有画面を開く（アプリ）／共有できるブラウザは共有、それ以外はダウンロード
+  // ---- 修正データの書き出し（切り出しの精度改善用） ----
+  // 自動の区間と手で直した区間、判定に使った数値（音の強さ・画面の動き・映像の判定）だけを JSON にする。
+  // 動画・音声そのものは入れない。送るかどうかは本人が共有シートで決める
+  function correctionData() {
+    const r2 = function (v) { return Math.round(v * 1000) / 1000; };
+    const h = Detect.detectHits(state.prep, 6, 0.3);
+    const m = state.motion;
+    return {
+      kind: 'tennis-replay-corrections', v: 1, made: new Date().toISOString().slice(0, 10),
+      duration: r2(state.prep.duration), low: !!state.courtLow, court: !!state.courtPx, via: state.playVia || '',
+      cut: state.cutKind || 'points',
+      auto: state.auto || [],
+      final: state.clips.map(function (c) { return [r2(c.start), r2(c.end), c.on ? 1 : 0]; }),
+      hits: h.times.map(function (t, i) { return [r2(t), r2(h.strengths[i])]; }),
+      hop: Detect.HOP_SEC, env: Array.from(state.prep.env, function (x) { return Math.round(x * 1e4) / 1e4; }),
+      motion: m ? { steps: m.steps, p: m.p || null, tot: m.tot || null } : null,
+    };
+  }
+  function addPointHere() {
+    const t = $('srcVideo').currentTime || 0, dur = state.info.duration;
+    const c = { start: Math.max(0, t - 3), end: Math.min(dur, t + 8), on: true, hits: null, label: '追加したポイント', detail: '手で追加', added: true };
+    state.clips.push(c);
+    state.clips.sort(function (a, b) { return a.start - b.start; });
+    renderClips();
+    const e = $('clip' + state.clips.indexOf(c));
+    if (e) e.scrollIntoView({ block: 'center' });
+  }
+  if ($('addPointBtn')) $('addPointBtn').addEventListener('click', function () { if (state.prep) addPointHere(); });
+  if ($('fixDataBtn')) $('fixDataBtn').addEventListener('click', async function () {
+    if (!state.prep) return;
+    const name = (state.file ? state.file.name.replace(/\.[^.]+$/, '') : 'match') + '_corrections.json';
+    const f = new File([JSON.stringify(correctionData())], name, { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
+    await shareFile(f, $('fixDataBtn'), a);
+  });
+
   async function shareFile(f, button, fallbackLink) {
     if (window.NativeSave) {      // アプリ（apps/cut-app/native.js）
       const label = button.textContent;
