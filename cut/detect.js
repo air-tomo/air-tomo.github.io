@@ -317,6 +317,12 @@
           out.push({ start: sec.start, end: sec.end, hits: sec.hits, parts: [sec] });
           return;
         }
+        // 小さな打球音がフォルトから次の打球まで切れずに続いていれば、フォルトではなく 1 つのラリー（大きな音を取りこぼしただけ）
+        if (n >= 3 && sec.start - e <= WEAK_GAP_SEC) {
+          const a = { start: f.start, end: sec.end, hits: f.hits + sec.hits, fault: false };
+          out.push({ start: a.start, end: a.end, hits: a.hits, parts: [a] });
+          return;
+        }
       }
       out.push(p);
     });
@@ -338,6 +344,7 @@
     const G = FAULT_GAP_SEC;
     // 間に小さな打球音もない（＝ラリーが続いていない）ときだけ
     const quiet = function (a, b) { return !weak.some(function (w) { return w > a + 0.3 && w < b - 0.3; }); };
+    const quietN = function (a, b) { return weak.filter(function (w) { return w > a + 0.3 && w < b - 0.3; }).length < 3; }; // 間に小さな音が 3 つ以上あればラリーは続いている
     return points.map(function (p) {
       let parts = p.parts;
       const a = { start: p.start, end: p.end, hits: p.hits }, hs = times.filter(function (t) { return t >= a.start - 0.05 && t <= a.end + 0.05; });
@@ -353,7 +360,7 @@
       {
         // 終わりの、3.5 秒以上あけてぽつんと 1 打は、ポイントのあとにボールを相手へ返した音なので外す
         const q1 = parts[parts.length - 1], hl = times.filter(function (t) { return t >= q1.start - 0.05 && t <= q1.end + 0.05; }), n = hl.length;
-        if (n >= 3 && hl[n - 1] - hl[n - 2] >= LONE_GAP_SEC) parts = parts.slice(0, -1).concat([Object.assign({}, q1, { end: hl[n - 2], hits: Math.max(1, q1.hits - 1) })]);
+        if (n >= 3 && hl[n - 1] - hl[n - 2] >= LONE_GAP_SEC && quietN(hl[n - 2], hl[n - 1])) parts = parts.slice(0, -1).concat([Object.assign({}, q1, { end: hl[n - 2], hits: Math.max(1, q1.hits - 1) })]);
       }
       if (parts === p.parts) return p;
       return { start: parts[0].start, end: parts[parts.length - 1].end, hits: parts.reduce(function (n, q) { return n + q.hits; }, 0), parts: parts };
@@ -431,6 +438,31 @@
     });
   }
 
+  const LONE_VIDEO_P = 0.03, LONE_LOUD = 25;
+  const END_VIDEO_PEAK = 0.5, END_VIDEO_LOW = 0.15, END_VIDEO_HOLD_SEC = 3, END_RALLY_GAP_SEC = 3;
+  // ポイントのあと、ボールを拾いに行く間の音（拾うときに打つ・つく音）で区間が延びるのを止める。
+  // 区間の中で映像の判定がはっきりポイントと見たあと、3 秒以上ずっとポイントではないと見ている所の音は使わない（強い打球が 3 秒以内に続いていればラリー中なので切らない）
+  function endByVideo(clips, times, weak, motion, post) {
+    clips.forEach(function (c) {
+      let mx = 0, lastHi = null;
+      motion.steps.forEach(function (t, i) {
+        if (t < c.start || t > c.end) return;
+        mx = Math.max(mx, motion.p[i]);
+        if (motion.p[i] >= END_VIDEO_LOW) lastHi = t;
+      });
+      if (mx < END_VIDEO_PEAK || lastHi === null) return;
+      const cut = lastHi + END_VIDEO_HOLD_SEC;
+      if (cut >= c.end - post) return;
+      // 切る所に、強い打球が続く（打ち合いのリズムがある）ならラリーは続いている
+      const after = times.filter(function (t) { return t > cut && t <= c.end; });
+      for (let i = 1; i < after.length; i++) if (after[i] - after[i - 1] < END_RALLY_GAP_SEC) return;
+      const all = times.concat(weak || []).filter(function (t) { return t >= c.at && t <= cut; });
+      if (!all.length) return;
+      const e = Math.max.apply(null, all) + post;
+      if (e < c.end) c.end = e;
+    });
+  }
+
   function startByMotion(clips, times, motion, pre) {
     const st = motion.steps, tot = motion.tot;
     if (!st || !tot || st.length !== tot.length || st.length < 3) return;
@@ -488,6 +520,7 @@
       trimByMotion(clips, weak, st.motion, prep.duration, Math.min(st.postSec, LOW_POST_SEC));
       startByMotion(clips, hits.times, st.motion, st.preSec);
       if (st.motion.p) startByVideo(clips, hits.times, st.motion, st.preSec);
+      if (st.motion.p) endByVideo(clips, hits.times, weak, st.motion, Math.min(st.postSec, LOW_POST_SEC));
     }
     if (st.weakHits) startByFarServe(clips, hits.times, weakRes, st.preSec);
     clips.forEach(function (c) {
@@ -507,7 +540,16 @@
         c.detail = p.hits + ' 打' + (p.parts.length > 1 ? '（フォルト→セカンドサーブ）' : p.hits === 1 ? '（サーブのみ）' : '');
       }
     });
-    return { clips: clips, count: points.length, unit: 'ポイント', points: points, hitCount: hits.times.length };
+    // 打球が 1 回だけで、映像の判定が最初から最後までポイントではないと見ている区間は外す（誰もいないコートで隣のコートの音、
+    // ポイントの間に歩きながらボールをつく音）。大きな音の 1 打はサーブのことがあるので残す
+    const kept = st.weakHits && st.motion && st.motion.p ? clips.filter(function (c) {
+      if (c.hits !== 1) return true;
+      let mx = 0, loud = 0;
+      st.motion.steps.forEach(function (t, i) { if (t >= c.start && t <= c.end) mx = Math.max(mx, st.motion.p[i]); });
+      hits.times.forEach(function (t, i) { if (t >= c.start && t <= c.end) loud = Math.max(loud, hits.strengths[i]); });
+      return mx >= LONE_VIDEO_P || loud >= LONE_LOUD;
+    }) : clips;
+    return { clips: kept, count: points.length, unit: 'ポイント', points: points, hitCount: hits.times.length };
   }
 
   // ---- 練習動画: サーブ集・ストローク集 ----
