@@ -37,6 +37,17 @@
     return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI;
   }
 
+  /* t0〜t1 のコマの骨格を、点ごとの中央値でまとめる（1 コマのぶれで判定が変わらないように）。t は代表のコマの時刻 */
+  function medianPose(ok, center, t0, t1) {
+    const fs = ok.filter(function (f) { return f.t >= t0 - 1e-6 && f.t <= t1 + 1e-6; });
+    if (fs.length < 2) return center;
+    const med = function (a) { a.sort(function (x, y) { return x - y; }); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+    const p = center.p.map(function (q, k) {
+      return [0, 1, 2].map(function (c) { return med(fs.map(function (f) { return f.p[k][c]; })); });
+    });
+    return { t: center.t, p: p };
+  }
+
   /*
    * 構え・トップ・インパクト・フィニッシュのフレームを選ぶ。impactT は打球音の時刻。
    * あわせて、撮った向き（後方 behind ／ 正面 front）、ボールのある側、右打ち・左打ち（前の腕）を決める
@@ -72,7 +83,9 @@
     // トップ: 前の手首（右打ちは左手首）が一番高いところ。後ろの手首は切り返しで高く見えることがある
     const top = highest(function (f) { return f.p[lead.wr][1]; });
     const finish = near(Math.min(ok[ok.length - 1].t, impactT + 0.8));
-    return { address: address, top: top, impact: impact, finish: finish,
+    // 判定に使う骨格は前後のコマの中央値: 構えは止まっている直前 0.2 秒、ほかは前後 0.03 秒
+    return { address: medianPose(ok, address, address.t - 0.2, address.t), top: medianPose(ok, top, top.t - 0.03, top.t + 0.03),
+      impact: medianPose(ok, impact, impact.t - 0.03, impact.t + 0.03), finish: medianPose(ok, finish, finish.t - 0.03, finish.t + 0.03),
       view: view, ballSide: ballSide, handed: right ? 'right' : 'left', lead: lead, torso: torso };
   }
 
