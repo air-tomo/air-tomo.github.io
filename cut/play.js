@@ -436,7 +436,7 @@
     const clips = markFaults(st1, mot1, clips0);
     const alt = alternation(st1, mot1, r1.map(function (r) { return r.hn; }), r1.map(function (r) { return r.hf; }), clips);
     // motion（各時刻の画面全体の動きの量）は、地面近くから撮った動画で打球音と組み合わせるのに使う（Detect.tennisClips の st.motion）
-    return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT, motion: { steps: steps.slice(), tot: mot.map(function (r) { return +r[24].toFixed(4); }) } };
+    return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT, motion: { steps: steps.slice(), tot: mot.map(function (r) { return +r[24].toFixed(4); }), p: Array.from(p, function (x) { return +x.toFixed(3); }) } };
   }
 
   // ---- 動画から（ブラウザ: WebCodecs でキーフレームだけデコード） ----

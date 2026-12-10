@@ -320,7 +320,7 @@
      終わりのボールつき（0.5 秒ほどの間隔で 4 回以上）も、ポイントのあとの片付けなので外す
      終わりの余白: 最後の打球のあと 2.5 秒まで（高い所からは 3 秒）。最後に間をあけた 1 打（ボールを返す音）も外す
      （34 ポイント: ぴったり 23 → 25 本、終わりが 3 秒以上長いもの 6 → 3 本、途中で切れるものは 0 のまま） */
-  const FAULT_GAP_SEC = 4.5, DRIBBLE_GAP_SEC = 0.55, LONE_GAP_SEC = 3.5, LOW_POST_SEC = 2.5;
+  const FAULT_GAP_SEC = 4.5, DRIBBLE_GAP_SEC = 0.55, LONE_GAP_SEC = 3.5, LOW_POST_SEC = 2.5, FAR_SERVE_STRENGTH = 16;
   function dropFaultServes(points, times, weak) {
     const G = FAULT_GAP_SEC;
     // 間に小さな打球音もない（＝ラリーが続いていない）ときだけ
@@ -377,6 +377,47 @@
      その動き出しに重なる打球音があれば、それがサーブ（音の判定ではサーブ前のボールつきとして落としていた）。そこから始める
      （34 ポイント: ぴったり 26 → 27 本） */
   const START_BACK_SEC = 3, START_MOTION = 0.8;
+  // 奥の選手のサーブは音が小さく、最初の大きな打球より前に落ちる。最初の打球の 1.2〜3.5 秒前に
+  // はっきりした小さな打球音（強さ 16 以上）があり、その 1 秒前に音がなければ（ボールつきではない）、
+  // そこまで 2 打までさかのぼって始める
+  function startByFarServe(clips, times, weak, pre) {
+    const w = weak.times.filter(function (t, i) { return weak.strengths[i] >= FAR_SERVE_STRENGTH; });
+    clips.forEach(function (c, k) {
+      const prev = k ? clips[k - 1].end : -Infinity;
+      const first = times.find(function (t) { return t >= c.start - 0.01 && t <= c.end; });
+      if (first === undefined) return;
+      let cur = first;
+      for (let step = 0; step < 2; step++) {
+        const cand = w.filter(function (t) { return t < cur - 1.2 && t >= cur - 3.5 && t > prev + 1; });
+        if (!cand.length) break;
+        const t = cand[cand.length - 1];
+        if (weak.times.some(function (u) { return u < t && u > t - 1; })) break;
+        cur = t;
+      }
+      const s = Math.max(prev, cur - Math.min(pre, 1.5));
+      if (cur < first && s < c.start) { c.start = s; c.at = cur; }
+    });
+  }
+
+  // 区間の頭 3 秒以上、映像のモデルがポイントではないと見ていて（0.05 未満）、そのあとはっきりポイントと
+  // 見ている（0.3 以上）なら、頭はサーブ前の歩き・ボールつきかフォルト。映像が上がる 2.5 秒前より後の
+  // 最初の打球から始める（映像は 1 秒遅れ）
+  function startByVideo(clips, times, motion, pre) {
+    clips.forEach(function (c) {
+      let mx = 0, rise = null;
+      motion.steps.forEach(function (t, i) {
+        if (t < c.start || t > c.end + 1) return;
+        mx = Math.max(mx, motion.p[i]);
+        if (rise === null && motion.p[i] >= 0.05) rise = t;
+      });
+      if (mx < 0.3 || rise === null || rise - c.start < 3) return;
+      const h = times.filter(function (t) { return t >= rise - 2.5 && t < c.end; });
+      if (!h.length) return;
+      const s = h[0] - Math.min(pre, 1.5);
+      if (s > c.start) { c.start = s; c.at = h[0]; }
+    });
+  }
+
   function startByMotion(clips, times, motion, pre) {
     const st = motion.steps, tot = motion.tot;
     if (!st || !tot || st.length !== tot.length || st.length < 3) return;
@@ -405,7 +446,8 @@
     });
     let points = findPoints(hits.times, hits.strengths, st, levels);
     // 低い位置から撮った動画だけ（高い所からの公開の試合動画では、隣のコートの音でラリーが伸びすぎる: 音だけの正解 28 → 14 / 74）
-    const weak = st.weakHits ? detectHits(prep, Math.min(10, st.sensitivity + 3), HIT_MIN_GAP_SEC).times : null;
+    const weakRes = st.weakHits ? detectHits(prep, Math.min(10, st.sensitivity + 3), HIT_MIN_GAP_SEC) : null;
+    const weak = weakRes ? weakRes.times : null;
     if (st.weakHits) points = dropFaultServes(extendWithWeakHits(points, weak), hits.times, weak);
     const clips = [];
     points.forEach(function (p, pi) {
@@ -432,7 +474,9 @@
     if (st.weakHits && st.motion) {
       trimByMotion(clips, weak, st.motion, prep.duration, Math.min(st.postSec, LOW_POST_SEC));
       startByMotion(clips, hits.times, st.motion, st.preSec);
+      if (st.motion.p) startByVideo(clips, hits.times, st.motion, st.preSec);
     }
+    if (st.weakHits) startByFarServe(clips, hits.times, weakRes, st.preSec);
     clips.forEach(function (c) {
       const first = c.members[0], last = c.members[c.members.length - 1];
       const p = points[first[0]];
