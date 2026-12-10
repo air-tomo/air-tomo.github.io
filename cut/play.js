@@ -419,8 +419,23 @@
         last = t;
       }
       const e = Math.min(lim, last + POST);
-      return e > c.end ? Object.assign({}, c, { end: e }) : c;
+      return trimEnd(e > c.end ? Object.assign({}, c, { end: e }) : c, hits, motion, POST);
     });
+  }
+  // 打球が 3 秒以上途切れ、そのあと区間の終わりまで映像のモデルがはっきりポイントと見ていない（0.6 未満）なら、
+  // ポイントは途切れる前の打球で終わっていて、残りはボール出しや歩き。そこで切る
+  function trimEnd(c, hits, motion, post) {
+    if (!motion || !motion.p) return c;
+    const hs = hits.filter(function (t) { return t >= c.start && t <= c.end; });
+    if (hs.length < 3) return c;
+    for (let k = 1; k < hs.length; k++) {
+      if (hs[k] - hs[k - 1] < 3) continue;
+      let mx = 0;
+      motion.steps.forEach(function (t, i) { if (t >= hs[k - 1] + 1.5 && t <= c.end) mx = Math.max(mx, motion.p[i]); });
+      const e = hs[k - 1] + post;
+      return mx < 0.6 && e < c.end ? Object.assign({}, c, { end: e }) : c;
+    }
+    return c;
   }
 
   /* 特徴（動き・ヒストグラム・音）から区間と練習かどうかを出す（ブラウザでも Node のテストでも同じ） */
