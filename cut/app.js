@@ -959,7 +959,7 @@
     const detail = el('small');
     const updateDetail = function () {
       detail.textContent = (c.empty ? '人の動きなし（外しました）・' : '') + (c.practice ? (c.practiceKind || 'サーブ練習') + '（外しました）・' : '') + c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end) +
-        (c.trace ? (c.trace.track.length ? '・球筋あり' : '・球筋なし') : '');
+        (c.trace ? (c.trace.track.length ? '・球筋あり' : '・球筋なし') : '') + formBadge(c);
     };
     updateDetail();
     what.appendChild(detail);
@@ -1800,12 +1800,70 @@
   }
 
   const PHASE_NAMES = { address: '構え', top: 'トップ', impact: 'インパクト', finish: 'フィニッシュ' };
+  // スイング一覧に出すフォームチェックの結果（× と △ の数）
+  function formBadge(c) {
+    if (!c.form) return c.formFailed ? '・フォーム調べられず' : '';
+    const items = c.form.result.items;
+    const ng = items.filter(function (it) { return it.level === 'ng'; }).length, wn = items.filter(function (it) { return it.level === 'warn'; }).length;
+    return '・フォーム ' + (ng || wn ? [ng ? '×' + ng : '', wn ? '△' + wn : ''].filter(Boolean).join(' ') : 'すべて○');
+  }
+  let formShown = null;   // 詳細を出しているスイング
+
+  // 1 スイングの結果を 1 枚の画像にする（4 場面＋○×の一覧）。写真に保存・LINE などで送れる
+  function formImage(c) {
+    const fc = c.form, sh = fc.shots, cw = sh[0].canvas.width, chh = sh[0].canvas.height;
+    const W = cw * 2 + 30, pad = 10, lineH = 30;
+    const g0 = document.createElement('canvas').getContext('2d');
+    g0.font = '20px sans-serif';
+    // 一覧の行を、画像の幅で折り返す
+    const lines = [];
+    fc.result.items.forEach(function (it) {
+      const head = (it.level === 'ok' ? '○ ' : it.level === 'warn' ? '△ ' : '× ') + it.name + '：';
+      let cur = head;
+      Array.from(it.message).forEach(function (ch) {
+        if (g0.measureText(cur + ch).width > W - 2 * pad) { lines.push({ t: cur, level: it.level }); cur = '　'; }
+        cur += ch;
+      });
+      lines.push({ t: cur, level: it.level });
+    });
+    const H = 56 + (chh + 34) * 2 + lines.length * lineH + 64;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#111'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#fff'; g.font = 'bold 24px sans-serif';
+    g.fillText('フォームチェック・' + c.label + '（' + viewName(fc.result) + '）', pad, 36);
+    sh.forEach(function (s, k) {
+      const x = pad + (k % 2) * (cw + 10), y = 56 + Math.floor(k / 2) * (chh + 34);
+      g.drawImage(s.canvas, x, y);
+      g.fillStyle = '#bbb'; g.font = '18px sans-serif';
+      g.fillText(PHASE_NAMES[s.which], x + 4, y + chh + 24);
+    });
+    let y = 56 + (chh + 34) * 2 + 16;
+    g.font = '20px sans-serif';
+    lines.forEach(function (l) {
+      g.fillStyle = l.level === 'ok' ? '#7fdc9a' : l.level === 'warn' ? '#f2c14e' : '#ff8a80';
+      g.fillText(l.t, pad, y + 20); y += lineH;
+    });
+    g.fillStyle = '#777'; g.font = '16px sans-serif';
+    g.fillText('緑: 構えを基準にした理想の位置　黄: 実際の骨格　Golf Replay', pad, H - 14);
+    return cv;
+  }
+  $('formShare').addEventListener('click', async function () {
+    if (!formShown || !formShown.form) return;
+    const cv = formImage(formShown);
+    const blob = await new Promise(function (ok) { cv.toBlob(ok, 'image/jpeg', 0.92); });
+    const f = new File([blob], (state.file ? state.file.name.replace(/\.[^.]+$/, '') : 'golf') + '_form.jpg', { type: 'image/jpeg' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
+    await shareFile(f, $('formShare'), a);
+  });
   let formList = [];   // まとめに並べるスイング（clips の番号）
   function viewName(r) { return (r.view === 'behind' ? '後方から' : '正面から') + '・' + (r.handed === 'left' ? '左打ち' : '右打ち'); }
 
   // 1 スイングの詳細: 4 場面の画像と ○× の一覧
   function showFormDetail(c) {
     const fc = c.form;
+    formShown = c;
+    $('formShare').hidden = false;
     $('formSummaryBox').hidden = true;
     $('formDetailBox').hidden = false;
     $('formBack').hidden = formList.length < 2;
@@ -1835,6 +1893,8 @@
   // まとめ: チェックごとに、外れたスイングの数（多い順）と、スイングの一覧
   function showFormSummary() {
     const done = formList.map(function (i) { return state.clips[i]; }).filter(function (c) { return c.form; });
+    formShown = null;
+    $('formShare').hidden = true;
     $('formSummaryBox').hidden = false;
     $('formDetailBox').hidden = true;
     const stats = {};
@@ -1914,6 +1974,7 @@
       releaseWake();
       show('stepReview');
     }
+    renderClips();   // 一覧に結果の印を出す
     const ok = formList.filter(function (i) { return state.clips[i].form; });
     if (!ok.length) {
       const why = formList.map(function (i) { return state.clips[i].formFailed; }).filter(Boolean)[0] || '';
