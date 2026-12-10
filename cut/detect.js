@@ -438,6 +438,7 @@
     });
   }
 
+  const LONE_VIDEO_P = 0.03, LONE_LOUD = 25;
   const END_VIDEO_PEAK = 0.5, END_VIDEO_LOW = 0.15, END_VIDEO_HOLD_SEC = 3, END_RALLY_GAP_SEC = 3;
   // ポイントのあと、ボールを拾いに行く間の音（拾うときに打つ・つく音）で区間が延びるのを止める。
   // 区間の中で映像の判定がはっきりポイントと見たあと、3 秒以上ずっとポイントではないと見ている所の音は使わない（強い打球が 3 秒以内に続いていればラリー中なので切らない）
@@ -539,7 +540,16 @@
         c.detail = p.hits + ' 打' + (p.parts.length > 1 ? '（フォルト→セカンドサーブ）' : p.hits === 1 ? '（サーブのみ）' : '');
       }
     });
-    return { clips: clips, count: points.length, unit: 'ポイント', points: points, hitCount: hits.times.length };
+    // 打球が 1 回だけで、映像の判定が最初から最後までポイントではないと見ている区間は外す（誰もいないコートで隣のコートの音、
+    // ポイントの間に歩きながらボールをつく音）。大きな音の 1 打はサーブのことがあるので残す
+    const kept = st.weakHits && st.motion && st.motion.p ? clips.filter(function (c) {
+      if (c.hits !== 1) return true;
+      let mx = 0, loud = 0;
+      st.motion.steps.forEach(function (t, i) { if (t >= c.start && t <= c.end) mx = Math.max(mx, st.motion.p[i]); });
+      hits.times.forEach(function (t, i) { if (t >= c.start && t <= c.end) loud = Math.max(loud, hits.strengths[i]); });
+      return mx >= LONE_VIDEO_P || loud >= LONE_LOUD;
+    }) : clips;
+    return { clips: kept, count: points.length, unit: 'ポイント', points: points, hitCount: hits.times.length };
   }
 
   // ---- 練習動画: サーブ集・ストローク集 ----
