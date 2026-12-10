@@ -96,6 +96,15 @@
    */
   function grade(over) { return over <= 1 ? 'ok' : over <= 1.25 ? 'warn' : 'ng'; }
 
+  // 外れたときの練習方法（レッスンで一般的なもの）
+  const DRILLS = {
+    headUp: '練習: 構えたときの頭の高さに目印（帽子のつばの先など）を決め、インパクトまでその高さのまま振る。ハーフスイングから',
+    headSide: '練習: 頭の位置を動かさないよう、ボールの少し後ろを見たまま打つ。ハーフスイングで、フィニッシュまで顔を残す',
+    spine: '練習: お尻の後ろに椅子やゴルフバッグを置き、お尻を付けたまま振る（前傾が起きると離れる）',
+    hip: '練習: お尻のすぐ後ろに椅子やゴルフバッグを置き、インパクトでお尻が離れないように振る（壁ドリル）',
+    arm: '練習: 左手だけでクラブを持ち、ひじを伸ばしたまま肩の高さまで上げる素振り。慣れたら両手で',
+  };
+
   function check(ph) {
     const A = ph.address.p, I = ph.impact.p, T = ph.top.p;
     const torso = ph.torso, ballSide = ph.ballSide, view = ph.view, L = ph.lead;
@@ -104,7 +113,8 @@
     const pct = function (x) { return Math.round(x * 100); };
     const add = function (id, name, value, level, okMsg, badMsg) {
       out.push({ id: id, name: name, value: value, level: level, ok: level === 'ok',
-        message: level === 'ok' ? okMsg : (level === 'warn' ? '目安ぎりぎりです。' : '') + badMsg });
+        message: level === 'ok' ? okMsg : (level === 'warn' ? '目安ぎりぎりです。' : '') + badMsg,
+        drill: level === 'ok' ? null : DRILLS[id] });
     };
 
     const hA = head(A), hI = head(I);

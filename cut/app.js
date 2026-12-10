@@ -1823,6 +1823,7 @@
       const txt = el('span');
       txt.appendChild(el('b', '', it.name));
       txt.appendChild(document.createTextNode(it.message));
+      if (it.drill) txt.appendChild(el('small', 'drill', it.drill.replace('左手', fc.result.handed === 'left' ? '右手' : '左手')));
       li.appendChild(txt);
       list.appendChild(li);
     });
@@ -1839,7 +1840,8 @@
     const stats = {};
     done.forEach(function (c) {
       c.form.result.items.forEach(function (it) {
-        const s = stats[it.id] || (stats[it.id] = { name: it.name, ng: 0, warn: 0, n: 0, msg: null });
+        const s = stats[it.id] || (stats[it.id] = { name: it.name, ng: 0, warn: 0, n: 0, msg: null, drill: it.drill });
+        if (!s.drill) s.drill = it.drill;
         s.n++;
         if (it.level === 'ng') { s.ng++; s.msg = it.message.replace(/^目安ぎりぎりです。/, ''); }
         else if (it.level === 'warn') { s.warn++; if (!s.msg) s.msg = it.message.replace(/^目安ぎりぎりです。/, ''); }
@@ -1856,6 +1858,7 @@
       const counts = [s.ng ? '× ' + s.ng : '', s.warn ? '△ ' + s.warn : ''].filter(Boolean).join('・');
       txt.appendChild(el('b', '', s.name + '　' + (counts ? s.n + ' 回中 ' + counts : 'すべて ○')));
       if (s.msg) txt.appendChild(document.createTextNode(s.msg.replace(/（[^）]*）/g, '')));
+      if (level !== 'ok' && s.drill) txt.appendChild(el('small', 'drill', s.drill));
       li.appendChild(txt);
       sum.appendChild(li);
     });
