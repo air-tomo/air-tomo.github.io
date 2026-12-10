@@ -137,24 +137,32 @@ public final class OverlayRenderer {
                 }
                 text(g, b.call == "NET" ? "ネット" : b.call, at: P(b.u + 22, b.v - 30), size: 34 * S, weight: "W9", fill: col, right: false, stroke: CGColor(gray: 0, alpha: 0.85), sw: 6 * S)
             }
-            // 左下: コートの図と、このラリーの落下点
-            let PW = 170 * s, PH = 340 * s, M = 18 * s, x0 = 24 * s, y0 = Double(H) - PH - 24 * s
-            func mc(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x0 + M + (x + HALF_D) / (2 * HALF_D) * (PW - 2 * M), y: y0 + PH - M - y / L * (PH - 2 * M)) }
+            // 右上: コートを上から見た図と、このラリーの落下点（IN は塗り、OUT は輪。いま落ちた所は大きく）
+            let PW = 210 * s, PH = 400 * s, M = 20 * s, HEAD = 40 * s, x0 = Double(W) - PW - 24 * s, y0 = 24 * s
+            func mc(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x0 + M + (x + HALF_D) / (2 * HALF_D) * (PW - 2 * M), y: y0 + PH - M - y / L * (PH - HEAD - 2 * M)) }
             g.setFillColor(CGColor(red: 10 / 255, green: 13 / 255, blue: 11 / 255, alpha: 0.82))
-            g.addPath(CGPath(roundedRect: CGRect(x: x0, y: y0, width: PW, height: PH), cornerWidth: 14 * S, cornerHeight: 14 * S, transform: nil)); g.fillPath()
+            g.addPath(CGPath(roundedRect: CGRect(x: x0, y: y0, width: PW, height: PH), cornerWidth: 16 * S, cornerHeight: 16 * S, transform: nil)); g.fillPath()
+            let c0 = mc(-HALF_D, L), c1 = mc(HALF_D, 0)
+            g.setFillColor(CGColor(red: 46 / 255, green: 110 / 255, blue: 70 / 255, alpha: 0.55)); g.fill(CGRect(x: c0.x, y: c0.y, width: c1.x - c0.x, height: c1.y - c0.y))
             g.setStrokeColor(CGColor(red: 235 / 255, green: 240 / 255, blue: 235 / 255, alpha: 0.9)); g.setLineWidth(2 * S)
             let lines: [[Double]] = [[-HALF_D, 0, HALF_D, 0], [-HALF_D, L, HALF_D, L], [-HALF_D, 0, -HALF_D, L], [HALF_D, 0, HALF_D, L], [-HALF_S, 0, -HALF_S, L], [HALF_S, 0, HALF_S, L],
                                      [-HALF_S, 5.485, HALF_S, 5.485], [-HALF_S, 18.285, HALF_S, 18.285], [0, 5.485, 0, 18.285]]
             for l in lines { g.move(to: mc(l[0], l[1])); g.addLine(to: mc(l[2], l[3])); g.strokePath() }
             g.setLineWidth(3 * S); g.move(to: mc(-5.9, NET_Y)); g.addLine(to: mc(5.9, NET_Y)); g.strokePath()
+            var nIn = 0, nOut = 0
             for b in seg.bounces where b.t <= t {
+                if b.call == "IN" { nIn += 1 } else { nOut += 1 }
                 let p = mc(max(-6, min(6, b.x)), max(-1.5, min(25, b.y)))
-                let r = CGRect(x: p.x - 6 * S, y: p.y - 6 * S, width: 12 * S, height: 12 * S)
+                let fresh = t - b.t < 1.5, rr = (fresh ? 10 : 6) * S
+                let r = CGRect(x: p.x - rr, y: p.y - rr, width: 2 * rr, height: 2 * rr)
                 if b.call == "IN" { g.setFillColor(lime); g.fillEllipse(in: r) } else { g.setStrokeColor(orange); g.setLineWidth(3 * S); g.strokeEllipse(in: r) }
+                if fresh { g.setStrokeColor(CGColor(gray: 1, alpha: 1)); g.setLineWidth(2 * S); g.strokeEllipse(in: r.insetBy(dx: -4 * S, dy: -4 * S)) }
             }
+            text(g, "IN \(nIn)", at: CGPoint(x: x0 + 16 * s, y: y0 + 30 * s), size: 24 * S, weight: "W9", fill: lime, right: false, stroke: CGColor(gray: 0, alpha: 0), sw: 0)
+            text(g, "OUT \(nOut)", at: CGPoint(x: x0 + PW - 16 * s, y: y0 + 30 * s), size: 24 * S, weight: "W9", fill: orange, right: true, stroke: CGColor(gray: 0, alpha: 0), sw: 0)
         }
-        // 右上: アプリ名
-        text(g, "TENNIS REPLAY", at: CGPoint(x: Double(W) - 24 * s, y: 44 * s), size: 24 * S, weight: "W8", fill: CGColor(gray: 1, alpha: 1), right: true, stroke: CGColor(gray: 0, alpha: 0.6), sw: 4 * S)
+        // 右下: アプリ名（右上はコートの図）
+        text(g, "TENNIS REPLAY", at: CGPoint(x: Double(W) - 24 * s, y: Double(H) - 24 * s), size: 22 * S, weight: "W8", fill: CGColor(gray: 1, alpha: 1), right: true, stroke: CGColor(gray: 0, alpha: 0.6), sw: 4 * S)
         guard let img = g.makeImage() else { return nil }
         return CIImage(cgImage: img)
     }

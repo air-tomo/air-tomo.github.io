@@ -144,6 +144,8 @@
   .native-app .web-only, .native-app #downloadLink, .native-app #shareDl { display: none; }
   body:not(.mode-tennis) .tennis-only { display: none; }
   body.mode-tennis .golf-only { display: none; }
+  /* テニスは落下点・IN/OUT つきを先に。そのままの書き出しは控えめに */
+  body.mode-tennis #exportBtn { background: transparent; color: var(--text); border: 1.5px solid var(--off); margin-top: 10px; }
   .pick { padding: 4px 0 18px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
   button.file-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 64px; border: 0; border-radius: 32px; background: var(--accent); color: var(--accent-text); font-size: 1.05rem; font-weight: 900; padding: 10px 20px; cursor: pointer; word-break: break-all; }
   button.file-btn::before { content: "＋"; font-weight: 900; }
@@ -489,8 +491,8 @@
     </details>
     <div class="bottom">
       <div class="inner">
+        <button type="button" class="primary tennis-only" id="trackBtn">落下点・IN/OUT つきで書き出す</button>
         <button type="button" class="primary" id="exportBtn">書き出す</button>
-        <button type="button" class="secondary tennis-only" id="trackBtn">球の軌道・IN/OUT つきで書き出す（β）</button>
       </div>
     </div>
   </section>
@@ -532,10 +534,11 @@
 
 <div class="sheet-back" id="trackSheet" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="trackTitle">
-    <h2 id="trackTitle">球の軌道・IN/OUT つき動画（β）</h2>
+    <h2 id="trackTitle">落下点・IN/OUT つき動画</h2>
+    <p class="hint">球の軌道と、落ちた所の IN／OUT を映像に描き、右上にコートを上から見た図（落下点と IN／OUT の数）を出します。判定は試作の段階です。</p>
     <ul class="track-pick">
-      <li><label><input type="radio" name="trackScope" value="top" checked> 長いラリー 上位 3 本</label></li>
-      <li><label><input type="radio" name="trackScope" value="all"> 選んだポイント全部<br><span class="hint">本数が多いと時間がかかります</span></label></li>
+      <li><label><input type="radio" name="trackScope" value="top"> 長いラリー 上位 3 本</label></li>
+      <li><label><input type="radio" name="trackScope" value="all" checked> 選んだポイント全部<br><span class="hint">本数が多いと時間がかかります</span></label></li>
     </ul>
     <button type="button" class="primary" id="trackGo">作る</button>
     <button type="button" class="link" id="trackClose">閉じる</button>

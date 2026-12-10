@@ -195,7 +195,7 @@
       ctx.strokeStyle = LIME; ctx.lineWidth = 4 * s;
       ctx.beginPath(); ctx.arc(cur[1] * s, cur[2] * s, 11 * s, 0, Math.PI * 2); ctx.stroke();
     }
-    if (!court) return drawBrand(ctx, s, W);     // コートが分からないときは軌道だけ
+    if (!court) return drawBrand(ctx, s, W, H);     // コートが分からないときは軌道だけ
     // バウンド: コート上の輪と IN / OUT（1.5 秒）
     seg.bounces.forEach(function (b) {
       if (!(b.t <= t && t < b.t + 1.5)) return;
@@ -211,30 +211,39 @@
       ctx.lineWidth = 6 * s; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(label, b.u * s + 22 * s, b.v * s - 30 * s);
       ctx.fillStyle = col; ctx.fillText(label, b.u * s + 22 * s, b.v * s - 30 * s);
     });
-    // 左下: コートの図と、このラリーの落下点
-    const PW = 170 * s, PH = 340 * s, M = 18 * s, x0 = 24 * s, y0 = H - PH - 24 * s;
-    const mc = function (x, y) { return [x0 + M + (x + HALF_D) / (2 * HALF_D) * (PW - 2 * M), y0 + PH - M - y / L * (PH - 2 * M)]; };
+    // 右上: コートを上から見た図と、このラリーの落下点（IN は塗り、OUT は輪。いま落ちた所は大きく）
+    const PW = 210 * s, PH = 400 * s, M = 20 * s, x0 = W - PW - 24 * s, y0 = 24 * s, HEAD = 40 * s;
+    const mc = function (x, y) { return [x0 + M + (x + HALF_D) / (2 * HALF_D) * (PW - 2 * M), y0 + HEAD + PH - HEAD - M - y / L * (PH - HEAD - 2 * M)]; };
     ctx.fillStyle = 'rgba(10,13,11,.82)';
-    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y0, PW, PH, 14 * s); else ctx.rect(x0, y0, PW, PH); ctx.fill();
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y0, PW, PH, 16 * s); else ctx.rect(x0, y0, PW, PH); ctx.fill();
+    ctx.fillStyle = 'rgba(46,110,70,.55)';
+    const c0 = mc(-HALF_D, L), c1 = mc(HALF_D, 0); ctx.fillRect(c0[0], c0[1], c1[0] - c0[0], c1[1] - c0[1]);
     ctx.strokeStyle = 'rgba(235,240,235,.9)'; ctx.lineWidth = 2 * s;
     [[-HALF_D, 0, HALF_D, 0], [-HALF_D, L, HALF_D, L], [-HALF_D, 0, -HALF_D, L], [HALF_D, 0, HALF_D, L], [-HALF_S, 0, -HALF_S, L], [HALF_S, 0, HALF_S, L],
       [-HALF_S, 5.485, HALF_S, 5.485], [-HALF_S, 18.285, HALF_S, 18.285], [0, 5.485, 0, 18.285]].forEach(function (l) {
       const p = mc(l[0], l[1]), q = mc(l[2], l[3]); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
     });
     ctx.lineWidth = 3 * s; const n0 = mc(-5.9, NET_Y), n1 = mc(5.9, NET_Y); ctx.beginPath(); ctx.moveTo(n0[0], n0[1]); ctx.lineTo(n1[0], n1[1]); ctx.stroke();
+    let nIn = 0, nOut = 0;
     seg.bounces.forEach(function (b) {
       if (b.t > t) return;
+      if (b.call === 'IN') nIn++; else nOut++;
       const p = mc(Math.max(-6, Math.min(6, b.x)), Math.max(-1.5, Math.min(25, b.y)));
-      ctx.beginPath(); ctx.arc(p[0], p[1], 6 * s, 0, Math.PI * 2);
+      const fresh = t - b.t < 1.5, r = (fresh ? 10 : 6) * s;
+      ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
       if (b.call === 'IN') { ctx.fillStyle = LIME; ctx.fill(); } else { ctx.strokeStyle = ORANGE; ctx.lineWidth = 3 * s; ctx.stroke(); }
+      if (fresh) { ctx.strokeStyle = WHITE; ctx.lineWidth = 2 * s; ctx.beginPath(); ctx.arc(p[0], p[1], r + 4 * s, 0, Math.PI * 2); ctx.stroke(); }
     });
-    drawBrand(ctx, s, W);
+    ctx.font = '900 ' + Math.round(24 * s) + 'px "Hiragino Sans", "Noto Sans JP", sans-serif';
+    ctx.fillStyle = LIME; ctx.fillText('IN ' + nIn, x0 + 16 * s, y0 + 30 * s);
+    ctx.textAlign = 'right'; ctx.fillStyle = ORANGE; ctx.fillText('OUT ' + nOut, x0 + PW - 16 * s, y0 + 30 * s); ctx.textAlign = 'left';
+    drawBrand(ctx, s, W, H);
   }
-  // 右上: アプリ名
-  function drawBrand(ctx, s, W) {
-    ctx.font = '800 ' + Math.round(24 * s) + 'px "Hiragino Sans", "Noto Sans JP", sans-serif';
+  // 右下: アプリ名（右上はコートの図）
+  function drawBrand(ctx, s, W, H) {
+    ctx.font = '800 ' + Math.round(22 * s) + 'px "Hiragino Sans", "Noto Sans JP", sans-serif';
     ctx.textAlign = 'right'; ctx.fillStyle = WHITE; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 4 * s;
-    ctx.strokeText('TENNIS REPLAY', W - 24 * s, 44 * s); ctx.fillText('TENNIS REPLAY', W - 24 * s, 44 * s);
+    ctx.strokeText('TENNIS REPLAY', W - 24 * s, H - 24 * s); ctx.fillText('TENNIS REPLAY', W - 24 * s, H - 24 * s);
     ctx.textAlign = 'left';
   }
 
