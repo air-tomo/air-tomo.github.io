@@ -66,7 +66,7 @@ async function run(page, pick) {
   const b = await chromium.launch();
   try {
     // 1) ふつうのファイル選択（ガイドが出る → 「動画を選ぶ」）
-    let page = await b.newPage({ viewport: { width: 390, height: 844 } });
+    let page = await b.newPage({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
     let guideShown = false;
     let r = await run(page, async (p) => {
       await p.click('#fileLabel');
@@ -106,6 +106,17 @@ async function run(page, pick) {
     await page.waitForSelector('#stepReview:not([hidden]), #error:not([hidden])', { timeout: 60000 });
     const lab2 = (await page.isVisible('#stepReview')) ? await page.textContent('#exportBtn') : await page.textContent('#error');
     check('reopen saved match (pick again)', /（3 本/.test(lab2), lab2.trim());
+    // 抜けたポイントを手で足し、1 本外して、直した結果（修正データ）を書き出す
+    await page.evaluate(() => { document.getElementById('settingsBox').open = true; document.getElementById('srcVideo').currentTime = 36; });
+    await page.waitForTimeout(300);
+    await page.click('#addPointBtn');
+    const nAdd = await page.locator('#clips li.clip').count();
+    await page.locator('#clips li.clip input.tick').first().uncheck();
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#fixDataBtn')]);
+    const fix = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+    check('add point + export corrections', nAdd === 4 && fix.kind === 'tennis-replay-corrections' && fix.auto.length === 3 && fix.final.length === 4 &&
+      fix.final.filter((x) => !x[2]).length === 1 && fix.hits.length >= 15 && fix.env.length > 1000,
+      'clips ' + nAdd + '・auto ' + fix.auto.length + '・final ' + fix.final.length + '・hits ' + fix.hits.length + '・env ' + fix.env.length);
     await page.close();
 
     // 2) iOS アプリと同じ URL 読み（MP4.urlFile、Range で少しずつ）
