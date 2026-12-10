@@ -461,8 +461,9 @@
     const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times, dur = state.prep.duration;
     let k = 0;
     // 地面近くから撮った動画は映像のモデル（高い位置からの動画で学習）が取りこぼすので、打球音で補う（cut/play.js withAudio）
-    const src = state.courtLow && Play.withAudio ? Play.withAudio(pl.clips, hits, Detect.tennisClips(state.prep, st).clips, dur)
-      : Play.extendEnds ? Play.extendEnds(pl.clips, hits, dur, state.motion) : pl.clips;
+    // 高い位置からの動画は映像の区間をそのまま使う。終わりを打球音と動きで延ばす処理（Play.extendEnds）は、
+    // 学習に使っていない公開の試合 11 本（228 ポイント）で厳しい採点 184 → 170 と下がったので使わない
+    const src = state.courtLow && Play.withAudio ? Play.withAudio(pl.clips, hits, Detect.tennisClips(state.prep, st).clips, dur) : pl.clips;
     const clips = src.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
