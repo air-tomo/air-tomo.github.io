@@ -420,7 +420,7 @@
       '映像を読めなかったため、打球音だけで切り出しています。';
   }
   // 高い位置からの動画: 映像で決めた区間の最後 10 秒で球を追い、球が速く飛んでいた最後の時刻を覚えておく（playClips で終わりを詰める）。
-  // 終わりが 4〜7 秒遅れる区間が多かった。学習に使っていない公開の試合で厳しい採点 184 → 191 / 228（tests/public/play/README.md）
+  // 終わりが 4〜7 秒遅れる区間が多かった。学習に使っていない公開の試合で厳しい採点 184 → 195 / 228（tests/public/play/README.md）
   async function refineEndsByBall(onProgress) {
     if (!state.play || state.courtLow || !state.courtPx || state.mode !== 'tennis') return;
     const cs = state.play.clips.filter(function (c) { return !c.fault; });
