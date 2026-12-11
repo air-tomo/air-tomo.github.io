@@ -19,7 +19,9 @@ def blob(heat, thr):
 def main():
     vid, out = sys.argv[1], sys.argv[2]; corners = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else None
     c = crop_from_corners(corners); IW, IH = c['w'] // 2, c['h'] // 2
-    s = ort.InferenceSession(M, providers=['CPUExecutionProvider'])
+    so = ort.SessionOptions(); th = int(os.environ.get('THREADS', '0'))
+    if th: so.intra_op_num_threads = th; so.inter_op_num_threads = 1
+    s = ort.InferenceSession(M, so, providers=['CPUExecutionProvider'])
     p = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-i', vid, '-vf', f"fps={FPS},crop={c['w']}:{c['h']}:{c['x']}:{c['y']},scale={IW}:{IH}",
                           '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], stdout=subprocess.PIPE)
     buf, hist, res, n = [], [], [], 0
