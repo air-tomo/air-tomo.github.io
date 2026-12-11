@@ -26,6 +26,7 @@ def main():
                           '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], stdout=subprocess.PIPE)
     buf, hist, res, n = [], [], [], 0
     SEL = os.environ.get('SEL', 'near'); DMAX = float(os.environ.get('DMAX', '40')); EVERY = int(os.environ.get('EVERY', '1'))  # app: 2 (15fps)
+    LOST = int(os.environ.get('LOST', '1')); lost = 0  # app: full-frame search only every 3rd step while lost
     def det(f0, f1, f2, x0, y0, w, h, pred=None):
         inp = np.concatenate([f[y0:y0 + h, x0:x0 + w].transpose(2, 0, 1) for f in (f0, f1, f2)], 0)[None].astype(np.float32) / 255
         heat = s.run(None, {'frames': inp})[0].reshape(h, w)
@@ -53,7 +54,10 @@ def main():
             px, py = b[1] + vx * k, b[2] + vy * k
             x0 = round(min(max(px - RW / 2, 0), IW - RW)); y0 = round(min(max(py - RH / 2, 0), IH - RH))
             pos = det(buf[2], buf[1], buf[0], x0, y0, RW, RH, (px, py))
-        if pos is None: pos = det(buf[2], buf[1], buf[0], 0, 0, IW, IH, (px, py) if recent else None)
+        if pos is None:
+            lost += 1
+            if recent or lost % LOST == 1 or LOST == 1: pos = det(buf[2], buf[1], buf[0], 0, 0, IW, IH, (px, py) if recent else None)
+        if pos is not None: lost = 0
         if pos is not None: hist.append((i, pos[0], pos[1]))
         res.append([round(t, 4)] + ([round(c['x'] + pos[0] * 2, 1), round(c['y'] + pos[1] * 2, 1)] if pos is not None else [None, None]))
     json.dump({'crop': c, 'track': res}, open(out, 'w'))
