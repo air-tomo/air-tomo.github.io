@@ -1224,10 +1224,12 @@
       return u;
     });
   }
+  // 球は 2 フレームに 1 回探す（15fps）。公開データ（TrackNet、456 バウンド）で 30fps と比べてバウンドの F1 0.95 → 0.94、IN/OUT の一致 0.99 → 0.97 で、計算は半分
+  const BALL_EVERY = 2;
   async function trackNative(c, crop, onP) {
     const sub = await NativeBall.addListener('progress', function (e) { onP(e.p); });
     try {
-      const r = await NativeBall.track({ path: state.file.nativePath, t0: c.start, t1: c.end, crop: crop, lostEvery: 3 });   // 見失っている間の全体探索は 3 フレームに 1 回（Mac で確かめて結果はほぼ同じ・全体探索は 4 割減）
+      const r = await NativeBall.track({ path: state.file.nativePath, t0: c.start, t1: c.end, crop: crop, lostEvery: 3, every: BALL_EVERY });   // 見失っている間の全体探索は 3 フレームに 1 回（Mac で確かめて結果はほぼ同じ・全体探索は 4 割減）
       console.log('BallTrack ' + JSON.stringify(r.stats));
       return r.t.map(function (t, i) { return r.u[i] < 0 ? [t, null, null] : [t, r.u[i], r.v[i]]; });
     } finally { sub.remove(); }
@@ -1389,7 +1391,7 @@
           setProgress(done * 0.75, '球を探しています（' + (k + 1) + ' / ' + clips.length + ' 本目' + (left ? '・残り約 ' + (left < 90 ? Math.ceil(left / 10) * 10 + ' 秒' : Math.ceil(left / 60) + ' 分') : '') + '）');
         };
         const crop = Ball.cropFromCorners(state.courtPx);
-        const track = det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop) : await trackNative(c, crop, onP);
+        const track = det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop, BALL_EVERY) : await trackNative(c, crop, onP);
         segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles }) : [] });
         if (court) c.bounces = segs[k].bounces;     // 一覧で再生するときも右上にコートの図を出す
       }

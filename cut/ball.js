@@ -172,8 +172,9 @@
     return { x: x0, y: y0, w: w, h: h };
   }
 
-  async function track(reader, info, t0, t1, det, onProgress, crop) {
-    crop = crop || CROP;
+  // every: 球を探すのは every フレームに 1 回（2 なら 15fps。モデルの計算が半分。公開データでバウンドの F1 0.95 → 0.94）
+  async function track(reader, info, t0, t1, det, onProgress, crop, every) {
+    crop = crop || CROP; every = every || 1;
     const IW = crop.w / 2, IH = crop.h / 2;
     const buf = [], hist = [], res = [];
     let n = 0;
@@ -182,8 +183,9 @@
       buf.push(rgba); if (buf.length > 3) buf.shift();
       if (buf.length < 3) { n++; return; }
       const i = n++;
+      if (every > 1 && i % every) { if (onProgress) onProgress(Math.min(1, n / total)); return; }
       let pos = null, pred = null;
-      const recent = hist.filter(function (h) { return i - h[0] <= 2; });
+      const recent = hist.filter(function (h) { return i - h[0] <= 2 * every; });
       if (recent.length) {
         const a = recent.length >= 2 ? recent[recent.length - 2] : null, b = recent[recent.length - 1];
         const k = i - b[0];

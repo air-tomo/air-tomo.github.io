@@ -23,7 +23,7 @@ def main():
     p = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-i', vid, '-vf', f"fps={FPS},crop={c['w']}:{c['h']}:{c['x']}:{c['y']},scale={IW}:{IH}",
                           '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], stdout=subprocess.PIPE)
     buf, hist, res, n = [], [], [], 0
-    SEL = os.environ.get('SEL', 'near'); DMAX = float(os.environ.get('DMAX', '40'))
+    SEL = os.environ.get('SEL', 'near'); DMAX = float(os.environ.get('DMAX', '40')); EVERY = int(os.environ.get('EVERY', '1'))  # app: 2 (15fps)
     def det(f0, f1, f2, x0, y0, w, h, pred=None):
         inp = np.concatenate([f[y0:y0 + h, x0:x0 + w].transpose(2, 0, 1) for f in (f0, f1, f2)], 0)[None].astype(np.float32) / 255
         heat = s.run(None, {'frames': inp})[0].reshape(h, w)
@@ -43,7 +43,8 @@ def main():
         t = n / FPS
         if len(buf) < 3: n += 1; continue
         i = n; n += 1; pos = None
-        recent = [h for h in hist if i - h[0] <= 2]
+        if EVERY > 1 and i % EVERY: continue
+        recent = [h for h in hist if i - h[0] <= 2 * EVERY]
         if recent:
             a = recent[-2] if len(recent) >= 2 else None; b = recent[-1]; k = i - b[0]
             vx = (b[1] - a[1]) / max(1, b[0] - a[0]) if a else 0; vy = (b[2] - a[2]) / max(1, b[0] - a[0]) if a else 0

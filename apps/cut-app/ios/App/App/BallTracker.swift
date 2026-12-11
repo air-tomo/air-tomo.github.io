@@ -28,6 +28,8 @@ public final class BallTracker {
     let roiIn: MLMultiArray, fullIn: MLMultiArray
     /// 見失っている間の全体探索の間隔（1 = 毎フレーム。2 以上なら見失って 3 フレーム後からは n フレームに 1 回）
     public var lostEvery = 1
+    /// 球を探すのは every フレームに 1 回（2 なら 15fps。モデルの計算が半分。公開データでバウンドの F1 0.95 → 0.94、IN/OUT の一致 0.99 → 0.97）
+    public var every = 1
     public var cancelled = false
 
     public init(compiledModel url: URL, computeUnits: MLComputeUnits = .all) throws {
@@ -178,9 +180,10 @@ public final class BallTracker {
             filled = min(3, filled + 1)
             if filled < 3 { n += 1; return }
             let i = n; n += 1
+            if every > 1 && i % every != 0 { progress?(min(1, Double(n) / total)); return }   // この時刻は球を探さない（3 コマの並びは毎フレーム更新する）
             let f = [ring[2], ring[1], ring[0]]   // 新しい順
             var pos: (Double, Double)? = nil, pred: (Double, Double)? = nil
-            let recent = hist.filter { i - $0.i <= 2 }
+            let recent = hist.filter { i - $0.i <= 2 * max(1, every) }
             if let b = recent.last {
                 let a = recent.count >= 2 ? recent[recent.count - 2] : nil
                 let k = Double(i - b.i)
