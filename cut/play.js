@@ -647,10 +647,38 @@
     return rows;
   }
 
+
+  // ポイントの終わりを球の動きで詰める（高い位置から撮った動画）。区間の最後 10 秒で球を追い（track: [[t,u,v|null]]）、
+  // 球が速く飛んでいた最後の時刻を返す。速さはコートの手前のベースラインの画面上の幅（px）で割って、撮り方の大きさによらなくする。
+  // 学習に使っていない公開の試合で決めた: 幅の 0.19 倍/秒より速い動きが 3 回続いた最後の時刻（tests/public/play/README.md）
+  function ballEnd(track, widthPx, opts) {
+    const o = opts || {}, V = (o.v || 0.19) * widthPx, RUN = o.run || 3;
+    const pts = track.filter(function (r) { return r[1] !== null && r[1] !== undefined; });
+    let end = null, run = 0, prev = null;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], dt = b[0] - a[0];
+      if (!(dt > 0 && dt <= 0.25 && Math.hypot(b[1] - a[1], b[2] - a[2]) / dt > V)) continue;
+      run = prev !== null && b[0] - prev <= 0.25 ? run + 1 : 1; prev = b[0];
+      if (run >= RUN) end = b[0];
+    }
+    return end;
+  }
+  // ends: { 区間の終わり（0.1 秒に丸めた文字列）: 球が速く飛んでいた最後の時刻 }。最後の速い球から post 秒で終える（延ばしはしない）
+  function trimByBall(clips, ends, post) {
+    if (!ends) return clips;
+    const P = post === undefined ? 3 : post;
+    return clips.map(function (c) {
+      const b = ends[c.end.toFixed(1)];
+      if (b === undefined || b === null || b < c.start + 2 || b + P >= c.end) return c;
+      return Object.assign({}, c, { end: b + P, ballEnd: b });
+    });
+  }
+
   const Play = {
     GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, PRACTICE_MIN_PAIRS: PRACTICE_MIN_PAIRS, SAME_SERVE_GAP: SAME_SERVE_GAP,
     homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
-    predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze, withAudio: withAudio, extendEnds: extendEnds
+    predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze, withAudio: withAudio, extendEnds: extendEnds,
+    ballEnd: ballEnd, trimByBall: trimByBall
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Play;
   else root.Play = Play;

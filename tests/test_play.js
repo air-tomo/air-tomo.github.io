@@ -119,6 +119,18 @@ function synth(k) {
 // ---- 3. ブラウザ ----
 let chromium = null;
 try { chromium = require('playwright').chromium; } catch (e) { /* なし */ }
+// 球の動きで終わりを詰める: 速く飛ぶ球（幅 2000px の 0.19 倍 = 380px/秒より速い）が 3 回続いた最後の時刻 + 3 秒
+{
+  const tr = [];
+  for (let i = 0; i <= 60; i++) { const t = 100 + i / 15; tr.push(t < 103 ? [t, 500 + 60 * i, 400] : [t, 2300 + i, 400]); }   // 103 秒まで飛んで、あとはほぼ止まる
+  tr.splice(10, 1, [tr[10][0], null, null]);
+  const b = Play.ballEnd(tr, 2000);
+  check('ballEnd: last fast ball', b !== null && Math.abs(b - 102.93) < 0.1, String(b));
+  const cs = Play.trimByBall([{ start: 90, end: 110 }, { start: 101.5, end: 104 }, { start: 50, end: 60 }], { '110.0': b, '104.0': 102.9 }, 3);
+  check('trimByBall: ends 3 s after the last fast ball', Math.abs(cs[0].end - (b + 3)) < 1e-6, cs[0].end.toFixed(2));
+  check('trimByBall: never extends, never cuts near the start, leaves others', cs[1].end === 104 && cs[2].end === 60, cs[1].end + ' ' + cs[2].end);
+}
+
 (async () => {
   if (!chromium) { console.log('  skip browser test (no playwright)'); return finish(); }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'play-'));

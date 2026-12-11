@@ -314,6 +314,8 @@
       if (tennisVideo) {
         await analyzeVideo(function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); }, null);
         if (state.cancelled) throw new Error('cancelled');
+        await refineEndsByBall(function (r, l) { setProgress(r, l); });
+        if (state.cancelled) throw new Error('cancelled');
       }
 
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
@@ -417,6 +419,28 @@
       state.playReason === 'few' ? '映像での判定がこの撮り方に合わなかったため、打球音だけで切り出しています。' :
       '映像を読めなかったため、打球音だけで切り出しています。';
   }
+  // 高い位置からの動画: 映像で決めた区間の最後 10 秒で球を追い、球が速く飛んでいた最後の時刻を覚えておく（playClips で終わりを詰める）。
+  // 終わりが 4〜7 秒遅れる区間が多かった。学習に使っていない公開の試合で厳しい採点 58 → 62 / 67（tests/public/play/README.md）
+  async function refineEndsByBall(onProgress) {
+    if (!state.play || state.courtLow || !state.courtPx || state.mode !== 'tennis') return;
+    const cs = state.play.clips.filter(function (c) { return !c.fault; });
+    if (!cs.length) return;
+    let det;
+    try { det = await ensureBall(); } catch (e) { console.warn('ball', e); return; }
+    const q = state.courtPx, width = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]);
+    const crop = Ball.cropFromCorners(state.courtPx), ends = {};
+    for (let k = 0; k < cs.length; k++) {
+      if (state.cancelled) return;
+      const c = cs[k], w = { start: Math.max(c.start, c.end - 10), end: c.end };
+      const onP = function (r) { onProgress((k + r) / cs.length, 'ポイントの終わりを球で確かめています（' + (k + 1) + ' / ' + cs.length + '）'); };
+      try {
+        const track = det ? await Ball.track(state.reader, state.info, w.start, w.end, det, onP, crop, BALL_EVERY) : await trackNative(w, crop, onP);
+        const b = Play.ballEnd(track, width);
+        if (b !== null) ends[c.end.toFixed(1)] = +b.toFixed(2);
+      } catch (e) { console.warn('ballEnd', e); return; }
+    }
+    state.play.ballEnds = ends;
+  }
   async function retryWithCorners() {
     const dur = state.info.duration || 60;
     const c = await askCorners(dur * 0.3);
@@ -424,6 +448,7 @@
     state.courtPx = c;
     startProgress('映像でポイントを確認しています', false);
     await analyzeVideo(function (r) { setProgress(r, '映像でポイントを確認しています'); }, c);
+    await refineEndsByBall(function (r, l) { setProgress(r, l); });
     releaseWake();
     show('stepReview');
     saveAnalysis();
@@ -463,7 +488,9 @@
     // 地面近くから撮った動画は映像のモデル（高い位置からの動画で学習）が取りこぼすので、打球音で補う（cut/play.js withAudio）
     // 高い位置からの動画は映像の区間をそのまま使う。終わりを打球音と動きで延ばす処理（Play.extendEnds）は、
     // 学習に使っていない公開の試合 11 本（228 ポイント）で厳しい採点 184 → 170 と下がったので使わない
-    const src = state.courtLow && Play.withAudio ? Play.withAudio(pl.clips, hits, Detect.tennisClips(state.prep, st).clips, dur) : pl.clips;
+    // 高い位置からの動画は、終わりを球の動きで詰める（refineEndsByBall で区間の最後 10 秒の球を追ってある場合）
+    const src = state.courtLow && Play.withAudio ? Play.withAudio(pl.clips, hits, Detect.tennisClips(state.prep, st).clips, dur)
+      : Play.trimByBall ? Play.trimByBall(pl.clips, pl.ballEnds, 3) : pl.clips;
     const clips = src.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
