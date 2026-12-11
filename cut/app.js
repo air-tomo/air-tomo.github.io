@@ -419,7 +419,7 @@
       state.playReason === 'few' ? '映像での判定がこの撮り方に合わなかったため、打球音だけで切り出しています。' :
       '映像を読めなかったため、打球音だけで切り出しています。';
   }
-  // 高い位置からの動画: 映像で決めた区間の最後 10 秒で球を追い、球が速く飛んでいた最後の時刻を覚えておく（playClips で終わりを詰める）。
+  // 高い位置からの動画: 映像で決めた区間の最後 8 秒で球を追い（10 秒と同じ 193 / 228・6 秒だと 188 に下がる）、球が速く飛んでいた最後の時刻を覚えておく（playClips で終わりを詰める）。
   // 終わりが 4〜7 秒遅れる区間が多かった。学習に使っていない公開の試合で厳しい採点 184 → 193 / 228（tests/public/play/README.md）
   async function refineEndsByBall(onProgress) {
     if (!state.play || state.courtLow || !state.courtPx || state.mode !== 'tennis') return;
@@ -431,7 +431,7 @@
     const crop = Ball.cropFromCorners(state.courtPx), ends = {};
     for (let k = 0; k < cs.length; k++) {
       if (state.cancelled) return;
-      const c = cs[k], w = { start: Math.max(c.start, c.end - 10), end: c.end };
+      const c = cs[k], w = { start: Math.max(c.start, c.end - 8), end: c.end };
       const onP = function (r) { onProgress((k + r) / cs.length, 'ポイントの終わりを球で確かめています（' + (k + 1) + ' / ' + cs.length + '）'); };
       try {
         const track = det ? await Ball.track(state.reader, state.info, w.start, w.end, det, onP, crop, BALL_EVERY) : await trackNative(w, crop, onP);
@@ -488,7 +488,7 @@
     // 地面近くから撮った動画は映像のモデル（高い位置からの動画で学習）が取りこぼすので、打球音で補う（cut/play.js withAudio）
     // 高い位置からの動画は映像の区間をそのまま使う。終わりを打球音と動きで延ばす処理（Play.extendEnds）は、
     // 学習に使っていない公開の試合 11 本（228 ポイント）で厳しい採点 184 → 170 と下がったので使わない
-    // 高い位置からの動画は、終わりを球の動きで詰める（refineEndsByBall で区間の最後 10 秒の球を追ってある場合）
+    // 高い位置からの動画は、終わりを球の動きで詰める（refineEndsByBall で区間の最後 8 秒の球を追ってある場合）
     const src = state.courtLow && Play.withAudio ? Play.withAudio(pl.clips, hits, Detect.tennisClips(state.prep, st).clips, dur)
       : Play.trimByBall ? Play.trimByBall(pl.clips, pl.ballEnds, 3) : pl.clips;
     const clips = src.map(function (c) {
