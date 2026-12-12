@@ -202,10 +202,12 @@
   let cached = null;
   function loadModel(M) {
     if (cached && cached.src === M) return cached;
+    if (M._loaded) return (cached = M._loaded);
     cached = {
       src: M, mu: f32(M.mu), sd: f32(M.sd),
       nets: M.nets.map(function (L) { return L.map(function (l) { return { o: l.o, i: l.i, k: l.k, d: l.d, w: f32(l.w), b: f32(l.b) }; }); })
     };
+    try { Object.defineProperty(M, '_loaded', { value: cached, enumerable: false, configurable: true }); } catch (e) { /* frozen */ }
     return cached;
   }
   function erf(x) {
@@ -451,7 +453,16 @@
     const clips = markFaults(st1, mot1, clips0);
     const alt = alternation(st1, mot1, r1.map(function (r) { return r.hn; }), r1.map(function (r) { return r.hf; }), clips);
     // motion（各時刻の画面全体の動きの量）は、地面近くから撮った動画で打球音と組み合わせるのに使う（Detect.tennisClips の st.motion）
-    return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT, motion: { steps: steps.slice(), tot: mot.map(function (r) { return +r[24].toFixed(4); }), p: Array.from(p, function (x) { return +x.toFixed(3); }) } };
+    // 試合全体の球の動き（ballFeatures）が分かったら、球も入力にしたモデルで判定し直す（rescoreWithBall）。保存しない
+    const X = inputs(mot, aud, 54), loud = aud.map(function (r) { return r[3]; });
+    const again = function (bf) {
+      const MB = root.PlayModelBall;
+      if (!MB || !bf || bf.length !== X.length) return null;
+      const pb = predict(MB, X.map(function (x, t) { return x.concat(bf[t]); }));
+      const cb = markFaults(st1, mot1, segment(steps, pb, loud));
+      return { p: pb, clips: cb, alt: alternation(st1, mot1, r1.map(function (r) { return r.hn; }), r1.map(function (r) { return r.hf; }), cb) };
+    };
+    return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT, rescore: again, motion: { steps: steps.slice(), tot: mot.map(function (r) { return +r[24].toFixed(4); }), p: Array.from(p, function (x) { return +x.toFixed(3); }) } };
   }
 
   // ---- 動画から（ブラウザ: WebCodecs でキーフレームだけデコード） ----
@@ -674,11 +685,46 @@
     });
   }
 
+  /* 試合全体の球の軌跡 track ([秒, x, y] / 見えないとき [秒, null, null]) から、モデルの各時刻 steps の球の特徴 5 個を作る。
+     [s-0.5, s+0.5) の間で: 見えた割合・速い（手前のベースラインの幅 widthPx の 0.19 倍/秒より速い）割合・速さの中央値・最大（3 で頭打ち）・とても速い（0.5 倍）割合。
+     学習（tests/public/play/ballfeat2.py）と同じ計算 */
+  function ballFeatures(track, widthPx, steps) {
+    const t = [], seen = [], sp = [];
+    track.forEach(function (r, i) {
+      t.push(r[0]); const ok = r[1] !== null && r[1] !== undefined; seen.push(ok ? 1 : 0);
+      let v = 0;
+      const a = track[i - 1];
+      if (i > 0 && ok && a[1] !== null && a[1] !== undefined) { const dt = r[0] - a[0]; if (dt > 0 && dt <= 0.25) v = Math.hypot(r[1] - a[1], r[2] - a[2]) / dt / widthPx; }
+      sp.push(v);
+    });
+    let lo = 0;
+    return steps.map(function (s) {
+      while (lo < t.length && t[lo] < s - 0.5) lo++;
+      let hi = lo; while (hi < t.length && t[hi] < s + 0.5) hi++;
+      if (hi === lo) return [0, 0, 0, 0, 0];
+      const v = sp.slice(lo, hi), n = v.length;
+      let sn = 0, f1 = 0, f2 = 0, mx = 0;
+      for (let k = lo; k < hi; k++) sn += seen[k];
+      v.forEach(function (x) { if (x > 0.19) f1++; if (x > 0.5) f2++; if (x > mx) mx = x; });
+      const o = v.slice().sort(function (a, b) { return a - b; });
+      const med = n % 2 ? o[(n - 1) / 2] : (o[n / 2 - 1] + o[n / 2]) / 2;
+      return [sn / n, f1 / n, Math.min(med, 3), Math.min(mx, 3), f2 / n];
+    });
+  }
+  /* 映像で判定した結果 play を、球の特徴を足したモデルで判定し直す（区間・フォルト・左右も作り直す）。できなければ null */
+  function rescoreWithBall(play, track, widthPx) {
+    if (!play || !play.rescore || !play.motion || !track || !track.length || !(widthPx > 0)) return null;
+    const r = play.rescore(ballFeatures(track, widthPx, play.motion.steps));
+    if (!r) return null;
+    return Object.assign({}, play, { p: r.p, clips: r.clips, alt: r.alt, practice: r.alt < PRACTICE_ALT, ball: true, ballEnds: null,
+      motion: Object.assign({}, play.motion, { p: Array.from(r.p, function (x) { return +x.toFixed(3); }) }) });
+  }
+
   const Play = {
     GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, PRACTICE_MIN_PAIRS: PRACTICE_MIN_PAIRS, SAME_SERVE_GAP: SAME_SERVE_GAP,
     homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
     predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze, withAudio: withAudio, extendEnds: extendEnds,
-    ballEnd: ballEnd, trimByBall: trimByBall
+    ballEnd: ballEnd, trimByBall: trimByBall, ballFeatures: ballFeatures, rescoreWithBall: rescoreWithBall
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Play;
   else root.Play = Play;

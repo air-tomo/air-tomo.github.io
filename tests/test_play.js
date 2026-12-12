@@ -129,6 +129,14 @@ try { chromium = require('playwright').chromium; } catch (e) { /* なし */ }
   const cs = Play.trimByBall([{ start: 90, end: 110 }, { start: 101.5, end: 104 }, { start: 50, end: 60 }], { '110.0': b, '104.0': 102.9 }, 3);
   check('trimByBall: ends 3 s after the last fast ball', Math.abs(cs[0].end - (b + 3)) < 1e-6, cs[0].end.toFixed(2));
   check('trimByBall: never extends, never cuts near the start, leaves others', cs[1].end === 104 && cs[2].end === 60, cs[1].end + ' ' + cs[2].end);
+  // 球の特徴（学習の ballfeat2.py と同じ）: 103 秒までは速く飛び、そのあとほぼ止まる
+  const f = Play.ballFeatures(tr, 2000, [101, 104, 200]);
+  check('ballFeatures: flying ball is seen and fast', f[0][0] > 0.9 && f[0][1] > 0.8 && f[0][4] === 0 && f[0][2] > 0.4, JSON.stringify(f[0]));
+  check('ballFeatures: still ball is slow, no track gives zeros', f[1][1] === 0 && f[1][0] === 1 && f[2].every(function (x) { return x === 0; }), JSON.stringify(f[1]) + JSON.stringify(f[2]));
+  // 球も入力にしたモデルで判定し直す（rescore が無ければ null）
+  const MB = require(path.join(ROOT, 'cut', 'play_model_ball.js'));
+  check('ball model: 59 inputs', MB.nets[0][0].i === 59);
+  check('rescoreWithBall: needs a fresh analysis', Play.rescoreWithBall({ clips: [], motion: { steps: [1] } }, tr, 2000) === null);
 }
 
 (async () => {

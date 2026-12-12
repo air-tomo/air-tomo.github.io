@@ -85,3 +85,12 @@ python3 make_fixture.py ../../data/play_ref.json   # tests/test_play.js の照�
 ```
 
 `tests/test_play.js` が、アプリの JavaScript とここの Python が同じ数になることを確かめる（動き・ヒストグラム・確率）。
+
+## 球の動きも入力にしたモデル（cut/play_model_ball.js）
+
+- 試合全体の球を 15 回/秒で追い（.github/workflows/balltrack.yml、tests/public/racketvision/track.py、EVERY=2 LOST=3）、
+  1 秒ごとに 5 個の特徴（見えた割合・速い割合・速さの中央値・最大・とても速い割合、手前のベースラインの幅で割る）を作る（ballfeat2.py ＝ Play.ballFeatures）。
+- 今の 54 個の入力に足して学習。1 試合ずつ外して学習し、外した試合で厳しい採点: 球なし 180 → **207 / 228**（種を変えても 205）。
+  終わりを球で詰める（ballEnd）を重ねても 207 のまま。
+- アプリ（iPhone）は高い位置の動画で試合全体の球を追い、Play.rescoreWithBall で判定し直す。ブラウザは遅いので従来どおり。
+- 重み: 11 試合すべてで学習した 8 個の平均。JS と Python の出力の差は最大 0.00002。

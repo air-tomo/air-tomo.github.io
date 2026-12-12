@@ -314,7 +314,7 @@
       if (tennisVideo) {
         await analyzeVideo(function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); }, null);
         if (state.cancelled) throw new Error('cancelled');
-        await refineEndsByBall(function (r, l) { setProgress(r, l); });
+        if (!await rescoreByBall(function (r, l) { setProgress(r, l); }) && !state.cancelled) await refineEndsByBall(function (r, l) { setProgress(r, l); });
         if (state.cancelled) throw new Error('cancelled');
       }
 
@@ -441,6 +441,25 @@
     }
     state.play.ballEnds = ends;
   }
+  // 高い位置からの動画（iPhone アプリ）: 試合全体の球を追い、球の動きも入力にしたモデルで判定し直す（Play.rescoreWithBall）。
+  // 学習に使っていない公開の試合で厳しい採点 180 → 207 / 228（終わりを球で詰めるだけだと 193）。球が速く飛んでいるかは、ポイント中かどうかをいちばん直接示す
+  // ブラウザは試合全体の球の検出が遅すぎるので、これまでどおり区間の最後だけ球で詰める
+  async function rescoreByBall(onProgress) {
+    if (!state.play || state.courtLow || !state.courtPx || state.mode !== 'tennis' || !window.PlayModelBall || !useNativeBall() || !state.file.nativePath) return false;
+    const q = state.courtPx, width = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]);
+    const dur = state.info.duration || 0;
+    if (!(dur > 0)) return false;
+    try {
+      const t0 = Date.now();
+      const track = await trackNative({ start: 0, end: dur }, Ball.cropFromCorners(state.courtPx), function (r) { onProgress(r, '球の動きでポイントを確かめています'); });
+      if (state.cancelled) return false;
+      const r = Play.rescoreWithBall(state.play, track, width);
+      console.log('rescoreByBall ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), dur: Math.round(dur), before: state.play.clips.length, after: r ? r.clips.length : null }));
+      if (!r || !r.clips.length) return false;
+      state.play = r; state.motion = r.motion;
+      return true;
+    } catch (e) { console.warn('rescoreByBall', e); return false; }
+  }
   async function retryWithCorners() {
     const dur = state.info.duration || 60;
     const c = await askCorners(dur * 0.3);
@@ -448,7 +467,7 @@
     state.courtPx = c;
     startProgress('映像でポイントを確認しています', false);
     await analyzeVideo(function (r) { setProgress(r, '映像でポイントを確認しています'); }, c);
-    await refineEndsByBall(function (r, l) { setProgress(r, l); });
+    if (!await rescoreByBall(function (r, l) { setProgress(r, l); })) await refineEndsByBall(function (r, l) { setProgress(r, l); });
     releaseWake();
     show('stepReview');
     saveAnalysis();
@@ -671,7 +690,7 @@
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
         court: state.courtPx || null, courtLow: !!state.courtLow,
-        play: state.play || null, motion: state.motion || null,
+        play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
     }, 400);
   }
