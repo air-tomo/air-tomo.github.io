@@ -1,0 +1,47 @@
+name: Ball track (public matches)
+
+# 公開の試合（BrianGuo/Tennis_Data、MIT）の動画全体で球を追い、[[t,u,v]] を成果物に残す（ポイント判定の学習用）。
+# 1 本を 5 分ずつに分けて並べて動かす。tests/public/racketvision/track.py（アプリの cut/ball.js と同じ）を 2 フレームに 1 回で使う
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: '試合の番号（JSON の配列）'
+        default: '["002","003","004","005","006","007","008","011","012","013","014"]'
+
+permissions:
+  contents: read
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        id: ${{ fromJSON(inputs.ids) }}
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q onnxruntime numpy scipy
+      - name: Video part
+        run: |
+          T0=$(( ${{ matrix.part }} * 300 ))
+          ffmpeg -nostdin -v error -ss $T0 -i "https://huggingface.co/datasets/BrianGuo/Tennis_Data/resolve/main/${{ matrix.id }}.mp4" -t 302 -an -vf fps=30 -c:v libx264 -preset veryfast -crf 18 part.mp4
+          echo "T0=$T0" >> $GITHUB_ENV
+      - name: Track
+        run: |
+          python3 -c "import json;json.dump(json.load(open('tests/public/racketvision/corners_bg.json'))['${{ matrix.id }}'],open('c.json','w'))"
+          EVERY=2 LOST=3 python3 tests/public/racketvision/track.py part.mp4 t.json c.json
+          python3 -c "import json;d=json.load(open('t.json'));json.dump({'id':'${{ matrix.id }}','t0':$T0,'track':d['track']},open('ball_${{ matrix.id }}_${{ matrix.part }}.json','w'))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ball_${{ matrix.id }}_${{ matrix.part }}
+          path: ball_${{ matrix.id }}_${{ matrix.part }}.json
