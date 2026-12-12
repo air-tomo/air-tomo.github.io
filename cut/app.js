@@ -457,6 +457,9 @@
       const r = Play.rescoreWithBall(state.play, track, width);
       console.log('rescoreByBall ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), dur: Math.round(dur), before: state.play.clips.length, after: r ? r.clips.length : null }));
       if (!r || !r.clips.length) return false;
+      // ネット・サイドアウトでラリーが終わったところで区間を終える（ネットへ球を拾いに行くところを入れない）
+      const court = Overlay.courtFromCorners(state.courtPx);
+      if (court) r.clips = Play.endByBounces(r.clips, track, function (seg) { return Overlay.findBounces(seg, court, [], {}); }, width, { doubles: !!state.settings.tennis.doubles });
       state.play = r; state.motion = r.motion;
       return true;
     } catch (e) { console.warn('rescoreByBall', e); return false; }

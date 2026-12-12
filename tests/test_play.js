@@ -136,6 +136,19 @@ try { chromium = require('playwright').chromium; } catch (e) { /* なし */ }
   // 球も入力にしたモデルで判定し直す（rescore が無ければ null）
   const MB = require(path.join(ROOT, 'cut', 'play_model_ball.js'));
   check('ball model: 59 inputs', MB.nets[0][0].i === 59);
+  // ネット・サイドアウトでラリーが終わったら 2 秒後で区間を終える（その後の IN や速い球があれば終えない）
+  {
+    const trk = []; for (let i = 0; i < 300; i++) trk.push([10 + i / 15, 500, 400]);   // 止まった球（速い球なし）
+    const bz = function (list) { return function () { return list; }; };
+    const IN = function (t) { return { t: t, x: 0, y: 5, call: 'IN' }; };
+    const c0 = [{ start: 10, end: 30 }];
+    const a = Play.endByBounces(c0, trk, bz([IN(12), IN(13.5), { t: 15, x: 0.2, y: 11.9, call: 'NET' }]), 2000);
+    check('endByBounces: ends 2 s after a net ball', a[0].end === 17 && a[0].endCall === 'NET', String(a[0].end));
+    const b = Play.endByBounces(c0, trk, bz([IN(12), IN(13.5), { t: 15, x: 5, y: 10, call: 'OUT' }, IN(17)]), 2000);
+    check('endByBounces: rally went on (IN soon after) keeps the end', b[0].end === 30);
+    const d = Play.endByBounces(c0, trk, bz([IN(12), IN(13.5), { t: 15, x: 0, y: 27, call: 'OUT' }]), 2000);
+    check('endByBounces: long out behind the far baseline is not used', d[0].end === 30);
+  }
   check('rescoreWithBall: needs a fresh analysis', Play.rescoreWithBall({ clips: [], motion: { steps: [1] } }, tr, 2000) === null);
 }
 

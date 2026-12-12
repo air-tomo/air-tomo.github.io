@@ -720,11 +720,36 @@
       motion: Object.assign({}, play.motion, { p: Array.from(r.p, function (x) { return +x.toFixed(3); }) }) });
   }
 
+  /* 球が落ちた所で区間を終える（高い位置・試合全体の球を追ってあるとき）。ネットにかかった、またはサイドラインのはっきり外に落ちた（OUT）あと、
+     4 秒は IN のバウンドが無く、1.5 秒は球が速く飛ばなければ、ラリーはそこで終わったとみなし、その 2 秒後で区間を終える（延ばさない）。
+     ラリーがあったこと（その前に IN が 2 回）も条件にする。奥の選手がベースラインの後ろで打った瞬間は「後ろへのアウト」に見えやすいので、後ろのアウトは使わない。
+     bounces(seg): Overlay.findBounces の結果（{t, x, y, call}・コートの座標は m、ネットからの向きは Overlay と同じ）。
+     学習に使っていない公開の試合で厳しい採点 207 → 210 / 228、終わりが 3 秒を超えて遅い区間 24 → 18（tests/public/play/README.md） */
+  function endByBounces(clips, track, bounces, widthPx, opts) {
+    const o = opts || {}, HALF = o.doubles ? 5.485 : 4.115, L = 23.77, W = 4, FG = 1.5, POST = 2;
+    return clips.map(function (c) {
+      if (c.fault) return c;
+      const seg = track.filter(function (r) { return r[0] >= c.start && r[0] <= c.end; });
+      if (seg.length < 10) return c;
+      const B = bounces(seg);
+      const ev = B.filter(function (b) {
+        if (b.t < c.start + 2) return false;
+        const net = b.call === 'NET', wide = b.call === 'OUT' && Math.abs(b.x) > HALF + 0.3 && b.y > 0 && b.y < L;
+        if (!net && !wide) return false;
+        if (B.filter(function (q) { return q.call === 'IN' && q.t < b.t; }).length < 2) return false;
+        if (B.some(function (q) { return q.call === 'IN' && q.t > b.t && q.t <= b.t + W; })) return false;
+        return ballEnd(seg.filter(function (r) { return r[0] > b.t + 0.7 && r[0] <= b.t + FG; }), widthPx) === null;
+      });
+      if (!ev.length || ev[0].t + POST >= c.end) return c;
+      return Object.assign({}, c, { end: ev[0].t + POST, endCall: ev[0].call });
+    });
+  }
+
   const Play = {
     GW: GW, GH: GH, NB: NB, PRACTICE_ALT: PRACTICE_ALT, PRACTICE_MIN_PAIRS: PRACTICE_MIN_PAIRS, SAME_SERVE_GAP: SAME_SERVE_GAP,
     homography: homography, geometry: geometry, stepper: stepper, audioFeatures: audioFeatures, inputs: inputs,
     predict: predict, segment: segment, alternation: alternation, markFaults: markFaults, fromFeatures: fromFeatures, analyze: analyze, withAudio: withAudio, extendEnds: extendEnds,
-    ballEnd: ballEnd, trimByBall: trimByBall, ballFeatures: ballFeatures, rescoreWithBall: rescoreWithBall
+    ballEnd: ballEnd, trimByBall: trimByBall, ballFeatures: ballFeatures, rescoreWithBall: rescoreWithBall, endByBounces: endByBounces
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Play;
   else root.Play = Play;
