@@ -309,7 +309,7 @@
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
       state.courtPx = null; state.courtLow = false;
-      state.play = null; state.motion = null;
+      state.play = null; state.motion = null; state.ballTrack = null;
       state.cutKind = 'points';
       if (tennisVideo) {
         await analyzeVideo(function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); }, null);
@@ -453,6 +453,7 @@
       const t0 = Date.now();
       const track = await trackNative({ start: 0, end: dur }, Ball.cropFromCorners(state.courtPx), function (r) { onProgress(r, '球の動きでポイントを確かめています'); });
       if (state.cancelled) return false;
+      state.ballTrack = { court: JSON.stringify(state.courtPx), track: track };   // 落下点・IN/OUT の書き出しで使い回す（追い直さない）
       const r = Play.rescoreWithBall(state.play, track, width);
       console.log('rescoreByBall ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), dur: Math.round(dur), before: state.play.clips.length, after: r ? r.clips.length : null }));
       if (!r || !r.clips.length) return false;
@@ -819,7 +820,7 @@
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
-      state.play = rec.play || null;
+      state.play = rec.play || null; state.ballTrack = null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);
@@ -1272,6 +1273,13 @@
   }
   // 球は 2 フレームに 1 回探す（15fps）。公開データ（TrackNet、456 バウンド）で 30fps と比べてバウンドの F1 0.95 → 0.94、IN/OUT の一致 0.99 → 0.97 で、計算は半分
   const BALL_EVERY = 2;
+  // 解析のときに試合全体の球を追ってあれば（rescoreByBall・同じコートの角）、その区間を切り出す。同じ追い方（BALL_EVERY・lostEvery 3）なので結果は同じ
+  function ballFromWhole(c) {
+    const B = state.ballTrack;
+    if (!B || B.court !== JSON.stringify(state.courtPx) || !B.track.length) return null;
+    const tr = B.track.filter(function (r) { return r[0] >= c.start && r[0] <= c.end; });
+    return tr.length ? tr : null;
+  }
   async function trackNative(c, crop, onP) {
     const sub = await NativeBall.addListener('progress', function (e) { onP(e.p); });
     try {
@@ -1437,7 +1445,7 @@
           setProgress(done * 0.75, '球を探しています（' + (k + 1) + ' / ' + clips.length + ' 本目' + (left ? '・残り約 ' + (left < 90 ? Math.ceil(left / 10) * 10 + ' 秒' : Math.ceil(left / 60) + ' 分') : '') + '）');
         };
         const crop = Ball.cropFromCorners(state.courtPx);
-        const track = det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop, BALL_EVERY) : await trackNative(c, crop, onP);
+        const track = ballFromWhole(c) || (det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop, BALL_EVERY) : await trackNative(c, crop, onP));
         segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles }) : [] });
         if (court) c.bounces = segs[k].bounces;     // 一覧で再生するときも右上にコートの図を出す
       }
