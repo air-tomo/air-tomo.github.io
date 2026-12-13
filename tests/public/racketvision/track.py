@@ -1,7 +1,7 @@
 # cut/ball.js track() in Python (same model, crop, 30 fps grid, ROI search) on a video file -> [[t,u,v|None]]
 # usage: python3 track.py <video> <out.json> [corners.json]
 import sys, os, json, subprocess, numpy as np, onnxruntime as ort
-M = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../cut/bench/model_fp16.onnx')
+M = os.environ.get('MODEL') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../cut/bench/model_fp16.onnx')
 RW, RH, FPS = 320, 128, 30
 def crop_from_corners(px):
     if not px: return dict(x=320, y=120, w=1280, h=512)
