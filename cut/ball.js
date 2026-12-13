@@ -118,7 +118,7 @@
     return { ort: ort, session: session, ep: ep };
   }
   /* 3 フレーム（新しい順、BGR、0-1）を (x0, y0, w, h) で切り出してモデルに入れ、ボールの中心（入力画素）を返す */
-  async function detect(det, f0, f1, f2, x0, y0, w, h, IW, pred) {
+  async function detect(det, f0, f1, f2, x0, y0, w, h, IW, pred, still) {
     IW = IW || 640;
     const inp = new Float32Array(9 * w * h), plane = w * h;
     [f0, f1, f2].forEach(function (f, k) {
@@ -148,6 +148,7 @@
       }
       blobs.push({ n: n, x: sx / n + x0, y: sy / n + y0 });
     }
+    if (still) blobs = dropStill(still, blobs);
     if (!blobs.length) return null;
     if (pred && blobs.length > 1) {
       let near = null, dn = 40;
@@ -157,6 +158,19 @@
     let best = blobs[0];
     blobs.forEach(function (b) { if (b.n > best.n) best = b; });
     return [best.x, best.y];
+  }
+
+  /* 0.5 秒ほど同じ所から動かない塊（ボールかご・転がっているボール）は、打ち合いの球ではないので外す。
+     still = { min: 何回続いたら外すか, i: いまのフレーム番号, list: [[x, y, 回数, 最後のフレーム]] } */
+  function dropStill(still, blobs) {
+    blobs.forEach(function (b) {
+      const e = still.list.find(function (e) { return Math.abs(e[0] - b.x) <= 4 && Math.abs(e[1] - b.y) <= 4; });
+      if (e) { e[0] = b.x; e[1] = b.y; e[2]++; e[3] = still.i; } else still.list.push([b.x, b.y, 1, still.i]);
+    });
+    still.list = still.list.filter(function (e) { return still.i - e[3] <= 60; });
+    return blobs.filter(function (b) {
+      return !still.list.some(function (e) { return e[2] >= still.min && Math.abs(e[0] - b.x) <= 4 && Math.abs(e[1] - b.y) <= 4; });
+    });
   }
 
   /* t0〜t1 秒のボール位置。ボールが見つかったら、次は予測位置の周辺（画面の 1/4）だけを見る */
@@ -173,8 +187,10 @@
   }
 
   // every: 球を探すのは every フレームに 1 回（2 なら 15fps。モデルの計算が半分。公開データでバウンドの F1 0.95 → 0.94）
-  async function track(reader, info, t0, t1, det, onProgress, crop, every) {
+  // stillMin: 同じ所に stillMin 回続けて出た塊を外す（0 / 省略で使わない。テストの track.py の STATIC と同じ）
+  async function track(reader, info, t0, t1, det, onProgress, crop, every, stillMin) {
     crop = crop || CROP; every = every || 1;
+    const still = stillMin ? { min: stillMin, i: 0, list: [] } : null;
     const IW = crop.w / 2, IH = crop.h / 2;
     const buf = [], hist = [], res = [];
     let n = 0;
@@ -185,6 +201,7 @@
       const i = n++;
       if (every > 1 && i % every) { if (onProgress) onProgress(Math.min(1, n / total)); return; }
       let pos = null, pred = null;
+      if (still) still.i = i;
       const recent = hist.filter(function (h) { return i - h[0] <= 2 * every; });
       if (recent.length) {
         const a = recent.length >= 2 ? recent[recent.length - 2] : null, b = recent[recent.length - 1];
@@ -192,9 +209,9 @@
         const vx = a ? (b[1] - a[1]) / Math.max(1, b[0] - a[0]) : 0, vy = a ? (b[2] - a[2]) / Math.max(1, b[0] - a[0]) : 0;
         const px = b[1] + vx * k, py = b[2] + vy * k; pred = [px, py];
         const x0 = Math.round(Math.min(Math.max(px - RW / 2, 0), IW - RW)), y0 = Math.round(Math.min(Math.max(py - RH / 2, 0), IH - RH));
-        pos = await detect(det, buf[2], buf[1], buf[0], x0, y0, RW, RH, IW, pred);
+        pos = await detect(det, buf[2], buf[1], buf[0], x0, y0, RW, RH, IW, pred, still);
       }
-      if (!pos) pos = await detect(det, buf[2], buf[1], buf[0], 0, 0, IW, IH, IW, pred);
+      if (!pos) pos = await detect(det, buf[2], buf[1], buf[0], 0, 0, IW, IH, IW, pred, still);
       if (pos) hist.push([i, pos[0], pos[1]]);
       res.push([Math.round(t * 1e4) / 1e4].concat(pos ? [Math.round((crop.x + pos[0] * 2) * 10) / 10, Math.round((crop.y + pos[1] * 2) * 10) / 10] : [null, null]));
       if (onProgress) onProgress(Math.min(1, n / total));
@@ -202,7 +219,7 @@
     return res;
   }
 
-  const Ball = { decoderConfig: decoderConfig, frames: frames, createDetector: createDetector, detect: detect, track: track, cropFromCorners: cropFromCorners, CROP: CROP };
+  const Ball = { decoderConfig: decoderConfig, frames: frames, createDetector: createDetector, detect: detect, dropStill: dropStill, track: track, cropFromCorners: cropFromCorners, CROP: CROP };
   if (typeof module !== 'undefined' && module.exports) module.exports = Ball;
   else root.Ball = Ball;
 })(typeof self !== 'undefined' ? self : this);

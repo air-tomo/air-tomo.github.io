@@ -23,6 +23,14 @@ function check(name, ok, msg) { console.log((ok ? '  ok   ' : '  FAIL ') + name 
     JSON.stringify(out.map((c) => [c.start, +c.end.toFixed(2)])));
 }
 
+// 球の追跡: 同じ所から動かない塊（ボールかご）は外し、動く塊は残す
+{
+  global.self = global; const Ball = require('../cut/ball.js');
+  const st = { min: 3, i: 0, list: [] }, kept = [];
+  for (let i = 0; i < 6; i++) { st.i = i; kept.push(Ball.dropStill(st, [{ x: 10, y: 10, n: 20 }, { x: 50 + i * 10, y: 5, n: 3 }]).map((b) => b.x)); }
+  check('ball: still blob dropped after 3 frames', kept[1].length === 2 && kept[2].length === 1 && kept[5][0] === 100, JSON.stringify(kept));
+}
+
 const REF = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'play_ref.json')));
 
 // ---- 1. Python と同じ数 ----
