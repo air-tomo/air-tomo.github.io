@@ -26,7 +26,8 @@ def main():
                           '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], stdout=subprocess.PIPE)
     buf, hist, res, n = [], [], [], 0
     SEL = os.environ.get('SEL', 'near'); DMAX = float(os.environ.get('DMAX', '40')); EVERY = int(os.environ.get('EVERY', '1'))  # app: 2 (15fps)
-    LOST = int(os.environ.get('LOST', '1')); lost = 0  # app: full-frame search only every 3rd step while lost
+    LOST = int(os.environ.get('LOST', '1')); lost = 0
+    STATIC = int(os.environ.get('STATIC', '0')); still = []; cur = [0]  # app: full-frame search only every 3rd step while lost
     def det(f0, f1, f2, x0, y0, w, h, pred=None):
         inp = np.concatenate([f[y0:y0 + h, x0:x0 + w].transpose(2, 0, 1) for f in (f0, f1, f2)], 0)[None].astype(np.float32) / 255
         heat = s.run(None, {'frames': inp})[0].reshape(h, w)
@@ -34,6 +35,14 @@ def main():
         B = blob(heat, thr)
         if not B: return None
         B = [(sz, x + x0, y + y0) for sz, x, y in B]
+        if STATIC:                                   # blobs that stay put for ~0.5 s (ball basket, a ball lying still) are not the ball in play
+            for sz, x, y in B:
+                e = next((e for e in still if abs(e[0] - x) <= 4 and abs(e[1] - y) <= 4), None)
+                if e: e[2] += 1; e[3] = cur[0]; e[0] = x; e[1] = y
+                else: still.append([x, y, 1, cur[0]])
+            still[:] = [e for e in still if cur[0] - e[3] <= 60]
+            B = [b for b in B if not any(e[2] >= STATIC and abs(e[0] - b[1]) <= 4 and abs(e[1] - b[2]) <= 4 for e in still)]
+            if not B: return None
         if SEL == 'near' and pred is not None and len(B) > 1:
             d = [np.hypot(x - pred[0], y - pred[1]) for sz, x, y in B]; k = int(np.argmin(d))
             if d[k] <= DMAX: return B[k][1], B[k][2]
@@ -45,7 +54,7 @@ def main():
         if len(buf) > 3: buf.pop(0)
         t = n / FPS
         if len(buf) < 3: n += 1; continue
-        i = n; n += 1; pos = None
+        i = n; n += 1; pos = None; cur[0] = i
         if EVERY > 1 and i % EVERY: continue
         recent = [h for h in hist if i - h[0] <= 2 * EVERY]
         if recent:
