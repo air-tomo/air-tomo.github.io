@@ -8,6 +8,9 @@ on:
       ids:
         description: '試合の番号（JSON の配列）'
         default: '["002","003","004","005","006","007","008","011","012","013","014"]'
+      static:
+        description: '止まった塊を無視するまでの回数（0 で使わない）'
+        default: '0'
 
 permissions:
   contents: read
@@ -39,7 +42,7 @@ jobs:
       - name: Track
         run: |
           python3 -c "import json;json.dump(json.load(open('tests/public/racketvision/corners_bg.json'))['${{ matrix.id }}'],open('c.json','w'))"
-          EVERY=2 LOST=3 python3 tests/public/racketvision/track.py part.mp4 t.json c.json
+          STATIC=${{ inputs.static }} EVERY=2 LOST=3 python3 tests/public/racketvision/track.py part.mp4 t.json c.json
           python3 -c "import json;d=json.load(open('t.json'));json.dump({'id':'${{ matrix.id }}','t0':$T0,'track':d['track']},open('ball_${{ matrix.id }}_${{ matrix.part }}.json','w'))"
       - uses: actions/upload-artifact@v4
         with:
