@@ -43,12 +43,14 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
         let crop = BallTracker.Crop(x: num("x", 320), y: num("y", 120), w: num("w", 1280), h: num("h", 512))
         let lostEvery = call.getInt("lostEvery") ?? 1
         let every = call.getInt("every") ?? 1
+        let stillMin = call.getInt("stillMin") ?? 0
         queue.async {
             do {
                 let tr = try self.loadTracker()
                 tr.cancelled = false
                 tr.lostEvery = lostEvery
                 tr.every = every
+                tr.stillMin = stillMin
                 self.current = tr
                 var lastSent = -1
                 let r = try tr.track(url: url, t0: t0, t1: t1, crop: crop) { p in

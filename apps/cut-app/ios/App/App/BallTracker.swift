@@ -30,6 +30,10 @@ public final class BallTracker {
     public var lostEvery = 1
     /// 球を探すのは every フレームに 1 回（2 なら 15fps。モデルの計算が半分。公開データでバウンドの F1 0.95 → 0.94、IN/OUT の一致 0.99 → 0.97）
     public var every = 1
+    /// 同じ所に stillMin 回続けて出た塊（ボールかご・転がっているボール）を外す。0 で使わない（ball.js の stillMin と同じ）
+    public var stillMin = 0
+    private var still: [(x: Double, y: Double, n: Int, last: Int)] = []
+    private var curI = 0
     public var cancelled = false
 
     public init(compiledModel url: URL, computeUnits: MLComputeUnits = .all) throws {
@@ -135,6 +139,15 @@ public final class BallTracker {
             }
             blobs.append((n, Double(sxs) / Double(n) + Double(x0), Double(sys) / Double(n) + Double(y0)))
         }
+        if stillMin > 0 {
+            for b in blobs {
+                if let k = still.firstIndex(where: { abs($0.x - b.x) <= 4 && abs($0.y - b.y) <= 4 }) {
+                    still[k].x = b.x; still[k].y = b.y; still[k].n += 1; still[k].last = curI
+                } else { still.append((b.x, b.y, 1, curI)) }
+            }
+            still.removeAll { curI - $0.last > 60 }
+            blobs.removeAll { b in still.contains { $0.n >= stillMin && abs($0.x - b.x) <= 4 && abs($0.y - b.y) <= 4 } }
+        }
         if blobs.isEmpty { return nil }
         if let p = pred, blobs.count > 1 {
             var best: (Double, Double)? = nil, dn = 40.0
@@ -170,6 +183,7 @@ public final class BallTracker {
         var hist: [(i: Int, x: Double, y: Double)] = []
         var res: [Point] = []
         var n = 0, lost = 0
+        still.removeAll()
         var nextGrid = t0
         var last: (t: Double, pb: CVPixelBuffer)? = nil
 
@@ -182,6 +196,7 @@ public final class BallTracker {
             let i = n; n += 1
             if every > 1 && i % every != 0 { progress?(min(1, Double(n) / total)); return }   // この時刻は球を探さない（3 コマの並びは毎フレーム更新する）
             let f = [ring[2], ring[1], ring[0]]   // 新しい順
+            curI = i
             var pos: (Double, Double)? = nil, pred: (Double, Double)? = nil
             let recent = hist.filter { i - $0.i <= 2 * max(1, every) }
             if let b = recent.last {
