@@ -24,15 +24,16 @@ function envOf(id) {
     const page = await browser.newPage();
     page.on('console', m => { if (m.type() === 'warning' || m.type() === 'error') console.log('  [page]', m.text().slice(0, 200)); });
     await page.goto('http://127.0.0.1:' + server.address().port + '/page.html');
-    const r = await page.evaluate(async ({ id, env }) => {
+    const cf = path.join(V, id + '.corners.json'), corners = fs.existsSync(cf) ? JSON.parse(fs.readFileSync(cf, 'utf8')) : null;   // 手で与えるコートの 4 隅（1920x1080）
+    const r = await page.evaluate(async ({ id, env, corners }) => {
       const blob = await (await fetch(id + '.mp4')).blob();
       const reader = MP4.fileReader(blob), info = await MP4.parse(reader);
       const prep = Detect.prepare(Float32Array.from(env));
-      let court = null, low = false;
+      let court = corners, low = false;
       let res = null;
-      try { res = await Play.analyze({ reader, info, prep, onCourt: (c, l) => { court = c; low = !!l; } }); } catch (e) { console.warn('analyze', e.message); }
+      try { res = await Play.analyze({ reader, info, prep, corners, onCourt: (c, l) => { court = c; low = !!l; } }); } catch (e) { console.warn('analyze', e.message); }
       return { court, low, clips: res ? res.clips.map(c => ({ start: c.start, end: c.end, core: c.core, fault: !!c.fault })) : null, practice: res ? res.practice : null, motion: res ? res.motion : null, p: res && res.p ? Array.from(res.p, x => +(+x).toFixed(3)) : null };
-    }, { id, env: Array.from(env) });
+    }, { id, env: Array.from(env), corners });
     await page.close();
     fs.writeFileSync(path.join(OUT, id + '.json'), JSON.stringify(r));
     console.log(id, ((Date.now() - t0) / 1000).toFixed(0) + 's', 'court', !!r.court, 'low', r.low, 'clips', r.clips ? r.clips.length : null);
