@@ -1,0 +1,36 @@
+# アプリのサーブ検出（apps/cut-app/ios/App/App/ServeScan.swift・iPhone の体の向き検出）を GitHub の Mac で動かして確かめる。手動実行のみ。
+# 公開の試合（Internet Archive の高校の試合、OA vs Taunton）の一部を取ってきて、見つけたサーブの時刻だけを出す。動画は残さない。
+# 別の姿勢推定モデル（RTMPose）で同じ決まりを使ったときの 180〜440 秒の結果:
+#   185.25 219.62 226.00 235.75 295.38 326.00 347.38 371.88 401.75 406.88 433.12 438.62（目で確かめたポイントの始まり 184.5 225.5 293.5 326 371.5 401.5、フォルト 219.5 347.5）
+name: ios-serve
+on:
+  workflow_dispatch:
+    inputs:
+      url: { description: '動画の URL', default: 'https://archive.org/download/ecatma-OA_Boys_Tennis_vs_Taunton_2_Singles_5_07_26/OA_Boys_Tennis_vs_Taunton_2_Singles_5_07_26.mp4' }
+      t0: { description: '開始秒', default: '180' }
+      len: { description: '長さ（秒）', default: '260' }
+permissions:
+  contents: read
+jobs:
+  serves:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); echo "$X"
+          sudo xcode-select -s "$X/Contents/Developer"; xcodebuild -version
+      - name: Get the clip
+        run: |
+          which ffmpeg || brew install ffmpeg
+          ffmpeg -nostdin -v error -y -ss ${{ inputs.t0 }} -t ${{ inputs.len }} -i "${{ inputs.url }}" -an -c:v libx264 -preset veryfast -crf 23 "$RUNNER_TEMP/w.mp4"
+          ls -la "$RUNNER_TEMP/w.mp4"
+      - name: Build
+        run: swiftc -O apps/cut-app/ios/App/App/ServeScan.swift tests/native/serves/main.swift -o "$RUNNER_TEMP/serves"
+      - name: Scan
+        run: |
+          "$RUNNER_TEMP/serves" "$RUNNER_TEMP/w.mp4" | tee serves.json
+          python3 -c "import json;d=json.load(open('serves.json'));print('times (original video):',' '.join('%.2f'%(t+${{ inputs.t0 }}) for t in d['t']))"
+      - uses: actions/upload-artifact@v4
+        with: { name: serves, path: serves.json }

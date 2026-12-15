@@ -309,12 +309,14 @@
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
       state.courtPx = null; state.courtLow = false;
-      state.play = null; state.motion = null; state.ballTrack = null;
+      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null;
       state.cutKind = 'points';
       if (tennisVideo) {
         await analyzeVideo(function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); }, null);
         if (state.cancelled) throw new Error('cancelled');
         if (!await rescoreByBall(function (r, l) { setProgress(r, l); }) && !state.cancelled) await refineEndsByBall(function (r, l) { setProgress(r, l); });
+        if (state.cancelled) throw new Error('cancelled');
+        await scanServes(function (r, l) { setProgress(r, l); });
         if (state.cancelled) throw new Error('cancelled');
       }
 
@@ -464,6 +466,19 @@
       return true;
     } catch (e) { console.warn('rescoreByBall', e); return false; }
   }
+  // 低い位置から撮った動画（iPhone アプリ）: 手前の選手のサーブを体の向き検出で探し（ServeScan.swift）、打球音の区間を直す（Detect.withServes）
+  async function scanServes(onProgress) {
+    state.serves = null;
+    if (!lowCam() || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
+    const sub = await NativeBall.addListener('progress', function (e) { onProgress(e.p, 'サーブを探しています'); });
+    try {
+      const t0 = Date.now();
+      const r = await NativeBall.serves({ path: state.file.nativePath });
+      state.serves = r.t || [];
+      console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length }));
+    } catch (e) { console.warn('serves', e); }
+    finally { sub.remove(); }
+  }
   async function retryWithCorners() {
     const dur = state.info.duration || 60;
     const c = await askCorners(dur * 0.3);
@@ -472,6 +487,7 @@
     startProgress('映像でポイントを確認しています', false);
     await analyzeVideo(function (r) { setProgress(r, '映像でポイントを確認しています'); }, c);
     if (!await rescoreByBall(function (r, l) { setProgress(r, l); })) await refineEndsByBall(function (r, l) { setProgress(r, l); });
+    await scanServes(function (r, l) { setProgress(r, l); });
     releaseWake();
     show('stepReview');
     saveAnalysis();
@@ -488,7 +504,7 @@
     const st = state.settings[state.mode];
     const kind = state.mode === 'tennis' ? (state.cutKind || 'points') : '';
     const r = kind === 'serves' || kind === 'strokes' ? Detect.tennisShots(state.prep, st, kind, state.play ? state.play.clips : null)
-      : state.mode === 'tennis' ? (lowCam() ? Detect.tennisClips(state.prep, Object.assign({}, st, { weakHits: true }))
+      : state.mode === 'tennis' ? (lowCam() ? lowClips(st)
         : state.play ? playClips(state.play, st) : Detect.tennisClips(state.prep, st)) : Detect.golfClips(state.prep, st);
     document.querySelectorAll('#kindChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.kind === (kind || 'points')); });
     state.clips = r.clips.map(function (c) { if (c.on === undefined) c.on = true; return c; });
@@ -504,6 +520,18 @@
     if (state.autoPlay) { state.autoPlay = false; setTimeout(playHighlights, 300); }
   }
 
+  // 低い位置から撮った動画: 打球音の区間を、見つけたサーブで直す（始まりをサーブに合わせ、打球音の区間から漏れたポイントを足す）
+  function lowClips(st) {
+    const r = Detect.tennisClips(state.prep, Object.assign({}, st, { weakHits: true }));
+    if (!state.serves || !state.serves.length || !Detect.withServes) return r;
+    const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times;
+    const clips = Detect.withServes(r.clips, state.serves, hits);
+    clips.forEach(function (c) {
+      if (!c.fromServe) return;
+      c.at = c.serve; c.label = 'ポイント（サーブから）'; c.detail = c.hits + ' 打・サーブ ' + Detect.fmt(c.serve);
+    });
+    return Object.assign({}, r, { clips: clips, count: clips.length });
+  }
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
   function playClips(pl, st) {
     const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times, dur = state.prep.duration;
@@ -693,7 +721,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
-        court: state.courtPx || null, courtLow: !!state.courtLow,
+        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null,
         play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
     }, 400);
@@ -823,7 +851,7 @@
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
-      state.play = rec.play || null; state.ballTrack = null;
+      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);

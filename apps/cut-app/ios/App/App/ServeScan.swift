@@ -1,0 +1,108 @@
+import Foundation
+import AVFoundation
+import Vision
+import CoreVideo
+
+/// 低い位置から撮った動画で、手前の選手のサーブの時刻を探す（cut/detect.js withServes で区間を直す）。
+/// 1 秒に 8 回、iPhone の体の向き検出（VNDetectHumanBodyPoseRequest）で手前の選手の手首と頭を見て、
+///   ・手首が頭より上（体の高さの 5% 以上）
+///   ・その 2 秒前〜0.25 秒前に足が止まっている（足の動きが体の高さの 15% 未満）
+/// をサーブとする。3 秒以内に続いたものは 1 回にまとめる。
+/// 公開の試合 1 本と自分たちの試合 4 本で、同じ決まり（別の姿勢推定モデル）がポイントの始まりの 41 本中 40 本を捉えた
+final class ServeScan {
+    struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool }
+    var cancelled = false
+    let fps: Double = 8
+
+    func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
+        let asset = AVURLAsset(url: url)
+        guard let vt = asset.tracks(withMediaType: .video).first else { return [] }
+        let dur = CMTimeGetSeconds(asset.duration)
+        let reader = try AVAssetReader(asset: asset)
+        // 小さくして読む（体の向き検出は 640 px 幅で十分）
+        let sz = vt.naturalSize.applying(vt.preferredTransform)
+        let W = abs(sz.width), H = abs(sz.height)
+        let scale = min(1.0, 640.0 / max(W, 1))
+        let out = AVAssetReaderTrackOutput(track: vt, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: Int(W * scale), kCVPixelBufferHeightKey as String: Int(H * scale)])
+        out.alwaysCopiesSampleData = false
+        reader.add(out)
+        reader.startReading()
+        let orient = ServeScan.orientation(vt.preferredTransform)
+        var frames: [Frame?] = []
+        var next = 0.0
+        while let sb = out.copyNextSampleBuffer() {
+            if cancelled { reader.cancelReading(); return [] }
+            let t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb))
+            if t + 1e-6 < next { continue }
+            next += 1 / fps
+            while next <= t { frames.append(nil); next += 1 / fps }
+            guard let pb = CMSampleBufferGetImageBuffer(sb) else { frames.append(nil); continue }
+            frames.append(autoreleasepool { ServeScan.nearPlayer(pb, orient: orient, t: t) })
+            if dur > 0 && frames.count % 40 == 0 { progress?(min(1, t / dur)) }
+        }
+        return ServeScan.serves(frames, fps: fps, aspect: Double(W / max(H, 1)))
+    }
+
+    /// 画面下側（足が画面の 46% より下）にいる一番大きい人の、手首・頭・足
+    static func nearPlayer(_ pb: CVPixelBuffer, orient: CGImagePropertyOrientation, t: Double) -> Frame? {
+        let req = VNDetectHumanBodyPoseRequest()
+        let h = VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:])
+        do { try h.perform([req]) } catch { return nil }
+        var best: Frame? = nil
+        for o in req.results ?? [] {
+            guard let pts = try? o.recognizedPoints(.all) else { continue }
+            // Vision の座標は下が 0・上が 1。画面の座標（上が 0）に直す
+            func y(_ k: VNHumanBodyPoseObservation.JointName) -> Double? {
+                guard let p = pts[k], p.confidence >= 0.3 else { return nil }
+                return 1 - Double(p.location.y)
+            }
+            func x(_ k: VNHumanBodyPoseObservation.JointName) -> Double? {
+                guard let p = pts[k], p.confidence >= 0.3 else { return nil }
+                return Double(p.location.x)
+            }
+            let ys = pts.values.filter { $0.confidence >= 0.3 }.map { 1 - Double($0.location.y) }
+            guard let top = ys.min(), let bottom = ys.max(), bottom > 0.46 else { continue }
+            let height = bottom - top
+            guard height > 0.05 else { continue }
+            let heads = [VNHumanBodyPoseObservation.JointName.nose, .leftEye, .rightEye, .leftEar, .rightEar].compactMap { y($0) }
+            let wrists = [VNHumanBodyPoseObservation.JointName.leftWrist, .rightWrist].compactMap { y($0) }
+            var up = false
+            if let head = heads.min(), let w = wrists.min() { up = head - w > 0.05 * height }
+            let ax = [x(.leftAnkle), x(.rightAnkle)].compactMap { $0 }, ay = [y(.leftAnkle), y(.rightAnkle)].compactMap { $0 }
+            let fx = ax.isEmpty ? .nan : ax.reduce(0, +) / Double(ax.count)
+            let fy = ay.isEmpty ? .nan : ay.reduce(0, +) / Double(ay.count)
+            if best == nil || height > best!.h { best = Frame(t: t, h: height, footX: fx, footY: fy, up: up) }
+        }
+        return best
+    }
+
+    static func serves(_ F: [Frame?], fps: Double, aspect: Double) -> [Double] {
+        var out: [Double] = []
+        var last = -9.0
+        for (i, f) in F.enumerated() {
+            guard let f = f, f.up else { continue }
+            let t = f.t
+            let isNew = t - last > 3
+            last = t
+            guard isNew else { continue }
+            // 直前（2 秒前〜0.25 秒前）に足が止まっていたか
+            let pre = F[max(0, i - Int(2 * fps))..<max(0, i - 2)].compactMap { $0 }.filter { !$0.footX.isNaN && !$0.footY.isNaN }
+            guard pre.count >= 3 else { continue }
+            let hs = pre.map { $0.h }.sorted(), hm = hs[hs.count / 2]
+            let xs = pre.map { $0.footX }, ys = pre.map { $0.footY }
+            // 足の x は画面の幅、y は高さに対する割合なので、x に横÷縦を掛けてそろえる
+            let mv = max((xs.max()! - xs.min()!) * aspect, ys.max()! - ys.min()!) / hm
+            if mv < 0.15 { out.append(t) }
+        }
+        return out
+    }
+
+    static func orientation(_ t: CGAffineTransform) -> CGImagePropertyOrientation {
+        if t.b == 1 && t.c == -1 { return .right }
+        if t.b == -1 && t.c == 1 { return .left }
+        if t.a == -1 && t.d == -1 { return .down }
+        return .up
+    }
+}

@@ -15,7 +15,8 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "track", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "render", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "frames", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "frames", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "serves", returnType: CAPPluginReturnPromise)
     ]
     private var renderer: OverlayRenderer?
     private let queue = DispatchQueue(label: "balltrack", qos: .userInitiated)
@@ -74,7 +75,33 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// 低い位置から撮った動画で、手前の選手のサーブの時刻を探す（ServeScan.swift）。
+    ///   BallTrack.serves({ path }) → { t: [秒...] }。進み具合は 'progress' イベント（{ p: 0〜1 }）
+    @objc func serves(_ call: CAPPluginCall) {
+        guard let path = call.getString("path") else { call.reject("path がありません"); return }
+        let url = path.hasPrefix("file:") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
+        queue.async {
+            let s = ServeScan()
+            self.serveScan = s
+            var lastSent = -1
+            do {
+                let t = try s.scan(url: url) { p in
+                    let pct = Int(p * 100)
+                    if pct != lastSent { lastSent = pct; self.notifyListeners("progress", data: ["p": p]) }
+                }
+                self.serveScan = nil
+                if s.cancelled { call.reject("cancelled", "CANCELLED"); return }
+                call.resolve(["t": t])
+            } catch {
+                self.serveScan = nil
+                call.reject("サーブを探せませんでした: " + error.localizedDescription)
+            }
+        }
+    }
+    private var serveScan: ServeScan?
+
     @objc func cancel(_ call: CAPPluginCall) {
+        serveScan?.cancelled = true
         current?.cancelled = true
         renderer?.cancel()
         call.resolve()

@@ -585,10 +585,35 @@
     return { clips: clips, count: clips.length, unit: name, hitCount: hits.length };
   }
 
+  // 低い位置から撮った動画: 手前の選手のサーブ（手首が頭より上・その前は足が止まっている。iPhone の体の向き検出で見つける）で区間を直す。
+  //  ・区間の始まりの前後 3 秒にサーブがあれば、始まりをサーブの 1 秒前にする
+  //  ・どの区間にも入っていないサーブの後に打球音が 3 回以上続けば（間が 4 秒以内）、サーブの 1 秒前から最後の打球音の 2 秒後までを足す
+  // 自分たちの試合 4 本と知らない会場 1 本（53 ポイント）で、正しく切れた数 42 → 44・取りこぼし 4 → 1・余分 7 → 9
+  function withServes(clips, serves, hits) {
+    if (!serves || !serves.length) return clips;
+    const C = clips.slice();
+    serves.forEach(function (s, k) {
+      const nx = k + 1 < serves.length ? serves[k + 1] : Infinity;
+      const c = C.find(function (c) { return s >= c.start - 3 && s <= c.start + 3; });
+      if (c) { c.start = Math.max(0, s - 1); c.serve = s; return; }
+      if (C.some(function (c) { return s > c.start && s < c.end; })) return;
+      let e = s, n = 0;
+      for (let i = 0; i < hits.length; i++) {
+        const t = hits[i];
+        if (t < s - 0.3) continue;
+        if (t >= nx - 0.5 || t - e > 4) break;
+        e = t; n++;
+      }
+      if (n >= 3) C.push({ start: Math.max(0, s - 1), end: e + 2, hits: n, serve: s, fromServe: true });
+    });
+    C.sort(function (a, b) { return a.start - b.start; });
+    return C;
+  }
+
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
