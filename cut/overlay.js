@@ -90,7 +90,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
+  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
   /* 隣のコートの球: 途切れずにつながった軌道のうち、どの点を地面に写しても自分のコートの横（ダブルスのサイドライン + 2.5m）より外のもの。
      空中の球は地面に写すとカメラから遠く・外側にずれるので、自分の球なら低いところ（バウンド）のどこかで内側に入る */
   function dropOtherCourts(P, court) {
@@ -209,6 +209,10 @@
       }
       for (let i = out.length - 1; i >= 0; i--) if (!keep[i]) out.splice(i, 1);
     }
+    // ネットにかかった球: 打球音の直後（netT 秒以内）にネットのすぐ近く（netD m 以内）で落ちた球は、ネットを越えられずに落ちたもの
+    if (BP.netT) out.forEach(function (b) {
+      if (Math.abs(b.y - L / 2) < BP.netD && allHits.some(function (h) { return b.t - h > 0 && b.t - h < BP.netT; })) b.call = 'NET';
+    });
     // ポイント後: 最後の打球音から tail 秒より後のバウンドは、ポイントが終わった後の球なので外す（公開データでも最後の打球の後の最初のバウンドは 2.2 秒以内。one=1 で最後の打球の後の 2 つ目以降も外す）
     const inSeg = track.length ? allHits.filter(function (h) { return h >= track[0][0] && h <= track[track.length - 1][0]; }) : [];   // アプリは動画全体の打球音を渡すので区間内だけ
     if (BP.tail && inSeg.length) {
