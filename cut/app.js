@@ -1477,7 +1477,7 @@
         };
         const crop = Ball.cropFromCorners(state.courtPx);
         const track = ballFromWhole(c) || (det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop, BALL_EVERY) : await trackNative(c, crop, onP));
-        segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles }) : [] });
+        segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles, serve: c.serve }) : [] });
         if (court) c.bounces = segs[k].bounces;     // 一覧で再生するときも右上にコートの図を出す
       }
       const onR = function (x) { setProgress(0.75 + x * 0.25, '動画を作っています'); };

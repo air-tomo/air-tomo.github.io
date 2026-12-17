@@ -90,10 +90,27 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
+  const BP = { serve: 1, chain: 1, ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
+  /* 隣のコートの球: 途切れずにつながった軌道のうち、どの点を地面に写しても自分のコートの横（ダブルスのサイドライン + 2.5m）より外のもの。
+     空中の球は地面に写すとカメラから遠く・外側にずれるので、自分の球なら低いところ（バウンド）のどこかで内側に入る */
+  function dropOtherCourts(P, court) {
+    const out = []; let ch = [];
+    const flush = function () {
+      if (ch.length < 4 || ch.some(function (p) { const g = apply(court.Hinv, p[1], p[2]); return Math.abs(g[0]) <= HALF_D + 2.5 && g[1] > -6 && g[1] < L + 6; })) out.push.apply(out, ch);
+      ch = [];
+    };
+    P.forEach(function (p, i) {
+      const q = P[i - 1];
+      if (q && !(p[0] - q[0] < 0.3 && Math.hypot(p[1] - q[1], p[2] - q[2]) <= 150)) flush();
+      ch.push(p);
+    });
+    flush();
+    return out;
+  }
+  function inBox(x, y) { return Math.abs(x) <= HALF_S && Math.abs(y - NET_Y) <= 6.40 && Math.abs(y - NET_Y) > 0; }
   function findBounces(track, court, hits, opts) {
     const doubles = !!(opts && opts.doubles);
-    const P = clean(track), out = [];
+    const P = BP.chain ? dropOtherCourts(clean(track), court) : clean(track), out = [];
     const loud = hits.filter(function (h) { return h.loud; }).map(function (h) { return h.t; });
     const allHits = hits.map(function (h) { return h.t; });
     // 球が下へ動く速さが急に落ちたところ（V 字・手前の折れ曲がりの両方）。公開データ（TrackNet、523 バウンド）で決めた
@@ -165,12 +182,21 @@
         }
       }
       const g = apply(court.Hinv, u1, v1), x = g[0], y = g[1];
-      if (Math.abs(x) > (doubles ? 8 : 7) || y < -6 || y > 30) continue;                           // コートの外の動き
+      if (Math.abs(x) > HALF_D + 2 || y < -6 || y > L + 6) continue;                              // コートの外の動き・隣のコート
       if (out.length && t1 - out[out.length - 1].t < 0.35) continue;
       // サーブ前のボールつき: 最初の打球（サーブ）より前の、ベースライン近くのバウンド。
       // 打球音を拾えなかった場面で本物のバウンドを消さないよう、2 回目のバウンドなどは打球音では外さない
       if ((y > 22.3 || y < 2.0) && allHits.length && t1 < allHits[0] - 0.05) continue;
       out.push({ t: t1, u: u1, v: v1, x: x, y: y, call: call(x, y, doubles) });
+    }
+    // サーブ: ポイント最初の打球（opts.serve、なければ区間の始め 3 秒以内の最初の打球音）の後の最初のバウンドが
+    // どちらのサービスボックスにも入っていなければフォルト（OUT）
+    const t0 = track.length ? track[0][0] : 0;
+    const quiet = !allHits.some(function (h) { return h >= t0 - 4 && h < t0 - 0.2; });      // 区間の前に打球音がない（ラリーの途中から始まっていない）
+    const sv = opts && opts.serve != null ? opts.serve : quiet ? allHits.find(function (h) { return h >= t0 - 0.2 && h <= t0 + 3; }) : null;
+    if (sv != null && BP.serve) {
+      const b = out.find(function (b) { return b.t > sv + 0.2 && b.t < sv + 2.0; });
+      if (b) { b.serve = true; if (!inBox(b.x, b.y)) b.call = 'OUT'; }
     }
     return out;
   }
