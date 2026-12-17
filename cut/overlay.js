@@ -90,7 +90,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { serve: 1, chain: 1, dribble: 1, ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
+  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
   /* 隣のコートの球: 途切れずにつながった軌道のうち、どの点を地面に写しても自分のコートの横（ダブルスのサイドライン + 2.5m）より外のもの。
      空中の球は地面に写すとカメラから遠く・外側にずれるので、自分の球なら低いところ（バウンド）のどこかで内側に入る */
   function dropOtherCourts(P, court) {
@@ -189,12 +189,21 @@
       if ((y > 22.3 || y < 2.0) && allHits.length && t1 < allHits[0] - 0.05) continue;
       out.push({ t: t1, u: u1, v: v1, x: x, y: y, call: call(x, y, doubles) });
     }
-    // ボールつき（打球音がなくても）: ベースライン近くの同じ所（2m 以内）に 1.2 秒以内の間隔で 3 回以上続くバウンドは、打ち合いではありえないので外す
+    // 転がっている球・止まりかけの球（ポイント後）: バウンドの前後 0.35 秒の球の速さ（コート上の m/s 換算）が minMs より遅いものは外す（公開データの本物のバウンドは 1.3 m/s 未満がない）
+    if (BP.minMs) {
+      for (let i = out.length - 1; i >= 0; i--) {
+        const b = out[i], p0 = apply(court.H, b.x, b.y), p1 = apply(court.H, b.x + 1, b.y), ppm = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+        const sp = P.filter(function (p) { const d = Math.abs(p[0] - b.t); return d > 0.03 && d <= 0.35; })
+          .map(function (p) { return Math.hypot(p[1] - b.u, p[2] - b.v) / Math.abs(p[0] - b.t); }).sort(function (a, c) { return a - c; });
+        if (sp.length >= 3 && sp[sp.length >> 1] / ppm < BP.minMs) out.splice(i, 1);
+      }
+    }
+    // ボールつき（打球音がなくても）: ベースライン近くの同じ所（横 2m・奥行き 4m 以内）に 1.2 秒以内の間隔で 3 回以上続くバウンドは、打ち合いではありえないので外す
     if (BP.dribble) {
       const keep = out.map(function () { return true; });
       for (let i = 0; i < out.length;) {
         let j = i;
-        while (j + 1 < out.length && out[j + 1].t - out[j].t < 1.2 && Math.hypot(out[j + 1].x - out[i].x, out[j + 1].y - out[i].y) < 2) j++;
+        while (j + 1 < out.length && out[j + 1].t - out[j].t < 1.2 && Math.abs(out[j + 1].x - out[i].x) < 2 && Math.abs(out[j + 1].y - out[i].y) < 4) j++;   // 奥行きは低いカメラだとずれやすいので 4m
         if (j - i + 1 >= 3 && (out[i].y < 5.5 || out[i].y > L - 5.5)) for (let k = i; k <= j; k++) keep[k] = false;   // ボールをつくのはベースライン近く
         i = j + 1;
       }
