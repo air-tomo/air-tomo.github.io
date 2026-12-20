@@ -26,7 +26,7 @@ function appClips(r, prep, o) {
   // アプリ（app.js playClips）と同じ 1st フォルト外し（低い位置のみ）
   if (via === 'audioLow') for (let k = 0; k + 1 < C.length; k++) {
     const c = C[k];
-    if (c.on && !c.fault && c.hits <= 2 && c.end - c.start < 10 && C[k + 1].start - c.start < 10) c.on = false;
+    if (c.on && !c.fault && c.hits <= 2 && c.end - c.start < 10 && C[k + 1].start - c.start < 10 && C[k + 1].start - c.end >= 3) c.on = false;
   }
   return { via, clips: C.filter(c => c.on) };
 }

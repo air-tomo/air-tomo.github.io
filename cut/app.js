@@ -579,7 +579,7 @@
     // 高い位置からの動画では使わない（公開の試合 11 本で、エース・リターンミスの本物のポイントを 7 本外した。228 本中 210 → 202）
     if (state.courtLow) for (let i = 0; i + 1 < clips.length; i++) {
       const c = clips[i];
-      if (!c.fault && c.hits <= 2 && c.end - c.start < 10 && clips[i + 1].start - c.start < 10) {
+      if (!c.fault && c.hits <= 2 && c.end - c.start < 10 && clips[i + 1].start - c.start < 10 && clips[i + 1].start - c.end >= 3) {
         Object.assign(c, { on: false, fault: true, label: 'フォルト？', detail: c.hits + ' 打（1st サーブのフォルトらしいので外しました）' });
       }
     }
