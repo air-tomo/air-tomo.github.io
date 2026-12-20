@@ -165,6 +165,8 @@
   $('guideClose').addEventListener('click', closeGuide);
   $('guide').addEventListener('click', function (e) { if (e.target === $('guide')) closeGuide(); });
   // 下の「＋」: 動画を選ぶ画面に移って、そのまま選択を始める
+  $('heroStart').addEventListener('click', function () { $('addBtn').click(); });
+  $('heroGuide').addEventListener('click', function () { showGuide(false); });
   $('addBtn').addEventListener('click', function () { state.reopen = null; show('stepSelect'); startPick(); });
   $('tabHome').addEventListener('click', function () { show('stepHome'); });
   $('tabFriends').addEventListener('click', function () { show('stepFriends'); });
@@ -799,15 +801,17 @@
       days.appendChild(el('div', (played ? 'on' : '') + (i === today ? ' today' : ''), l));
     });
 
+    // スマホの中の数字: 直近の試合（なければ見本の数字）
+    if (list.length) {
+      const last = list[0];
+      $('heroP').textContent = String(last.points || 0);
+      $('heroS').textContent = String(last.longest || 0);
+      $('heroL').textContent = last.avg ? (+last.avg).toFixed(1) : '–';
+    }
+    $('homeIntro').hidden = !!list.length;
     const feed = $('feed');
     feed.innerHTML = '';
-    if (!list.length) {
-      const li = el('li', 'empty');
-      li.appendChild(el('b', '', 'まだ記録がありません'));
-      li.appendChild(document.createTextNode('下の ＋ から試合動画を追加すると、ポイント数やラリーの長さがここに並びます。'));
-      feed.appendChild(li);
-      return;
-    }
+    if (!list.length) return;    // 記録がないときは「できること」「使い方」を出す（homeIntro）
     list.forEach(function (x) {
       const li = el('li', 'match');
       li.tabIndex = 0;

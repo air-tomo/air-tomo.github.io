@@ -382,6 +382,52 @@
   .sheet::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line2); margin: -6px auto 12px; }
   .pb { box-shadow: 0 8px 28px rgba(212,255,0,.2); }
   #outVideo { border: 1px solid var(--line); }
+
+  /* ホームの最初: スマホの中のコート（Ace Motion と同じ見せ方） */
+  .hero { position: relative; display: grid; grid-template-columns: minmax(0,1fr) 128px; gap: 14px; align-items: center; margin: 4px 0 16px; padding: 18px 16px;
+    border: 1px solid var(--line); border-radius: 20px; overflow: hidden;
+    background: radial-gradient(90% 80% at 80% 10%, rgba(212,255,0,.14), transparent 60%),
+      linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px) 0 0 / 22px 22px,
+      linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px) 0 0 / 22px 22px, var(--raise); }
+  .kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--soft); border: 1px solid var(--line2); border-radius: 999px; padding: 4px 9px; }
+  .kicker i { width: 6px; height: 6px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .hero-title { font-size: 23px; line-height: 1.18; font-weight: 900; margin: 10px 0 8px; letter-spacing: -.01em; }
+  .hero-title em { font-style: normal; color: var(--accent); }
+  .hero-sub { font-size: 12px; line-height: 1.6; color: var(--muted); margin: 0 0 12px; }
+  .hero-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .hero-go { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--accent); color: var(--accent-text); font-weight: 900; font-size: 13px; cursor: pointer; box-shadow: 0 6px 20px rgba(212,255,0,.25); }
+  .hero-go i { width: 8px; height: 8px; border-radius: 4px; background: #FF6A3D; }
+  .hero-ghost { height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line2); background: transparent; color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; }
+  .phone { border-radius: 22px; padding: 5px; background: #0C120F; border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(0,0,0,.5), 0 0 40px rgba(212,255,0,.08); }
+  .phone-in { position: relative; border-radius: 17px; overflow: hidden; aspect-ratio: 9 / 17; }
+  .phone-in svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .phone .rec { position: absolute; left: 5px; top: 5px; display: flex; align-items: center; gap: 3px; font: 800 8px/1 var(--num); letter-spacing: .04em; color: #fff; background: rgba(0,0,0,.55); padding: 4px 6px; border-radius: 8px; }
+  .phone .rec i { width: 5px; height: 5px; border-radius: 3px; background: #FF4D4D; animation: blink 1.2s steps(2) infinite; }
+  .phone .inplay { position: absolute; right: 6px; top: 6px; font-size: 7.5px; font-weight: 800; color: var(--accent-text); background: var(--accent); padding: 4px 6px; border-radius: 8px; }
+  .phone-stats { position: absolute; left: 6px; right: 6px; bottom: 6px; display: grid; grid-template-columns: repeat(3,1fr); background: rgba(8,14,11,.8); border-radius: 10px; padding: 5px 0; text-align: center; }
+  .phone-stats b { display: block; font: 800 15px/1 var(--num); color: #fff; }
+  .phone-stats span { display: block; font-size: 7px; color: var(--muted); margin-top: 2px; }
+  .phone .shot { stroke-dashoffset: 0; animation: fly 2.6s linear infinite; }
+  .phone .land { animation: land 2.6s ease-out infinite; transform-origin: 128px 60px; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes fly { from { stroke-dashoffset: 42; } to { stroke-dashoffset: 0; } }
+  @keyframes land { 0%, 70% { opacity: 0; transform: scale(.4); } 80% { opacity: 1; transform: scale(1.4); } 100% { opacity: 0; transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .phone .shot, .phone .land, .phone .rec i { animation: none; } }
+  @media (max-width: 350px) { .hero { grid-template-columns: 1fr; } .phone { display: none; } }
+  .sec-kicker { font-size: 11px; font-weight: 800; color: var(--accent); margin-top: 22px; }
+  .sec-title { font-size: 20px; font-weight: 900; margin: 4px 0 12px; }
+  .feats { display: grid; gap: 10px; }
+  .feat { padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raise); }
+  .feat .ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--accent); background: rgba(212,255,0,.08); border: 1px solid rgba(212,255,0,.25); margin-bottom: 10px; }
+  .feat .ico svg { width: 18px; height: 18px; }
+  .feat b { display: block; font-size: 15px; margin-bottom: 4px; }
+  .feat span { display: block; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+  .steps { margin-top: 18px; padding: 4px 16px 16px; border: 1px solid var(--line); border-radius: 20px; background: linear-gradient(160deg, #183A26, var(--raise) 60%); }
+  .steps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .steps li { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: rgba(11,17,14,.6); }
+  .steps li em { font: 800 24px/1 var(--num); font-style: normal; color: var(--accent); }
+  .steps li b { display: block; font-size: 14px; }
+  .steps li span { display: block; font-size: 12px; color: var(--muted); line-height: 1.55; margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -390,12 +436,55 @@
   <!-- ホーム: 記録 -->
   <section id="stepHome" hidden>
     <div class="head"><h1>ホーム</h1><button type="button" class="chip" id="homeRecords">成績</button></div>
+    <div class="hero">
+      <div class="hero-text">
+        <span class="kicker"><i></i>ポイントを自動で切り出す</span>
+        <h2 class="hero-title">撮るだけで、<br>テニスが<em style="white-space:nowrap">見える。</em></h2>
+        <p class="hero-sub">試合を撮った動画を選ぶだけ。ラリーのところだけをつないで、落ちた所の IN／OUT まで描きます。</p>
+        <div class="hero-btns">
+          <button type="button" class="hero-go" id="heroStart"><i></i>試合動画を選ぶ</button>
+          <button type="button" class="hero-ghost" id="heroGuide">撮り方を見る →</button>
+        </div>
+      </div>
+      <div class="phone" aria-hidden="true">
+        <div class="phone-in">
+          <svg viewBox="0 0 200 300" preserveAspectRatio="none">
+            <rect x="0" y="0" width="200" height="300" fill="#1E6A43"/>
+            <path d="M30 20 H170 V280 H30 Z M48 20 V280 M152 20 V280 M48 85 H152 M48 215 H152 M100 85 V215" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6"/>
+            <path d="M18 150 H182" stroke="#fff" stroke-width="2.4" stroke-dasharray="3 2"/>
+            <path class="shot" d="M70 268 Q 100 170 128 60" fill="none" stroke="#D4FF00" stroke-width="1.6" stroke-dasharray="3 4"/>
+            <circle class="land" cx="128" cy="60" r="5" fill="none" stroke="#D4FF00" stroke-width="1.6"/>
+          </svg>
+          <span class="rec"><i></i>REC</span>
+          <span class="inplay">インプレー</span>
+          <div class="phone-stats"><div><b id="heroP">12</b><span>ポイント</span></div><div><b id="heroS">9</b><span>最長</span></div><div><b id="heroL">7.4</b><span>平均</span></div></div>
+        </div>
+      </div>
+    </div>
     <div class="week">
       <div class="label">今週</div>
       <div class="stats" id="weekStats"></div>
       <div class="days" id="weekDays"></div>
     </div>
     <ol class="feed" id="feed"></ol>
+    <div id="homeIntro" hidden>
+      <div class="sec-kicker">できること</div>
+      <h2 class="sec-title">試合を、見たいところだけに。</h2>
+      <div class="feats">
+        <div class="feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/></svg></div><b>ポイントだけ自動で切り出し</b><span>打球音と映像でラリーを見つけて、1 本の動画につなげます。1st サーブのフォルトやボール拾いは外します。</span></div>
+        <div class="feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4c2.5 2.2 2.5 13.8 0 16M4.5 9.5c5 1.5 10 1.5 15 0"/></svg></div><b>落ちた所と IN／OUT</b><span>ボールを追って、コートを上から見た図に落下点を描きます。</span></div>
+        <div class="feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l5-5 4 4 7-8M15 8h5v5"/></svg></div><b>試合ごとの記録</b><span>ポイント数・ラリーの長さを並べて、先週の自分と比べられます。</span></div>
+      </div>
+      <div class="steps">
+        <div class="sec-kicker">使い方</div>
+        <h2 class="sec-title">3 ステップで、すぐに。</h2>
+        <ol>
+          <li><em>01</em><div><b>スマホを置く</b><span>コートの後ろのフェンスや三脚に固定して、コート全体が入るように。</span></div></li>
+          <li><em>02</em><div><b>いつも通り試合をする</b><span>音ありで、最後まで撮るだけ。</span></div></li>
+          <li><em>03</em><div><b>動画を選ぶ</b><span>下の ＋ から選ぶと、ポイントだけの動画ができます。動画は端末の外に送りません。</span></div></li>
+        </ol>
+      </div>
+    </div>
   </section>
 
   <!-- 友達の動画（準備中） -->
