@@ -570,6 +570,16 @@
         label: 'ポイント ' + k, detail: n + ' 打'
       };
     });
+    // ファーストサーブのフォルト: 打球 1〜2 回だけの短い区間のすぐ後（開始どうし 20 秒以内）に次の区間が始まるのは、
+    // フォルトのあとのセカンドサーブ。ポイントの間は 20 秒以上あくので、エースやリターンミスとは分けられる
+    // （自分たちの試合 4 本・47 ポイントで、本物のポイントを外すものは 0、余計な区間 2 本が外れる）
+    for (let i = 0; i + 1 < clips.length; i++) {
+      const c = clips[i];
+      if (!c.fault && c.hits <= 2 && c.end - c.start < 10 && clips[i + 1].start - c.start < 20) {
+        Object.assign(c, { on: false, fault: true, label: 'フォルト？', detail: c.hits + ' 打（1st サーブのフォルトらしいので外しました）' });
+      }
+    }
+    k = 0; clips.forEach(function (c) { if (!c.fault) { k++; c.label = 'ポイント ' + k; } });
     const real = clips.filter(function (c) { return !c.fault; });
     const points = real.map(function (c) { return { hits: c.hits, parts: [{ start: c.at, end: c.end, hits: c.hits }] }; });
     // 動画全体を「練習」と決めて全部外すことはしない（サーブの左右の見分けは、地面近くから撮ると当てにならず、試合が 0 本になった）
