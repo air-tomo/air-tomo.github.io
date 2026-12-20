@@ -589,6 +589,44 @@
   //  ・区間の始まりの前後 3 秒にサーブがあれば、始まりをサーブの 1 秒前にする
   //  ・どの区間にも入っていないサーブの後に打球音が 3 回以上続けば（間が 4 秒以内）、サーブの 1 秒前から最後の打球音の 2 秒後までを足す
   // 自分たちの試合 4 本と知らない会場 1 本（53 ポイント）で、正しく切れた数 42 → 44・取りこぼし 4 → 1・余分 7 → 9
+  // ボールつき（手前の選手が立ったままボールをつく・持って歩く）の音を区間から外す。
+  // wsp: 1 秒に fps 回の、手前の選手の手首の速さ（体の高さ/コマ、-1 は不明）。ServeScan.swift が出す。
+  // 音の小さな打球が 0.5〜1.6 秒おきに 3 回以上続き、どれも打球の前後 0.5 秒で手首がほとんど動いていなければボールつき。
+  // ボールつきだけの区間は外し、区間の終わりがボールつきなら、その前の最後の打球で終える
+  function tapTimes(weak, wsp, fps, th) {
+    th = th || 0.12;
+    const sp = function (t) {
+      const i = Math.round(t * fps); let m = -1, n = 0;
+      for (let j = Math.max(1, i - 4); j <= Math.min(wsp.length - 1, i + 4); j++) if (wsp[j] >= 0) { n++; if (wsp[j] > m) m = wsp[j]; }
+      return n >= 3 ? m : null;
+    };
+    const F = weak.map(sp), out = [];
+    let i = 0;
+    while (i < weak.length) {
+      let j = i;
+      while (j < weak.length && F[j] !== null && F[j] < th && (j === i || (weak[j] - weak[j - 1] >= 0.5 && weak[j] - weak[j - 1] <= 1.6))) j++;
+      if (j - i >= 3) for (let k = i; k < j; k++) out.push(weak[k]);
+      i = Math.max(j, i + 1);
+    }
+    return out;
+  }
+  function dropTaps(clips, weak, wsp, fps, th) {
+    if (!wsp || !wsp.length || !clips) return clips;
+    const taps = tapTimes(weak, wsp, fps || 8, th);
+    if (!taps.length) return clips;
+    const isTap = function (t) { return taps.some(function (x) { return Math.abs(x - t) < 0.05; }); };
+    const out = [];
+    clips.forEach(function (c) {
+      const inC = weak.filter(function (t) { return t >= c.start && t <= c.end; });
+      const real = inC.filter(function (t) { return !isTap(t); });
+      if (inC.length - real.length >= 3 && real.length <= 1) return; // ボールつきだけ
+      const last = real.length ? real[real.length - 1] : null;
+      const tail = inC.filter(function (t) { return last !== null && t > last && isTap(t); });
+      if (tail.length && c.end > last + LOW_POST_SEC) c = Object.assign({}, c, { end: last + LOW_POST_SEC });
+      out.push(c);
+    });
+    return out;
+  }
   function withServes(clips, serves, hits, weak) {
     if (!serves || !serves.length) return clips;
     const C = clips.slice();
@@ -622,7 +660,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

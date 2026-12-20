@@ -483,13 +483,14 @@
   }
   // 低い位置から撮った動画（iPhone アプリ）: 手前の選手のサーブを体の向き検出で探し（ServeScan.swift）、打球音の区間を直す（Detect.withServes）
   async function scanServes(onProgress) {
-    state.serves = null;
+    state.serves = null; state.wsp = null;
     if (!lowCam() || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
     const sub = await NativeBall.addListener('progress', function (e) { onProgress(e.p, 'サーブを探しています'); });
     try {
       const t0 = Date.now();
       const r = await NativeBall.serves({ path: state.file.nativePath });
       state.serves = r.t || [];
+      state.wsp = r.w || null; state.wspFps = r.fps || 8;
       console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length }));
     } catch (e) { console.warn('serves', e); }
     finally { sub.remove(); }
@@ -545,7 +546,9 @@
     if (!state.serves || !state.serves.length || !Detect.withServes) return r;
     const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times;
     const weak = Detect.detectHits(state.prep, Math.min(10, st.sensitivity + 3), 0.3).times;
-    const clips = Detect.withServes(r.clips, state.serves, hits, weak);
+    let clips = Detect.withServes(r.clips, state.serves, hits, weak);
+    // ボールつき・ボールを持って歩く場面を外す（手首の速さは ServeScan.swift が出す）
+    if (state.wsp && Detect.dropTaps) clips = Detect.dropTaps(clips, weak, state.wsp, state.wspFps || 8, 0.15);
     clips.forEach(function (c) {
       if (!c.fromServe) return;
       c.at = c.serve; c.label = 'ポイント（サーブから）'; c.detail = c.hits + ' 打・サーブ ' + Detect.fmt(c.serve);
@@ -752,7 +755,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
-        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null,
+        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null, wsp: state.wsp || null, wspFps: state.wspFps || 8,
         play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
     }, 400);
@@ -884,7 +887,7 @@
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
-      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null;
+      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);

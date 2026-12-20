@@ -10,9 +10,12 @@ import CoreVideo
 /// をサーブとする。3 秒以内に続いたものは 1 回にまとめる。
 /// 公開の試合 1 本と自分たちの試合 4 本で、同じ決まり（別の姿勢推定モデル）がポイントの始まりの 41 本中 40 本を捉えた
 final class ServeScan {
-    struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool }
+    struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool; let wrists: [(Double, Double)?] }
     var cancelled = false
     let fps: Double = 8
+
+    /// 最後に調べた動画の、1 コマごとの手首の速さ（体の高さ/コマ、-1 は不明）。cut/detect.js dropTaps がボールつきを外すのに使う
+    var wristSpeed: [Double] = []
 
     func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
         let asset = AVURLAsset(url: url)
@@ -42,6 +45,7 @@ final class ServeScan {
             frames.append(autoreleasepool { ServeScan.nearPlayer(pb, orient: orient, t: t) })
             if dur > 0 && frames.count % 40 == 0 { progress?(min(1, t / dur)) }
         }
+        wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
         return ServeScan.serves(frames, fps: fps, aspect: Double(W / max(H, 1)))
     }
 
@@ -73,7 +77,9 @@ final class ServeScan {
             let ax = [x(.leftAnkle), x(.rightAnkle)].compactMap { $0 }, ay = [y(.leftAnkle), y(.rightAnkle)].compactMap { $0 }
             let fx = ax.isEmpty ? .nan : ax.reduce(0, +) / Double(ax.count)
             let fy = ay.isEmpty ? .nan : ay.reduce(0, +) / Double(ay.count)
-            if best == nil || height > best!.h { best = Frame(t: t, h: height, footX: fx, footY: fy, up: up) }
+            let wr: [(Double, Double)?] = [VNHumanBodyPoseObservation.JointName.leftWrist, .rightWrist].map { k in
+                if let a = x(k), let b = y(k) { return (a, b) } else { return nil } }
+            if best == nil || height > best!.h { best = Frame(t: t, h: height, footX: fx, footY: fy, up: up, wrists: wr) }
         }
         return best
     }
@@ -95,6 +101,25 @@ final class ServeScan {
             // 足の x は画面の幅、y は高さに対する割合なので、x に横÷縦を掛けてそろえる
             let mv = max((xs.max()! - xs.min()!) * aspect, ys.max()! - ys.min()!) / hm
             if mv < 0.15 { out.append(t) }
+        }
+        return out
+    }
+
+    /// 隣り合うコマで、左右の手首のうち大きく動いた方の動き（体の高さに対する割合）。x は横÷縦を掛けて高さにそろえる
+    static func wristSpeed(_ F: [Frame?], aspect: Double) -> [Double] {
+        var out = [Double](repeating: -1, count: F.count)
+        guard F.count > 1 else { return out }
+        for i in 1..<F.count {
+            guard let f = F[i - 1], let g = F[i] else { continue }
+            let h = (f.h + g.h) / 2
+            var m = -1.0
+            for k in 0..<2 {
+                if let a = f.wrists[k], let b = g.wrists[k] {
+                    let dx = (a.0 - b.0) * aspect, dy = a.1 - b.1
+                    m = max(m, (dx * dx + dy * dy).squareRoot() / h)
+                }
+            }
+            out[i] = (m * 1000).rounded() / 1000
         }
         return out
     }
