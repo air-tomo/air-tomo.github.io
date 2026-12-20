@@ -589,7 +589,7 @@
   //  ・区間の始まりの前後 3 秒にサーブがあれば、始まりをサーブの 1 秒前にする
   //  ・どの区間にも入っていないサーブの後に打球音が 3 回以上続けば（間が 4 秒以内）、サーブの 1 秒前から最後の打球音の 2 秒後までを足す
   // 自分たちの試合 4 本と知らない会場 1 本（53 ポイント）で、正しく切れた数 42 → 44・取りこぼし 4 → 1・余分 7 → 9
-  function withServes(clips, serves, hits) {
+  function withServes(clips, serves, hits, weak) {
     if (!serves || !serves.length) return clips;
     const C = clips.slice();
     serves.forEach(function (s, k) {
@@ -600,8 +600,10 @@
       if (inside) {
         // 区間の途中にサーブ: 前に打球が 1〜2 回しかなければ、前は 1st サーブのフォルト。セカンドサーブから始める
         // （ラリーの途中のスマッシュなどは、前に 3 回以上打っているので動かさない）
-        const before = hits.filter(function (t) { return t >= inside.start && t < s - 0.5; }).length;
-        if (before <= 2 && s - inside.start > 4) { inside.start = Math.max(0, s - 1); inside.serve = s; inside.hits = Math.max(1, (inside.hits || 0) - before); }
+        // 小さな音（奥の選手の打球）も数える。サーブ直前 3 秒はボールつきなので数えない。フォルトから次のサーブまでは
+        // 歩いて戻ってボールをつくので 7 秒以上かかる（サーブ＆ボレーの高いボレーを 2 本目のサーブと間違えないため）
+        const before = (weak || hits).filter(function (t) { return t >= inside.start && t < s - 3; }).length;
+        if (before <= 2 && s - inside.start > 7) { inside.start = Math.max(0, s - 1); inside.serve = s; inside.hits = Math.max(1, (inside.hits || 0) - before); }
         return;
       }
       let e = s, n = 0;

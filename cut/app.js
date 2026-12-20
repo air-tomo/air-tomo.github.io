@@ -542,7 +542,8 @@
     const r = Detect.tennisClips(state.prep, Object.assign({}, st, { weakHits: true }));
     if (!state.serves || !state.serves.length || !Detect.withServes) return r;
     const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times;
-    const clips = Detect.withServes(r.clips, state.serves, hits);
+    const weak = Detect.detectHits(state.prep, Math.min(10, st.sensitivity + 3), 0.3).times;
+    const clips = Detect.withServes(r.clips, state.serves, hits, weak);
     clips.forEach(function (c) {
       if (!c.fromServe) return;
       c.at = c.serve; c.label = 'ポイント（サーブから）'; c.detail = c.hits + ' 打・サーブ ' + Detect.fmt(c.serve);
