@@ -6,6 +6,8 @@ const FILES = ['index.html', 'app.js', 'detect.js', 'mp4.js', 'worker.js', 'ball
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 for (const f of FILES) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f));
+// 数字用の書体（Barlow Condensed、SIL OFL）。アプリはオフラインでも動くように端末に入れる
+fs.cpSync(path.join(SRC, 'fonts'), path.join(OUT, 'fonts'), { recursive: true });
 // Capacitor のプラグイン（保存・共有）をまとめた小さなファイル
 fs.copyFileSync(path.join(__dirname, 'native.js'), path.join(OUT, 'native.js'));
 // registerPlugin などは @capacitor/core（JS 側）にある。端末側が入れるのは土台だけなので、これを読み込まないと

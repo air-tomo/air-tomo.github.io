@@ -5,14 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="自動カット">
-<meta name="theme-color" content="#0A0A0A">
+<meta name="theme-color" content="#0B110E">
 <title>スイング・ラリー自動カット</title>
 <style>
-  /* 黒 × 黄緑。大きな数字の上に小さな灰色のラベル。まとまりは箱ではなく細い線で区切る */
+  /* ナイターのコート: 緑がかった黒 × ボールの黄緑。数字は細長い書体（Barlow Condensed）で大きく */
+  @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+  @font-face { font-family: "Barlow Condensed"; font-weight: 800; font-display: swap; src: url(fonts/barlow-condensed-latin-800-normal.woff2) format("woff2"); }
   :root {
-    --bg: #0A0A0A; --raise: #141414; --raise2: #1A1A1A; --line: #1F1F1F; --line2: #262626;
-    --text: #FFFFFF; --soft: #D6D6D6; --muted: #9A9A9A; --dim: #707070;
-    --accent: #C8F135; --accent-dim: #5E7A1F; --accent-text: #0A0A0A; --error: #FF8A80; --off: #333333;
+    --bg: #0B110E; --raise: #121A16; --raise2: #19231E; --line: #1F2B25; --line2: #2A3831;
+    --text: #F2F5EE; --soft: #D3DBD4; --muted: #93A39A; --dim: #6B7B72;
+    --accent: #D4FF00; --accent-dim: #5F7310; --accent-text: #0B110E; --error: #FF8A80; --off: #34443B;
+    --court: #1D5A3C; --radius: 16px;
+    --num: "Barlow Condensed", "SF Pro Display", -apple-system, sans-serif;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
@@ -182,8 +186,8 @@
   .guide-art figure { flex: 1; margin: 0; background: var(--bg); border-radius: 12px; padding: 6px 6px 8px; }
   .guide-art svg { width: 100%; height: auto; display: block; }
   .guide-art figcaption { font-size: .72rem; color: var(--muted); text-align: center; }
-  .g-ground { stroke: var(--muted); stroke-width: 1.5; } .g-courtline { stroke: #2f6e9e; stroke-width: 5; } .g-netl { stroke: var(--text); stroke-width: 2; }
-  .g-screen { fill: #2a2a2a; } .g-court { fill: #2f6e9e; } .g-line { fill: none; stroke: #fff; stroke-width: 1.4; }
+  .g-ground { stroke: var(--muted); stroke-width: 1.5; } .g-courtline { stroke: #1F6B45; stroke-width: 5; } .g-netl { stroke: var(--text); stroke-width: 2; }
+  .g-screen { fill: #2a2a2a; } .g-court { fill: #1F6B45; } .g-line { fill: none; stroke: #fff; stroke-width: 1.4; }
   .g-net { fill: none; stroke: #e8ece9; stroke-width: 1.6; } .g-pole { stroke: var(--muted); stroke-width: 3; }
   .g-phone { fill: var(--accent); } .g-view { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 3; }
   .g-dim { stroke: var(--accent); stroke-width: 1.2; } .g-txt { fill: var(--accent); font-size: 11px; font-weight: 700; }
@@ -298,6 +302,84 @@
   .hl-start .primary { margin-top: 0; }
   .clip.playing { scroll-margin-top: 260px; }
   .track-pick input { margin-right: 6px; accent-color: var(--accent); }
+
+  /* ---- ナイターコートの見た目（カード・数字の書体） ---- */
+  body { background: radial-gradient(120% 60% at 50% -10%, #14261C 0%, var(--bg) 60%) fixed, var(--bg); }
+  h1 { font-size: 30px; letter-spacing: -.01em; }
+  .stat b, .big, .pct, .rowmain .no, .col-shots, .col-len, .rows li b, .match-title, .done-title, .pb b, .hl-bar #hlPos {
+    font-family: var(--num); letter-spacing: .01em; }
+  .stat b { font-size: 34px; font-weight: 800; line-height: 1.05; }
+  .stat b small { font-family: inherit; font-size: 15px; color: var(--muted); }
+  .stats.two .stat b { font-size: 44px; }
+  .stat span { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .stats { background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 14px 12px; }
+  .pct { font-size: 128px; font-weight: 800; letter-spacing: 0; color: var(--accent); }
+  .pct small { font-size: 44px; }
+  .big { font-size: 48px; }
+  .label { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
+
+  /* ホーム: 今週をカードに、試合はフィードのカード */
+  .head h1::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 10px; vertical-align: 4px;
+    background: radial-gradient(circle at 35% 35%, #EEFF7A, var(--accent) 60%, #9DBE00); box-shadow: 0 0 12px rgba(212,255,0,.55); }
+  .head:has(.icon-btn) h1::before { display: none; }
+  .week { margin: 0 0 6px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(160deg, #16301F, var(--raise) 70%); }
+  .week .stats { background: none; border: 0; padding: 0; }
+  .days div::before { height: 8px; border-radius: 4px; }
+  .match { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raise); }
+  .match .pic { border-radius: 12px; background: var(--court); }
+  .match .avatar { background: radial-gradient(circle at 35% 35%, #EEFF7A, var(--accent) 60%, #9DBE00); }
+
+  /* ボタン・チップ */
+  .primary { box-shadow: 0 6px 24px rgba(212,255,0,.22); letter-spacing: .02em; }
+  .primary:active, button.file-btn:active { transform: scale(.985); }
+  .chip { background: var(--raise2); border-color: var(--line2); }
+  .icon-btn { background: var(--raise2); border: 1px solid var(--line2); }
+  .modes { background: var(--raise); border: 1px solid var(--line); }
+  .tabbar .add { box-shadow: 0 0 0 6px var(--bg), 0 8px 28px rgba(212,255,0,.35); }
+  body.tabs .tabbar { background: rgba(11,17,14,.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  .tabbar .tab.active { color: var(--accent); }
+
+  /* 動画を選ぶ: コートの絵を上に */
+  #stepSelect #title { font-size: 32px; line-height: 1.15; }
+  .points-list { background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 14px; }
+  .points-list li:last-child { border-bottom: 0; }
+  .court-hero { position: relative; margin: 8px 0 16px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
+    background: linear-gradient(180deg, #123322, #0E2318); aspect-ratio: 16 / 8; }
+  .court-hero svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .court-hero .ln { fill: none; stroke: rgba(255,255,255,.75); stroke-width: 1.6; }
+  .court-hero .fill { fill: #1F6B45; }
+  .court-hero .ball { fill: var(--accent); filter: drop-shadow(0 0 6px rgba(212,255,0,.8)); }
+  .court-hero .path { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 3 4; opacity: .8; }
+  .court-hero .in { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+  .court-hero .tag { position: absolute; left: 12px; top: 10px; font: 800 12px/1 var(--num); letter-spacing: .12em; color: var(--accent);
+    background: rgba(11,17,14,.7); border: 1px solid rgba(212,255,0,.4); padding: 5px 8px; border-radius: 6px; }
+  .court-hero .ball { animation: hop 2.4s ease-in-out infinite; }
+  @keyframes hop { 0% { transform: translate(0,0); opacity: 1; } 55% { transform: translate(-54px,-56px); opacity: 1; } 80% { transform: translate(-54px,-56px); opacity: 0; } 100% { transform: translate(0,0); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .court-hero .ball { animation: none; } }
+
+  /* 処理中: リング風の背景 */
+  #stepProgress > div:nth-child(2) { background: var(--raise); border: 1px solid var(--line); border-radius: 20px; padding: 20px 18px 22px; }
+  progress { height: 8px; border-radius: 4px; }
+
+  /* 詳細: まとまりをカードに */
+  .panel { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raise); }
+  .panel.hl-start { border: 0; background: none; padding: 0; margin-top: 10px; }
+  .panel.toolbar { background: none; border: 0; padding: 12px 0 0; }
+  #summary { padding: 14px 14px 12px; border-bottom: 1px solid var(--line); margin-top: 6px; }
+  .match-title { font-size: 28px; font-weight: 800; }
+  .player .minimap { border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+  .player .now { font-family: var(--num); font-size: 14px; letter-spacing: .04em; }
+  ol.clips { margin-top: 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raise); overflow: hidden; }
+  .thead { border-bottom: 0; text-transform: uppercase; letter-spacing: .06em; }
+  .clip { border-bottom: 1px solid var(--line); }
+  .clip:last-child { border-bottom: 0; }
+  .rowmain .no { font-size: 20px; }
+  .col-shots, .col-len { font-size: 18px; }
+  .bottom { background: rgba(11,17,14,.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  .sheet { background: var(--raise); border-top: 1px solid var(--line2); }
+  .sheet::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line2); margin: -6px auto 12px; }
+  .pb { box-shadow: 0 8px 28px rgba(212,255,0,.2); }
+  #outVideo { border: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -336,6 +418,17 @@
     <div class="modes" id="modes">
       <button type="button" data-mode="golf">ゴルフ練習</button>
       <button type="button" data-mode="tennis">テニス試合</button>
+    </div>
+    <div class="court-hero tennis-only" aria-hidden="true">
+      <svg viewBox="0 0 320 160" preserveAspectRatio="xMidYMid slice">
+        <path class="fill" d="M70 150 L250 150 L212 30 L108 30 Z"/>
+        <path class="ln" d="M70 150 L250 150 L212 30 L108 30 Z M92 150 L127 30 M228 150 L193 30 M98 118 L222 118 M118 58 L202 58 M160 118 L160 58"/>
+        <path class="ln" d="M86 88 L234 88" style="stroke-width:2.4"/>
+        <path class="path" d="M196 136 Q 170 40 142 70"/>
+        <ellipse class="in" cx="142" cy="72" rx="7" ry="3"/>
+        <circle class="ball" cx="196" cy="128" r="4.5"/>
+      </svg>
+      <span class="tag">AUTO CUT · IN / OUT</span>
     </div>
     <ul class="points-list tennis-only">
       <li><b>ポイントだけ</b>を打球音で見つけて、1 本の動画につなげます</li>
