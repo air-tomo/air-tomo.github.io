@@ -1323,7 +1323,7 @@
   // 読めず「Decoder failure」で止まった
   async function renderNative(segs, court, onP) {
     const S = segs.map(function (g) {
-      return { t0: g.t0, t1: g.t1, track: Overlay.clean(g.track).filter(function (p) { return p[1] !== null; }),
+      return { t0: g.t0, t1: g.t1, track: Overlay.drawTrack(g.track, court).filter(function (p) { return p[1] !== null; }),
         bounces: g.bounces.map(function (b) {
           const ring = [];
           for (let k = 0; k <= 40; k++) { const a = k / 40 * Math.PI * 2; ring.push(Overlay.apply(court.H, b.x + 0.35 * Math.cos(a), b.y + 0.35 * Math.sin(a))); }

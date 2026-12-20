@@ -236,11 +236,13 @@
   }
 
   // ---- 描画 ----
+  function drawTrack(track, court) { return court && BP.chain ? dropOtherCourts(clean(track), court) : clean(track); }
 
   const LIME = '#C8F135', ORANGE = '#FF9640', WHITE = '#FFFFFF';
   function drawFrame(ctx, t, seg, court, s, W, H) {
     // 球の軌道（直前 0.6 秒）
-    const src = seg.clean || (seg.clean = clean(seg.track));     // 誤検出の飛び点は描かない
+    // 誤検出の飛び点と、隣のコートの球の軌道は描かない（IN/OUT の判定で外した球を映像にも出さない）
+    const src = seg.clean || (seg.clean = drawTrack(seg.track, court));
     const tr = src.filter(function (p) { return p[0] > t - 0.6 && p[0] <= t + 1e-3; });
     ctx.lineCap = 'round';
     for (let j = 1; j < tr.length; j++) {
@@ -406,7 +408,7 @@
   }
 
   const Overlay = { _bp: BP, CORNERS: CORNERS, homography: homography, apply: apply, invert: invert, courtFromCorners: courtFromCorners,
-    clean: clean, findBounces: findBounces, call: call, drawFrame: drawFrame, drawMap: drawMap, render: render };
+    clean: clean, drawTrack: drawTrack, findBounces: findBounces, call: call, drawFrame: drawFrame, drawMap: drawMap, render: render };
   if (typeof module !== 'undefined' && module.exports) module.exports = Overlay;
   else root.Overlay = Overlay;
 })(typeof self !== 'undefined' ? self : this);
