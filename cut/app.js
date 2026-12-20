@@ -88,10 +88,16 @@
   function home() { show(state.mode === 'tennis' ? 'stepHome' : 'stepSelect'); }
 
   function setProgress(ratio, step) {
+    // テニスの検出中は、裏の段階（音・映像・球・サーブ）をまとめて 0〜100% の 1 本にする。表示は 1 つの文言だけ
+    if (progBand) { ratio = progBand[0] + Math.min(1, Math.max(0, ratio)) * (progBand[1] - progBand[0]); step = CUT_LABEL; }
+    ratio = Math.max(ratio, progMax); progMax = ratio;    // 途中で戻らない
     $('bar').value = ratio * 100;
     $('ringPct').textContent = Math.floor(ratio * 100);
     if (step) $('step').textContent = step;
   }
+  const CUT_LABEL = 'ポイントを切り取っています';
+  let progBand = null, progMax = 0;
+  function band(a, b) { progBand = [a, b]; }
 
   function showError(message) {
     show('stepProgress');
@@ -280,6 +286,7 @@
     $('liveUnit').textContent = state.mode === 'tennis' ? 'ポイント' : 'スイング';
     $('progFile').textContent = state.file ? state.file.name : '';
     showLive(null);
+    progBand = null; progMax = 0;
     setProgress(0, step);
     keepAwake();
   }
@@ -287,7 +294,7 @@
   $('loadBtn').addEventListener('click', async function () {
     state.cancelled = false;
     liveNext = Date.now() + 1500;
-    startProgress('動画を読み込んでいます', true);
+    startProgress(state.mode === 'tennis' ? CUT_LABEL : '動画を読み込んでいます', true);
     try {
       state.reader = MP4.fileReader(state.file);
       try {
@@ -302,8 +309,9 @@
 
       const tennisVideo = state.mode === 'tennis' && window.Play;
       const audioPart = tennisVideo ? 0.5 : 0.95;
-      const acc = await extractAudio(function (r) { setProgress(r * audioPart, '打球音を探しています'); });
-      setProgress(audioPart + 0.01, '検出しています');
+      if (tennisVideo) band(0, 0.3);
+      const acc = await extractAudio(function (r) { setProgress(tennisVideo ? r : r * audioPart, '打球音を探しています'); });
+      if (!tennisVideo) setProgress(audioPart + 0.01, '検出しています');
       await new Promise(function (r) { setTimeout(r, 0); });
       state.env = Detect.envelope(acc);
       state.prep = Detect.prepare(state.env);
@@ -312,12 +320,17 @@
       state.play = null; state.motion = null; state.ballTrack = null; state.serves = null;
       state.cutKind = 'points';
       if (tennisVideo) {
-        await analyzeVideo(function (r) { setProgress(audioPart + 0.02 + r * (0.97 - audioPart), '映像でポイントを確認しています'); }, null);
+        band(0.3, 0.6);
+        await analyzeVideo(function (r) { setProgress(r); }, null);
         if (state.cancelled) throw new Error('cancelled');
-        if (!await rescoreByBall(function (r, l) { setProgress(r, l); }) && !state.cancelled) await refineEndsByBall(function (r, l) { setProgress(r, l); });
+        band(0.6, 0.85);
+        if (!await rescoreByBall(function (r) { setProgress(r); }) && !state.cancelled) await refineEndsByBall(function (r) { setProgress(r); });
         if (state.cancelled) throw new Error('cancelled');
-        await scanServes(function (r, l) { setProgress(r, l); });
+        band(0.85, 1);
+        await scanServes(function (r) { setProgress(r); });
         if (state.cancelled) throw new Error('cancelled');
+        setProgress(1);
+        progBand = null;
       }
 
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
@@ -484,10 +497,14 @@
     const c = await askCorners(dur * 0.3);
     if (!c) return;
     state.courtPx = c;
-    startProgress('映像でポイントを確認しています', false);
-    await analyzeVideo(function (r) { setProgress(r, '映像でポイントを確認しています'); }, c);
-    if (!await rescoreByBall(function (r, l) { setProgress(r, l); })) await refineEndsByBall(function (r, l) { setProgress(r, l); });
-    await scanServes(function (r, l) { setProgress(r, l); });
+    startProgress(CUT_LABEL, false);
+    band(0, 0.5);
+    await analyzeVideo(function (r) { setProgress(r); }, c);
+    band(0.5, 0.8);
+    if (!await rescoreByBall(function (r) { setProgress(r); })) await refineEndsByBall(function (r) { setProgress(r); });
+    band(0.8, 1);
+    await scanServes(function (r) { setProgress(r); });
+    progBand = null;
     releaseWake();
     show('stepReview');
     saveAnalysis();
@@ -1473,7 +1490,7 @@
         const onP = function (r) {
           const done = (k + r) / clips.length, sec = (performance.now() - t0) / 1000;
           const left = done > 0.02 && sec > 5 ? sec * (1 - done) / done : 0;
-          setProgress(done * 0.75, '球を探しています（' + (k + 1) + ' / ' + clips.length + ' 本目' + (left ? '・残り約 ' + (left < 90 ? Math.ceil(left / 10) * 10 + ' 秒' : Math.ceil(left / 60) + ' 分') : '') + '）');
+          setProgress(done * 0.75, '動画を作っています' + (left ? '（残り約 ' + (left < 90 ? Math.ceil(left / 10) * 10 + ' 秒' : Math.ceil(left / 60) + ' 分') + '）' : ''));
         };
         const crop = Ball.cropFromCorners(state.courtPx);
         const track = ballFromWhole(c) || (det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop, BALL_EVERY) : await trackNative(c, crop, onP));
