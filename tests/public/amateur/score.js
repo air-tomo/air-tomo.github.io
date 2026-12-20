@@ -23,6 +23,11 @@ function appClips(r, prep, o) {
   let i = 0;
   while (i < C.length) { let j = i; while (j < C.length && C[j].hits <= 2 && (j === i || C[j].start - C[j - 1].start <= 30)) j++;
     const run = C.slice(i, j); if (run.length >= 5 && run.filter(c => c.hits === 1).length >= 4) run.forEach(c => { c.on = false; }); i = Math.max(j, i + 1); }
+  // アプリ（app.js playClips）と同じ 1st フォルト外し（低い位置のみ）
+  if (via === 'audioLow') for (let k = 0; k + 1 < C.length; k++) {
+    const c = C[k];
+    if (c.on && !c.fault && c.hits <= 2 && c.end - c.start < 10 && C[k + 1].start - c.start < 10) c.on = false;
+  }
   return { via, clips: C.filter(c => c.on) };
 }
 function evaluate(C, T) {
