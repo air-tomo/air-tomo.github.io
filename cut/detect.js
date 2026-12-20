@@ -596,7 +596,14 @@
       const nx = k + 1 < serves.length ? serves[k + 1] : Infinity;
       const c = C.find(function (c) { return s >= c.start - 3 && s <= c.start + 3; });
       if (c) { c.start = Math.max(0, s - 1); c.serve = s; return; }
-      if (C.some(function (c) { return s > c.start && s < c.end; })) return;
+      const inside = C.find(function (c) { return s > c.start && s < c.end; });
+      if (inside) {
+        // 区間の途中にサーブ: 前に打球が 1〜2 回しかなければ、前は 1st サーブのフォルト。セカンドサーブから始める
+        // （ラリーの途中のスマッシュなどは、前に 3 回以上打っているので動かさない）
+        const before = hits.filter(function (t) { return t >= inside.start && t < s - 0.5; }).length;
+        if (before <= 2 && s - inside.start > 4) { inside.start = Math.max(0, s - 1); inside.serve = s; inside.hits = Math.max(1, (inside.hits || 0) - before); }
+        return;
+      }
       let e = s, n = 0;
       for (let i = 0; i < hits.length; i++) {
         const t = hits[i];
