@@ -1,4 +1,4 @@
-status: OPEN
+status: SUPERSEDED（20261221-kaburo-relaunch に統合）
 request_id: 20261210-kaburo-short-fixes
 from: Claude Code
 created_at: 2026-12-10 JST
