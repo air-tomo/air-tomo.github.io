@@ -492,6 +492,17 @@
     return n < 120 ? 0 : on / n * Math.min(1, n / 250);
   }
 
+  // 線 l の上の点（画面の中だけ）のうち白線の上にある数
+  function lineSupport(H, m, w, h, l) {
+    let on = 0, n = 0;
+    for (let k = 0; k <= 40; k++) {
+      const p = O.apply(H, l[0] + (l[2] - l[0]) * k / 40, l[1] + (l[3] - l[1]) * k / 40);
+      const x = Math.round(p[0]), y = Math.round(p[1]);
+      if (!(x >= 1 && y >= 1 && x < w - 1 && y < h - 1)) continue;
+      n++; if (m[y * w + x] || m[y * w + x + 1] || m[y * w + x - 1] || m[(y + 1) * w + x] || m[(y - 1) * w + x]) on++;
+    }
+    return { on: on, n: n };
+  }
   /*
    * 低い位置（地面近く・ネットより低いくらい）から撮ったコート。サイドラインもほぼ横に寝て写り、奥の半面は数画素に潰れるので、
    * 上の探し方（横の線とサイドラインを傾きで分ける）では見つからない。カメラは左右に傾いておらず、コートの縦方向を向いているとして:
@@ -648,6 +659,9 @@
             if (Math.min(cq[0][1], cq[1][1]) - Math.max(cq[2][1], cq[3][1]) < 0.2 * h) continue;
             if (Math.abs(cq[0][1] - cq[1][1]) > 0.12 * h || Math.abs(cq[2][1] - cq[3][1]) > 0.08 * h) continue;
             if (!(cq[0][0] < cq[3][0] && cq[1][0] > cq[2][0])) continue;
+            // 手前のベースラインが画面の中に写るはずなのに白線が無いなら、取り違え（手前のベースラインをサービスラインと見るなど）
+            const nb = lineSupport(H, m, w, h, NEAR[0]);
+            if (nb.n >= 10 && nb.on < 0.4 * nb.n) continue;
             const sc = 0.5 * score(H, m, w, h) + 0.5 * score(H, m, w, h, NEAR);
             if (!best || sc > best.score) best = { score: sc, H: H };
           }
