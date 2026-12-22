@@ -76,7 +76,7 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// 低い位置から撮った動画で、手前の選手のサーブの時刻を探す（ServeScan.swift）。
-    ///   BallTrack.serves({ path }) → { t: [秒...] }。進み具合は 'progress' イベント（{ p: 0〜1 }）
+    ///   BallTrack.serves({ path }) → { t: [秒...], w: 手首の速さ, fly: ボールの軌跡 }。進み具合は 'progress' イベント（{ p: 0〜1 }）
     @objc func serves(_ call: CAPPluginCall) {
         guard let path = call.getString("path") else { call.reject("path がありません"); return }
         let url = path.hasPrefix("file:") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
@@ -91,7 +91,7 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
                 self.serveScan = nil
                 if s.cancelled { call.reject("cancelled", "CANCELLED"); return }
-                call.resolve(["t": t, "w": s.wristSpeed, "fps": s.fps])
+                call.resolve(["t": t, "w": s.wristSpeed, "fps": s.fps, "fly": s.flights])
             } catch {
                 self.serveScan = nil
                 call.reject("サーブを探せませんでした: " + error.localizedDescription)

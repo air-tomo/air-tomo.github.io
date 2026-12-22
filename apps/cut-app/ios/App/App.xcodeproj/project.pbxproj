@@ -19,6 +19,7 @@
 		A1B2C3D4E5F6071829304A02 /* BallTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A01 /* BallTracker.swift */; };
 		A1B2C3D4E5F6071829304A04 /* BallTrackPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* BallTrackPlugin.swift */; };
 		A1B2C3D4E5F6071829304A06 /* OverlayRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A05 /* OverlayRenderer.swift */; };
+		A1B2C3D4E5F6071829304A12 /* FlyScan.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A11 /* FlyScan.c */; };
 		A1B2C3D4E5F6071829304A08 /* ServeScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A07 /* ServeScan.swift */; };
 /* End PBXBuildFile section */
 
@@ -37,6 +38,9 @@
 		A1B2C3D4E5F6071829304A01 /* BallTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BallTracker.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6071829304A03 /* BallTrackPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BallTrackPlugin.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6071829304A05 /* OverlayRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayRenderer.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6071829304A11 /* FlyScan.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = FlyScan.c; sourceTree = "<group>"; };
+		A1B2C3D4E5F6071829304A13 /* FlyScan.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FlyScan.h; sourceTree = "<group>"; };
+		A1B2C3D4E5F6071829304A14 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
 		A1B2C3D4E5F6071829304A07 /* ServeScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServeScan.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -74,6 +78,9 @@
 			children = (
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				A1B2C3D4E5F6071829304A05 /* OverlayRenderer.swift */,
+				A1B2C3D4E5F6071829304A11 /* FlyScan.c */,
+				A1B2C3D4E5F6071829304A13 /* FlyScan.h */,
+				A1B2C3D4E5F6071829304A14 /* App-Bridging-Header.h */,
 				A1B2C3D4E5F6071829304A07 /* ServeScan.swift */,
 				A1B2C3D4E5F6071829304A03 /* BallTrackPlugin.swift */,
 				A1B2C3D4E5F6071829304A01 /* BallTracker.swift */,
@@ -173,6 +180,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				A1B2C3D4E5F6071829304A06 /* OverlayRenderer.swift in Sources */,
+				A1B2C3D4E5F6071829304A12 /* FlyScan.c in Sources */,
 				A1B2C3D4E5F6071829304A08 /* ServeScan.swift in Sources */,
 				A1B2C3D4E5F6071829304A04 /* BallTrackPlugin.swift in Sources */,
 				A1B2C3D4E5F6071829304A02 /* BallTracker.swift in Sources */,
@@ -328,6 +336,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.airtomo.tennisreplay;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OBJC_BRIDGING_HEADER = "App/App-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -349,6 +358,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.airtomo.tennisreplay;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_OBJC_BRIDGING_HEADER = "App/App-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

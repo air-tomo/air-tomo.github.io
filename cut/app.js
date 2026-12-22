@@ -319,7 +319,7 @@
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
       state.courtPx = null; state.courtLow = false;
-      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null;
+      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null;
       state.cutKind = 'points';
       if (tennisVideo) {
         band(0.3, 0.6);
@@ -483,15 +483,15 @@
   }
   // 低い位置から撮った動画（iPhone アプリ）: 手前の選手のサーブを体の向き検出で探し（ServeScan.swift）、打球音の区間を直す（Detect.withServes）
   async function scanServes(onProgress) {
-    state.serves = null; state.wsp = null;
+    state.serves = null; state.wsp = null; state.fly = null;
     if (!lowCam() || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
     const sub = await NativeBall.addListener('progress', function (e) { onProgress(e.p, 'サーブを探しています'); });
     try {
       const t0 = Date.now();
       const r = await NativeBall.serves({ path: state.file.nativePath });
       state.serves = r.t || [];
-      state.wsp = r.w || null; state.wspFps = r.fps || 8;
-      console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length }));
+      state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null;
+      console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length, fly: (state.fly || []).length }));
     } catch (e) { console.warn('serves', e); }
     finally { sub.remove(); }
   }
@@ -543,12 +543,15 @@
   // 低い位置から撮った動画: 打球音の区間を、見つけたサーブで直す（始まりをサーブに合わせ、打球音の区間から漏れたポイントを足す）
   function lowClips(st) {
     const r = Detect.tennisClips(state.prep, Object.assign({}, st, { weakHits: true }));
-    if (!state.serves || !state.serves.length || !Detect.withServes) return r;
+    if (!(state.serves && state.serves.length) && !(state.fly && state.fly.length)) return r;
     const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times;
     const weak = Detect.detectHits(state.prep, Math.min(10, st.sensitivity + 3), 0.3).times;
     let clips = Detect.withServes(r.clips, state.serves, hits, weak);
     // ボールつき・ボールを持って歩く場面を外す（手首の速さは ServeScan.swift が出す）
     if (state.wsp && Detect.dropTaps) clips = Detect.dropTaps(clips, weak, state.wsp, state.wspFps || 8, 0.15);
+    // 飛んでいるボールで始まりと終わりを直し、球が飛んでいない短い区間を外す（軌跡は FlyScan.c が出す）
+    // コートの 4 隅は 1920×1080 の座標
+    if (state.fly) clips = Detect.withFlights(clips, state.fly, state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
     clips.forEach(function (c) {
       if (!c.fromServe) return;
       c.at = c.serve; c.label = 'ポイント（サーブから）'; c.detail = c.hits + ' 打・サーブ ' + Detect.fmt(c.serve);
@@ -755,7 +758,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
-        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null, wsp: state.wsp || null, wspFps: state.wspFps || 8,
+        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null,
         play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
     }, 400);
@@ -941,7 +944,7 @@
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
-      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8;
+      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);

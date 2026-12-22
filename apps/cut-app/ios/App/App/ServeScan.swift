@@ -16,18 +16,20 @@ final class ServeScan {
 
     /// 最後に調べた動画の、1 コマごとの手首の速さ（体の高さ/コマ、-1 は不明）。cut/detect.js dropTaps がボールつきを外すのに使う
     var wristSpeed: [Double] = []
+    /// 飛んでいるボールの軌跡 [始まり, 終わり, 点の数, [x, y, …]]（FlyScan.c。cut/detect.js withFlights が区間を直すのに使う）
+    var flights: [[Any]] = []
 
     func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
         let asset = AVURLAsset(url: url)
         guard let vt = asset.tracks(withMediaType: .video).first else { return [] }
         let dur = CMTimeGetSeconds(asset.duration)
         let reader = try AVAssetReader(asset: asset)
-        // 小さくして読む（体の向き検出は 640 px 幅で十分）
+        // 小さくして読む（明るさの面をボール探しに、画像を体の向き検出に使う。ボール探しは 960 px 幅で確かめた）
         let sz = vt.naturalSize.applying(vt.preferredTransform)
         let W = abs(sz.width), H = abs(sz.height)
-        let scale = min(1.0, 640.0 / max(W, 1))
+        let scale = min(1.0, 960.0 / max(W, 1))
         let out = AVAssetReaderTrackOutput(track: vt, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
             kCVPixelBufferWidthKey as String: Int(W * scale), kCVPixelBufferHeightKey as String: Int(H * scale)])
         out.alwaysCopiesSampleData = false
         reader.add(out)
@@ -35,9 +37,24 @@ final class ServeScan {
         let orient = ServeScan.orientation(vt.preferredTransform)
         var frames: [Frame?] = []
         var next = 0.0
+        flights = []
+        // 横向きの動画だけ（縦向きは使わない）。60 コマの動画も 1 秒 30 コマにそろえる
+        let useFly = orient == .up || orient == .down
+        var fly: OpaquePointer? = nil
+        var flyNext = 0.0
+        defer { fly_free(fly) }
         while let sb = out.copyNextSampleBuffer() {
             if cancelled { reader.cancelReading(); return [] }
             let t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb))
+            if useFly && t + 0.004 >= flyNext, let pb = CMSampleBufferGetImageBuffer(sb) {
+                flyNext = max(flyNext + 1.0 / 30, t)
+                CVPixelBufferLockBaseAddress(pb, .readOnly)
+                if fly == nil { fly = fly_new(Int32(CVPixelBufferGetWidthOfPlane(pb, 0)), Int32(CVPixelBufferGetHeightOfPlane(pb, 0))) }
+                if let y = CVPixelBufferGetBaseAddressOfPlane(pb, 0) {
+                    fly_push(fly, y.assumingMemoryBound(to: UInt8.self), Int32(CVPixelBufferGetBytesPerRowOfPlane(pb, 0)), t)
+                }
+                CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+            }
             if t + 1e-6 < next { continue }
             next += 1 / fps
             while next <= t { frames.append(nil); next += 1 / fps }
@@ -45,8 +62,26 @@ final class ServeScan {
             frames.append(autoreleasepool { ServeScan.nearPlayer(pb, orient: orient, t: t) })
             if dur > 0 && frames.count % 40 == 0 { progress?(min(1, t / dur)) }
         }
+        if let f = fly { flights = ServeScan.collect(f, flip: orient == .down) }
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
         return ServeScan.serves(frames, fps: fps, aspect: Double(W / max(H, 1)))
+    }
+
+    static func collect(_ f: OpaquePointer, flip: Bool) -> [[Any]] {
+        var out: [[Any]] = []
+        let n = fly_finish(f)
+        for k in 0..<n {
+            var o = [Double](repeating: 0, count: 3)
+            let m = fly_track(f, k, &o)
+            var xy: [Double] = []
+            for i in 0..<m {
+                var p = [Float](repeating: 0, count: 2)
+                fly_point(f, k, i, &p)
+                for v in p { xy.append((Double(flip ? 1 - v : v) * 10000).rounded() / 10000) }
+            }
+            out.append([(o[0] * 1000).rounded() / 1000, (o[1] * 1000).rounded() / 1000, Int(m), xy])
+        }
+        return out
     }
 
     /// 画面下側（足が画面の 46% より下）にいる一番大きい人の、手首・頭・足

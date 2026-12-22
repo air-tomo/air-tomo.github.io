@@ -657,10 +657,62 @@
     return C;
   }
 
+  // 飛んでいるボールの軌跡（FlyScan.c。[始まり, 終わり, 点の数, [x, y, …]]、x・y は画面の幅・高さに対する割合）から、
+  // 自分のコートの上を飛んだものだけを残す。court は 4 隅（手前左・手前右・奥右・奥左、割合）
+  const FLY_MIN = 7;             // 点の数（1 秒 30 コマで 0.2 秒以上）
+  function courtFlights(fly, court) {
+    return (fly || []).filter(function (f) {
+      const p = f[3], n = p.length / 2;
+      if (f[2] < FLY_MIN || Math.hypot((p[2 * n - 2] - p[0]) * 16 / 9, p[2 * n - 1] - p[1]) < 0.055) return false;
+      if (!court) return true;
+      const nl = court[0], nr = court[1], fr = court[2], fl = court[3];
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        const y = Math.min(Math.max(p[2 * i + 1], fl[1]), nl[1]), u = (y - fl[1]) / (nl[1] - fl[1]);
+        const a = fl[0] + (nl[0] - fl[0]) * u, b = fr[0] + (nr[0] - fr[0]) * u, m = 0.12 * (b - a);
+        if (p[2 * i] >= a - m && p[2 * i] <= b + m) k++;
+      }
+      return k >= 0.7 * n;
+    }).sort(function (a, b) { return a[0] - b[0]; });
+  }
+  // 打球音の区間を、飛んでいるボールで直す（低い位置からの動画）。
+  //   始まり: すぐ前（2 秒以内）に飛んだ球があれば、そこまでさかのぼる（奥の選手のサーブは音が小さく、打球音だけだと遅れる）
+  //   終わり: 最後の打球のあと 2.5 秒以内に飛んだ球があれば、そこまで延ばす
+  //   外す: 打球 1 回だけで、球が 1 つも飛んでいない区間（物音・ボール拾い）
+  // 自分たちの試合 4 本と公開の試合 2 本の 66 ポイントで、正しく切れた数 48 → 52、余計な区間 12 → 9
+  function withFlights(clips, fly, court) {
+    const F = courtFlights(fly, court);
+    if (!clips || F.length < 5) return clips;   // 暗い・カメラが揺れるなどで見えていない
+    const C = clips.map(function (c) { return Object.assign({}, c); }).sort(function (a, b) { return a.start - b.start; });
+    C.forEach(function (c, k) {
+      const lo = k ? C[k - 1].end + 0.5 : 0;
+      let s = c.start + 1, moved = false;
+      for (let i = F.length - 1; i >= 0; i--) {
+        if (F[i][0] >= s || F[i][0] < lo) continue;
+        if (F[i][1] < s - 2) break;
+        s = F[i][0]; moved = true;
+        if (c.start - s > 5) break;
+      }
+      if (moved && s - 1 < c.start) c.start = Math.max(0, lo, s - 1);
+    });
+    C.forEach(function (c, k) {
+      const hi = k + 1 < C.length ? C[k + 1].start - 0.3 : Infinity;
+      let e = c.end - 2, moved = false;
+      for (let i = 0; i < F.length; i++) {
+        const f = F[i];
+        if (f[0] < c.start) continue;
+        if (f[0] > hi || (f[0] > e + 2.5 && f[0] > c.end)) break;
+        if (f[1] > e) { e = f[1]; moved = true; }
+      }
+      if (moved && e + 1.5 > c.end) c.end = Math.min(hi, e + 1.5);
+    });
+    return C.filter(function (c) { return (c.hits || 0) > 1 || c.serve || F.some(function (f) { return f[1] > c.start && f[0] < c.end; }); });
+  }
+
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

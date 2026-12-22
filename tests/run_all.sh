@@ -12,5 +12,6 @@ run "app end to end (synthetic video, file input and iOS URL path)" node tests/t
 run "no-movement clips (changeover / empty court) by keyframes" node tests/test_motion.js
 run "ball overlay: court homography and bounces (synthetic)" node tests/test_overlay.js
 run "points from video + sound (cut/play.js): Python parity, segments, practice, browser run" node tests/test_play.js
+run "flying ball tracks (FlyScan.c) and clip fixes" node tests/test_fly.js
 if [ $status -eq 0 ]; then echo "ALL OK"; else echo "SOME TESTS FAILED"; fi
 exit $status
