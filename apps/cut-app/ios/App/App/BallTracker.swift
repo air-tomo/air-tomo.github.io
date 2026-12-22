@@ -281,7 +281,12 @@ public final class FrameGrabber {
         var out = [UInt8](repeating: 0, count: w * h)
         for j in 0..<(w * h) {
             let i = j * 4
-            out[j] = UInt8(min(255, (0.299 * Double(p[i]) + 0.587 * Double(p[i + 1]) + 0.114 * Double(p[i + 2])).rounded()))
+            // 1 つの式にすると新しい Xcode が型を決めきれずに止まる
+            let r: Double = 0.299 * Double(p[i])
+            let gr: Double = 0.587 * Double(p[i + 1])
+            let b: Double = 0.114 * Double(p[i + 2])
+            let y: Double = (r + gr + b).rounded()
+            out[j] = UInt8(min(255.0, y))
         }
         return (out, actual.seconds)
     }
