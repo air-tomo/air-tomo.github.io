@@ -924,7 +924,13 @@
   // 飛んでいる球・打球音・サーブの手・手前の選手の動きをまとめて見るモデル（ロジスティック回帰、cut/rally_model.js）で区間を作り、
   // いつもの方法とあまり重ならない動画だけ、そちらに切り替える。重なる動画は、始まりと終わりが正確ないつもの方法のまま
   const RALLY_AGREE = 0.5;                 // 重なり（両方がラリーと言う秒数 ÷ どちらかが言う秒数）がこれより小さければ切り替える
+  // 低い位置: 重なり 0.48〜0.63 の 4 本は切り替えたほうが、始まりと終わりが合うポイントが多く（21→29・3→6・7→8・3→7）、要らない場面も減る。
+  // 0.72・0.78 の 2 本（自分たちの試合）はいつもの方法のほうが良い（19 対 12・19 対 16）
+  const RALLY_AGREE_LOW = 0.65;
   const RALLY_SHIFT = [-5, -2, 2, 5];      // 前後のこの秒数ずらした所の手がかりも見る
+  // 手前の選手が画面から外れて動きが分からない秒。0 にすると「立ち止まっている＝合間」と同じ扱いになり、ラリーが途切れる。
+  // 夜の試合（28% の時間で選手が見えない）で 8 割以上入る数 31 → 34 / 46、他の動画では変わらないか少し良い
+  const MOVE_UNKNOWN = 0.1;
   // 1 秒ごとの手がかり。move は 0.5 秒ごとの手前の選手の動き（体の高さに対する割合、-1 は不明）
   function rallyFeatures(F, hits, weak, arms, move, dur) {
     const gs = F.map(function (f) { return f[0]; });
@@ -938,7 +944,7 @@
       for (let k = 2 * s; k < 2 * s + 2; k++) if (move && move[k] >= 0) { m += move[k]; n++; }
       X.push([Math.sqrt(ev(gs, t, 1.5)), Math.sqrt(ev(gs, t, 4)), Math.sqrt(ev(gs, t, 8) / rg),
         Math.sqrt(ev(hits, t, 1.5)), Math.sqrt(ev(hits, t, 4)), Math.sqrt(ev(hits, t, 8) / rh), Math.sqrt(ev(weak, t, 4) / rw),
-        cov / 6, n ? Math.min(m / n, 0.5) : 0,
+        cov / 6, n ? Math.min(m / n, 0.5) : (move ? MOVE_UNKNOWN : 0),
         arms.some(function (a) { return a[2] && a[0] > t - 3 && a[0] < t + 1; }) ? 1 : 0,
         arms.some(function (a) { return a[2] && a[0] > t - 8 && a[0] < t - 2; }) ? 1 : 0]);
     }
@@ -1010,7 +1016,7 @@
       if (a && b) both++;
       if (a || b) any++;
     }
-    if (any && both / any >= RALLY_AGREE) return null;
+    if (any && both / any >= (src.low ? RALLY_AGREE_LOW : RALLY_AGREE)) return null;
     const R = S.map(function (c) { return { start: c[0], end: Math.min(src.dur, c[1]) }; });
     if (src.low) startsByHits(R, src.hits);
     // モデルが取りこぼした短いポイント: 手前のサーブのすぐ後に球が飛んでいて、次のサーブがすぐ来ない所を足す（初めての公開試合 10 本・140 区間で 97→99）

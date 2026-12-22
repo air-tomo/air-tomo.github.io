@@ -107,6 +107,12 @@ const ft = [[10, .6], [40, .2], [70, .6], [82, .61], [110, .2], [140, .6]].map((
 const ff = D.footFaults(fc, ft).map((c) => (c.fault ? 'F' : '-')).join('');
 check('low camera: serving again from the same spot means the first was a fault', ff === '--F---', ff);
 check('low camera: a player who never changes sides is left alone', !D.footFaults(fc, ft.map((a) => [a[0], a[1], 1, 0.6, 0.8])).some((c) => c.fault), 'そのまま');
+// モデルの区間と重なり 0.58 になるように、頭を 58% だけ残した区間
+const half = rc.map((c) => ({ start: c.start, end: c.start + (c.end - c.start) * 0.58 }));
+const swH = D.rallyClips(half, rsrc, RM), swL = D.rallyClips(half, Object.assign({}, rsrc, { low: true }), RM);
+check('low camera switches at a higher overlap', swH === null && !!swL, (swH ? '切替' : 'そのまま') + ' / ' + (swL ? '切替' : 'そのまま'));
+const mx = D.rallyFeatures([], [], [], [], [-1, -1, 0, 0], 2).map((x) => x[8]);
+check('player out of the picture is not the same as standing still', mx[0] === 0.1 && mx[1] === 0, mx.join(' '));
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
