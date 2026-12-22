@@ -1,0 +1,51 @@
+name: Ball track (Internet Archive matches)
+
+# Internet Archive の公開試合（評価だけに使う。動画はリポジトリに入れない）で球を追い、[[t,u,v]] を成果物に残す。
+# 入力: [{"id":"ib02","url":"https://archive.org/download/...","ss":600,"c":[[x,y]x4（1920x1080 の画素）]}]。1 本を 5 分ずつ 4 つに分けて並べる
+on:
+  workflow_dispatch:
+    inputs:
+      videos:
+        description: '動画の一覧（JSON）'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        v: ${{ fromJSON(inputs.videos) }}
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q onnxruntime numpy scipy
+      - name: Video part
+        env:
+          URL: ${{ matrix.v.url }}
+        run: |
+          T0=$(( ${{ matrix.part }} * 300 ))
+          ffmpeg -nostdin -v error -ss $(( ${{ matrix.v.ss }} + T0 )) -i "$URL" -t 302 -an -vf "scale=1920:1080,fps=30" -c:v libx264 -preset veryfast -crf 18 part.mp4
+          echo "T0=$T0" >> $GITHUB_ENV
+      - name: Track
+        env:
+          CORNERS: ${{ toJSON(matrix.v.c) }}
+        run: |
+          echo "$CORNERS" > c.json
+          EVERY=2 LOST=3 python3 tests/public/racketvision/track.py part.mp4 t.json c.json
+          python3 -c "import json;d=json.load(open('t.json'));json.dump({'id':'${{ matrix.v.id }}','t0':$T0,'track':d['track']},open('ball_${{ matrix.v.id }}_${{ matrix.part }}.json','w'))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ball_${{ matrix.v.id }}_${{ matrix.part }}
+          path: ball_${{ matrix.v.id }}_${{ matrix.part }}.json
