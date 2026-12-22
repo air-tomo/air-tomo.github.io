@@ -595,7 +595,8 @@
       list = real.concat(src.filter(function (c) { return c.fault && !real.some(function (r) { return r.end > c.start && r.start < c.end; }); }))
         .sort(function (a, b) { return a.start - b.start; });
     }
-    list = rallySwitch(list) || Detect.joinShort(list);
+    // 試合全体の球を追えた高い位置の動画（pl.ball）では切り替えない: 初めての公開試合 6 本・83 区間で 58→60 と変わらず、見逃しは 9→14 に増えた
+    list = (!pl.ball && rallySwitch(list)) || Detect.joinShort(list);
     const clips = list.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;

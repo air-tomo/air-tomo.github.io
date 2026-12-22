@@ -99,6 +99,7 @@ const ra = D.rallyClips([], Object.assign({}, rsrc, { fly: rf.concat([fl(20.5), 
 check('a short point missed by the model is added from the serve', ra.length === rt.length + 1 && ra[0].start <= 20, ra.length);
 check('clips that agree are kept', D.rallyClips(rt.map((t) => ({ start: t - 1, end: t + 11 })), rsrc, RM) === null, 'そのまま');
 check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, rsrc, { fly: rf.slice(0, 4) }), RM) === null && D.rallyClips([], Object.assign({}, rsrc, { court: null }), RM) === null, 'そのまま');
+check('app keeps its own clips when the whole match was ball-tracked', /list = \(!pl\.ball && rallySwitch\(list\)\) \|\| Detect\.joinShort\(list\)/.test(app), 'cut/app.js');
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
