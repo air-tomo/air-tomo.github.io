@@ -77,5 +77,15 @@ const an = D.addNearServes([{ start: 98.5, end: 104 }, { start: 200, end: 210 }]
 check('missed near serve becomes a point', an.some((c) => c.start === 149 && !c.fault), an.length);
 check('second serve added, first one marked as a fault', an[0].fault === true && an.some((c) => c.start === 107 && !c.fault), an.map((c) => c.start).join(' '));
 check('serve followed by a clip soon is a fault: not added', !an.some((c) => c.start === 189), 'ok');
+// 8) サーブの左右: 次も同じ側ならフォルト、反対側ならポイント
+check('serve side from the feet', D.serveSide([0, 0, 1, 0.4, 0.92], court) === -1 && D.serveSide([0, 0, 1, 0.6, 0.92], court) === 1 && D.serveSide([0, 0, 1, 0.5, 0.92], court) === 0 && D.serveSide([0, 0, 1], court) === 0, 'ok');
+const at = (t, x) => [t, t + 0.4, 1, x, 0.92], R8 = 0.6, L8 = 0.4;
+const sa = [at(100, R8), at(118, R8), at(140, L8), at(160, R8), at(172, L8), at(200, R8)], sf = [];
+sa.forEach((a) => sf.push(fl(a[0] + 0.6), fl(a[0] + 1.8)));
+const sr = D.addNearServes([{ start: 99, end: 104 }, { start: 117, end: 125 }, { start: 139, end: 146 }, { start: 171, end: 180 }, { start: 199, end: 206 }], sa, sf, court);
+check('same side again: first one is a fault', sr[0].fault === true && !sr[1].fault && !sr[2].fault, sr.map((c) => c.start + (c.fault ? 'F' : '')).join(' '));
+check('other side 12 s later: a short point is added', sr.some((c) => c.start === 159 && !c.fault), 'ok');
+const one = D.addNearServes([{ start: 99, end: 104 }, { start: 117, end: 125 }], sa.map((a) => [a[0], a[1], 1, R8, 0.92]), sf, court);
+check('all serves on one side: sides are not trusted', !one[0].fault, 'ok');
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
 process.exit(bad ? 1 : 0);

@@ -19,7 +19,7 @@ final class ServeScan {
     /// 飛んでいるボールの軌跡 [始まり, 終わり, 点の数, [x, y, …]]（FlyScan.c。cut/detect.js withFlights が区間を直すのに使う）
     var flights: [[Any]] = []
 
-    /// 手が頭より上に上がっていた間 [始まり, 終わり, 直前に足が止まっていたか(1/0)]。0.6 秒以内の途切れはつなぐ（cut/detect.js byNearServes）
+    /// 手が頭より上に上がっていた間 [始まり, 終わり, 直前に足が止まっていたか(1/0), 足の x, 足の y]。足が見えなければ最後の 2 つは無い。0.6 秒以内の途切れはつなぐ（cut/detect.js byNearServes）
     var arms: [[Double]] = []
 
     func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
@@ -153,7 +153,15 @@ final class ServeScan {
         for (i, f) in F.enumerated() {
             guard let f = f, f.up else { continue }
             if let l = out.last, f.t - l[1] < 0.6 { out[out.count - 1][1] = f.t; continue }
-            out.append([f.t, f.t, ServeScan.still(F, i, fps: fps, aspect: aspect) ? 1 : 0])
+            var a: [Double] = [f.t, f.t, ServeScan.still(F, i, fps: fps, aspect: aspect) ? 1 : 0]
+            // 上げ始めまでの 1 秒の足の位置（真ん中の値）。コートのどちら側からのサーブかを見る
+            let pre = F[max(0, i - Int(fps))...i].compactMap { $0 }.filter { !$0.footX.isNaN && !$0.footY.isNaN }
+            if !pre.isEmpty {
+                let xs = pre.map { $0.footX }.sorted(), ys = pre.map { $0.footY }.sorted()
+                a.append((xs[xs.count / 2] * 10000).rounded() / 10000)
+                a.append((ys[ys.count / 2] * 10000).rounded() / 10000)
+            }
+            out.append(a)
         }
         return out
     }

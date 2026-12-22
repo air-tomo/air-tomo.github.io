@@ -814,6 +814,10 @@
     if (!clips || !court || !arms || !arms.length) return clips;
     const F = courtFlights(fly, court).slice().sort(function (a, b) { return a[0] - b[0]; });
     const S = arms.filter(function (a) { return a[2] && F.some(function (f) { return f[0] > a[0] - 0.2 && f[0] < a[1] + 1.2; }); });
+    // 左右の見分けは、両側からのサーブがそれぞれ 25% 以上ある動画だけで使う（コートの推定がずれると片側ばかりになる）
+    const sides = S.map(function (a) { return serveSide(a, court); }).filter(function (x) { return x; });
+    const left = sides.filter(function (x) { return x < 0; }).length;
+    const sc = sides.length >= 4 && Math.min(left, sides.length - left) >= 0.25 * sides.length ? court : null;
     const add = [];
     S.forEach(function (a) {
       if (clips.some(function (c) { return c.end > a[0] - 0.5 && c.start < a[1] + 0.5; }) || add.some(function (c) { return a[0] < c.end; })) return;
@@ -824,15 +828,54 @@
         e = Math.max(e, F[i][1]); n++;
       }
       const soon = function (t) { return t > a[0] + 3 && t < a[0] + 14; };
-      if (!n || S.some(function (b) { return soon(b[0]); }) || clips.some(function (c) { return soon(c.start + 1.5); })) return;
+      if (!n) return;
+      // 立った側が分かれば、次のサーブが反対側ならポイント、同じ側ならフォルト。分からないときは次までの時間で決める
+      const sd = nextSide(a, S, sc);
+      if (sd > 0 || (!sd && (S.some(function (b) { return soon(b[0]); }) || clips.some(function (c) { return soon(c.start + 1.5); })))) return;
       add.push({ start: Math.max(0, a[0] - 1), end: Math.max(e + 1, a[0] + 3), serve: a[0], at: a[0], fromServe: true });
     });
     const out = clips.concat(add).sort(function (a, b) { return a.start - b.start; });
-    return out.map(function (c, i) {
+    return sideFaults(out.map(function (c, i) {
       const nx = out[i + 1], st = c.serve || c.start + 1.5;
       if (!nx || c.end - c.start > 7) return c;
       const again = S.some(function (b) { return b[0] > st + 4 && b[0] < st + 10 && b[0] > c.end - 1 && nx.start < b[0] + 1 && nx.end > b[0]; });
       return again ? Object.assign({}, c, { fault: true }) : c;
+    }), S, sc);
+  }
+  // 手前のベースラインで、足がセンターマークのどちら側か（-1 左・1 右・0 分からない）。a: [始まり, 終わり, 足が止まっていたか, 足 x, 足 y]
+  // court: 手前左・手前右・奥右・奥左（画面の割合）。両サイドラインの交わる点から足を通る線を引き、ベースラインの真ん中と比べる
+  function serveSide(a, court) {
+    if (!court || a.length < 5 || !(a[3] >= 0) || !(a[4] >= 0)) return 0;
+    const cross = function (p, q, r, s) {
+      const d = (p[0] - q[0]) * (r[1] - s[1]) - (p[1] - q[1]) * (r[0] - s[0]);
+      if (Math.abs(d) < 1e-9) return null;
+      const m = p[0] * q[1] - p[1] * q[0], n = r[0] * s[1] - r[1] * s[0];
+      return [(m * (r[0] - s[0]) - (p[0] - q[0]) * n) / d, (m * (r[1] - s[1]) - (p[1] - q[1]) * n) / d];
+    };
+    const v = cross(court[0], court[3], court[1], court[2]), mid = cross(court[0], court[2], court[1], court[3]);
+    if (!v || !mid) return 0;
+    const c = cross(v, mid, court[0], court[1]), f = cross(v, [a[3], a[4]], court[0], court[1]);
+    if (!c || !f) return 0;
+    const x = (f[0] - c[0]) / Math.abs(court[1][0] - court[0][0]) * 2;   // サイドラインで ±1
+    return Math.abs(x) < SIDE_MIN || Math.abs(x) > 1.2 ? 0 : Math.sign(x);
+  }
+  const SIDE_MIN = 0.05, SIDE_SEC = 25;
+  // 次の手前のサーブ（25 秒以内）が同じ側なら 1（フォルトの打ち直し）、反対側なら -1（ポイントが終わった）、分からなければ 0
+  function nextSide(a, S, court) {
+    const b = S.filter(function (q) { return q[2] && q[0] > a[0] + 4; })[0];
+    return b && b[0] - a[0] < SIDE_SEC ? serveSide(a, court) * serveSide(b, court) : 0;
+  }
+  // サーブの後の短い区間で、次のサーブが同じ側から: 1st サーブのフォルト。
+  // 高い位置からの動画だけで使う（低い位置はコートの推定がずれやすく、自分たちの試合 1 本で本物のポイントを 3 本外した）。
+  // 公開の試合 11 本の手前のサーブで、フォルトの次は 53 回中 49 回が同じ側、ポイントの次は 126 回中 121 回が反対側だった
+  function sideFaults(clips, arms, court) {
+    if (!clips || !arms || !court) return clips;
+    return clips.map(function (c) {
+      if (c.fault || c.end - c.start > 9) return c;
+      const m = arms.filter(function (a) { return a[2] && a[0] > c.start - 1 && a[0] < c.end - 1; });
+      if (!m.length || m[0][0] > c.start + 4) return c;
+      const a = m[m.length - 1], next = arms.filter(function (q) { return q[2] && q[0] > a[0] + 4; })[0];
+      return next && next[0] > c.end - 1 && nextSide(a, arms, court) > 0 ? Object.assign({}, c, { fault: true }) : c;
     });
   }
 
@@ -862,7 +905,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, warmupEnd: warmupEnd, serveClips: serveClips, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
