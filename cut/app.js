@@ -576,11 +576,18 @@
     const src = state.courtLow && Play.withAudio ? Play.withAudio(pl.clips, hits, Detect.tennisClips(state.prep, st).clips, dur)
       : Play.trimByBall ? Play.trimByBall(pl.clips, pl.ballEnds, 3) : pl.clips;
     const byServe = nearServeClips(src.filter(function (c) { return !c.fault; }), hits, false);
-    const clips = (byServe || src).map(function (c) {
+    // 切り替えないときは、取りこぼした手前のサーブだけを足す（足した所に重なる「フォルト？」の区間は置き換える）
+    let list = byServe || src;
+    if (!byServe && !state.courtLow && state.arms && state.fly && state.courtPx) {
+      const real = Detect.addNearServes(src.filter(function (c) { return !c.fault; }), state.arms, state.fly, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
+      list = real.concat(src.filter(function (c) { return c.fault && !real.some(function (r) { return r.end > c.start && r.start < c.end; }); }))
+        .sort(function (a, b) { return a.start - b.start; });
+    }
+    const clips = list.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
       // ファーストサーブのフォルトだけらしい区間は外しておく（一覧には残るので戻せる）
-      if (c.fault) return { start: a, end: b, at: c.core[0], hits: n, on: false, fault: true, label: 'フォルト？', detail: n + ' 打（フォルトらしいので外しました）' };
+      if (c.fault) return { start: a, end: b, at: c.core ? c.core[0] : c.serve, hits: n, on: false, fault: true, label: 'フォルト？', detail: n + ' 打（フォルトらしいので外しました）' };
       k++;
       return {
         start: a, end: b, at: c.core ? c.core[0] : c.serve, hits: n,

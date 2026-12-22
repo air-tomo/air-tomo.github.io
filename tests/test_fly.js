@@ -71,5 +71,11 @@ check('warm-up before the match is found', we >= 200 && we <= 300, we);
 check('serves in the first minutes: not a warm-up', D.warmupEnd(wc, wc.map((c) => [c.start + 1, c.start + 1.4, 1]), wf, court, 1200) === 0, 0);
 check('match from the start: nothing removed', D.warmupEnd(wc.slice(7), wa, wf.slice(75), court, 1200) === 0, 0);
 check('practice video: nothing removed', D.warmupEnd(wc, [], wf, court, 400) === 0, 0);
+// 7) 高い位置: 取りこぼした手前のサーブを足し、1st サーブのフォルトを外す
+const an = D.addNearServes([{ start: 98.5, end: 104 }, { start: 200, end: 210 }], [[100, 100.4, 1], [108, 108.4, 1], [150, 150.4, 1], [190, 190.4, 1]],
+  [fl(100.6), fl(108.6), fl(109.8), fl(150.6), fl(151.8), fl(190.6)], court);
+check('missed near serve becomes a point', an.some((c) => c.start === 149 && !c.fault), an.length);
+check('second serve added, first one marked as a fault', an[0].fault === true && an.some((c) => c.start === 107 && !c.fault), an.map((c) => c.start).join(' '));
+check('serve followed by a clip soon is a fault: not added', !an.some((c) => c.start === 189), 'ok');
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
 process.exit(bad ? 1 : 0);

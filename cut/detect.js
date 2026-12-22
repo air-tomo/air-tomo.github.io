@@ -807,6 +807,35 @@
     return out.sort(function (a, b) { return a.start - b.start; });
   }
 
+  // 高い位置からの動画で、いつもの区間が取りこぼした手前の選手のサーブ（エース・リターンミスなどの短いポイント）を足す。
+  // 腕を上げてすぐ球が飛び、14 秒以内に次のサーブも区間も来ない所。次が来るなら 1st サーブのフォルトなので足さない。
+  // 区間のすぐ後（10 秒以内）に手前のサーブがまた出て、そこからも区間が始まる短い区間は 1st サーブのフォルト（fault を付けて返す）
+  function addNearServes(clips, arms, fly, court) {
+    if (!clips || !court || !arms || !arms.length) return clips;
+    const F = courtFlights(fly, court).slice().sort(function (a, b) { return a[0] - b[0]; });
+    const S = arms.filter(function (a) { return a[2] && F.some(function (f) { return f[0] > a[0] - 0.2 && f[0] < a[1] + 1.2; }); });
+    const add = [];
+    S.forEach(function (a) {
+      if (clips.some(function (c) { return c.end > a[0] - 0.5 && c.start < a[1] + 0.5; }) || add.some(function (c) { return a[0] < c.end; })) return;
+      let e = a[1] + 0.8, n = 0;
+      for (let i = 0; i < F.length; i++) {
+        if (F[i][1] <= a[0]) continue;
+        if (F[i][0] > e + (n ? 2 : 1.2)) break;
+        e = Math.max(e, F[i][1]); n++;
+      }
+      const soon = function (t) { return t > a[0] + 3 && t < a[0] + 14; };
+      if (!n || S.some(function (b) { return soon(b[0]); }) || clips.some(function (c) { return soon(c.start + 1.5); })) return;
+      add.push({ start: Math.max(0, a[0] - 1), end: Math.max(e + 1, a[0] + 3), serve: a[0], at: a[0], fromServe: true });
+    });
+    const out = clips.concat(add).sort(function (a, b) { return a.start - b.start; });
+    return out.map(function (c, i) {
+      const nx = out[i + 1], st = c.serve || c.start + 1.5;
+      if (!nx || c.end - c.start > 7) return c;
+      const again = S.some(function (b) { return b[0] > st + 4 && b[0] < st + 10 && b[0] > c.end - 1 && nx.start < b[0] + 1 && nx.end > b[0]; });
+      return again ? Object.assign({}, c, { fault: true }) : c;
+    });
+  }
+
   // 試合前の打ち合いの終わり（秒）。動画の頭から 3 分以上、球が休みなく飛び続けていて、サーブで始まる区間がほとんど無いときだけ返す。
   // 頭の 3 分のうち球が飛んでいる割合（3 秒きざみ）: 打ち合い 2 本は 0.65・0.72、試合 17 本は 1 本を除いて 0.57 以下。
   // その 1 本（0.65）は、手前の選手のサーブが並んでいるので分かれる。無い・決められないときは 0
@@ -833,7 +862,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, warmupEnd: warmupEnd, serveClips: serveClips, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, warmupEnd: warmupEnd, serveClips: serveClips, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
