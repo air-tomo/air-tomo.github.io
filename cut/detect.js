@@ -977,7 +977,13 @@
       if (a || b) any++;
     }
     if (any && both / any >= RALLY_AGREE) return null;
-    return S.map(function (c) { return { start: c[0], end: Math.min(src.dur, c[1]), hits: src.hits.filter(function (t) { return t >= c[0] && t <= c[1]; }).length, rally: true }; });
+    const R = S.map(function (c) { return { start: c[0], end: Math.min(src.dur, c[1]) }; });
+    // モデルが取りこぼした短いポイント: 手前のサーブのすぐ後に球が飛んでいて、次のサーブがすぐ来ない所を足す（初めての公開試合 10 本・140 区間で 97→99）
+    const more = addNearServes(R, (src.arms || []).map(function (a) { return a.slice(0, 3); }), src.fly, src.court)
+      .filter(function (c) { return !c.fault && !R.some(function (r) { return r.end > c.start && r.start < c.end; }); });
+    return R.concat(more).sort(function (a, b) { return a.start - b.start; }).map(function (c) {
+      return { start: c.start, end: Math.min(src.dur, c.end), hits: src.hits.filter(function (t) { return t >= c.start && t <= c.end; }).length, rally: true };
+    });
   }
 
   const Detect = {

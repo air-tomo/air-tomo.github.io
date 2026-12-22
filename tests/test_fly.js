@@ -95,6 +95,8 @@ for (let t = 40; t < 560; t += 40) { rt.push(t); for (let j = 0; j < 7; j++) { r
 const rsrc = { fly: rf, court: court, arms: rt.map((t) => [t - 0.5, t - 0.1, 1]), move: Array(1200).fill(0.05).map((v, i) => rt.some((t) => i / 2 >= t && i / 2 < t + 10) ? 0.4 : v), dur: 600, hits: rh, weak: rh };
 const rc = D.rallyClips([], rsrc, RM) || [];
 check('no clips at all: the model makes them', rc.length === rt.length && rc.every((c, i) => Math.abs(c.start - rt[i]) < 4 && c.end > rt[i] + 6 && c.end < rt[i] + 16), rc.length + ' / ' + rt.length);
+const ra = D.rallyClips([], Object.assign({}, rsrc, { fly: rf.concat([fl(20.5), fl(21.7)]), arms: rsrc.arms.concat([[20, 20.4, 1]]) }), RM) || [];
+check('a short point missed by the model is added from the serve', ra.length === rt.length + 1 && ra[0].start <= 20, ra.length);
 check('clips that agree are kept', D.rallyClips(rt.map((t) => ({ start: t - 1, end: t + 11 })), rsrc, RM) === null, 'そのまま');
 check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, rsrc, { fly: rf.slice(0, 4) }), RM) === null && D.rallyClips([], Object.assign({}, rsrc, { court: null }), RM) === null, 'そのまま');
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
