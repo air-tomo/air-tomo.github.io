@@ -100,6 +100,9 @@ check('a short point missed by the model is added from the serve', ra.length ===
 check('clips that agree are kept', D.rallyClips(rt.map((t) => ({ start: t - 1, end: t + 11 })), rsrc, RM) === null, 'そのまま');
 check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, rsrc, { fly: rf.slice(0, 4) }), RM) === null && D.rallyClips([], Object.assign({}, rsrc, { court: null }), RM) === null, 'そのまま');
 check('app keeps its own clips when the whole match was ball-tracked', /list = \(!pl\.ball && rallySwitch\(list\)\) \|\| Detect\.joinShort\(list\)/.test(app), 'cut/app.js');
+const sh = D.startsByHits([{ start: 20, end: 26 }, { start: 40, end: 50 }, { start: 53, end: 60 }], [15.5, 17, 18.4, 19.8, 21, 30, 36, 40.5, 42, 51, 52.2, 53.5]);
+check('low camera: a late start goes back over hits that keep coming, not into the clip before', Math.abs(sh[0].start - 14.7) < 1e-9 && sh[1].start === 39.7 && Math.abs(sh[2].start - 50.2) < 1e-9, sh.map((c) => c.start.toFixed(1)).join(' '));
+check('app says when the camera is low', /Detect\.rallyClips\(clips, \{ low: lowCam\(\)/.test(app), 'cut/app.js');
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');

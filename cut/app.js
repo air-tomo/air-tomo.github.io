@@ -577,7 +577,7 @@
   // いつもの区間が、ラリー中かを当てるモデルとあまり重ならない動画（初めての会場・音が入っていない動画など）は、モデルの区間に切り替える
   function rallySwitch(clips) {
     if (!state.arms || !state.fly || !state.move || !state.courtPx || typeof RallyModel === 'undefined') return null;
-    return Detect.rallyClips(clips, {
+    return Detect.rallyClips(clips, { low: lowCam(),
       fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: state.arms, move: state.move, dur: state.prep.duration,
       hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times }, RallyModel);
   }
