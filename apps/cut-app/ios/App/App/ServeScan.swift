@@ -19,6 +19,9 @@ final class ServeScan {
     /// 飛んでいるボールの軌跡 [始まり, 終わり, 点の数, [x, y, …]]（FlyScan.c。cut/detect.js withFlights が区間を直すのに使う）
     var flights: [[Any]] = []
 
+    /// 手が頭より上に上がっていた間 [始まり, 終わり, 直前に足が止まっていたか(1/0)]。0.6 秒以内の途切れはつなぐ（cut/detect.js byNearServes）
+    var arms: [[Double]] = []
+
     func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
         let asset = AVURLAsset(url: url)
         guard let vt = asset.tracks(withMediaType: .video).first else { return [] }
@@ -63,6 +66,7 @@ final class ServeScan {
             if dur > 0 && frames.count % 40 == 0 { progress?(min(1, t / dur)) }
         }
         if let f = fly { flights = ServeScan.collect(f, flip: orient == .down) }
+        arms = ServeScan.armsUp(frames, fps: fps, aspect: Double(W / max(H, 1)))
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
         return ServeScan.serves(frames, fps: fps, aspect: Double(W / max(H, 1)))
     }
@@ -128,14 +132,28 @@ final class ServeScan {
             let isNew = t - last > 3
             last = t
             guard isNew else { continue }
-            // 直前（2 秒前〜0.25 秒前）に足が止まっていたか
-            let pre = F[max(0, i - Int(2 * fps))..<max(0, i - 2)].compactMap { $0 }.filter { !$0.footX.isNaN && !$0.footY.isNaN }
-            guard pre.count >= 3 else { continue }
-            let hs = pre.map { $0.h }.sorted(), hm = hs[hs.count / 2]
-            let xs = pre.map { $0.footX }, ys = pre.map { $0.footY }
-            // 足の x は画面の幅、y は高さに対する割合なので、x に横÷縦を掛けてそろえる
-            let mv = max((xs.max()! - xs.min()!) * aspect, ys.max()! - ys.min()!) / hm
-            if mv < 0.15 { out.append(t) }
+            if ServeScan.still(F, i, fps: fps, aspect: aspect) { out.append(t) }
+        }
+        return out
+    }
+
+    /// 直前（2 秒前〜0.25 秒前）に足が止まっていたか
+    static func still(_ F: [Frame?], _ i: Int, fps: Double, aspect: Double) -> Bool {
+        let pre = F[max(0, i - Int(2 * fps))..<max(0, i - 2)].compactMap { $0 }.filter { !$0.footX.isNaN && !$0.footY.isNaN }
+        guard pre.count >= 3 else { return false }
+        let hs = pre.map { $0.h }.sorted(), hm = hs[hs.count / 2]
+        let xs = pre.map { $0.footX }, ys = pre.map { $0.footY }
+        // 足の x は画面の幅、y は高さに対する割合なので、x に横÷縦を掛けてそろえる
+        let mv = max((xs.max()! - xs.min()!) * aspect, ys.max()! - ys.min()!) / hm
+        return mv < 0.15
+    }
+
+    static func armsUp(_ F: [Frame?], fps: Double, aspect: Double) -> [[Double]] {
+        var out: [[Double]] = []
+        for (i, f) in F.enumerated() {
+            guard let f = f, f.up else { continue }
+            if let l = out.last, f.t - l[1] < 0.6 { out[out.count - 1][1] = f.t; continue }
+            out.append([f.t, f.t, ServeScan.still(F, i, fps: fps, aspect: aspect) ? 1 : 0])
         }
         return out
     }

@@ -35,5 +35,21 @@ check('too few flights: unchanged', D.withFlights(clips, F.slice(0, 3), court) =
 // 3) アプリがコートの 4 隅を同じ座標（1920×1080）で渡しているか
 const app = fs.readFileSync(path.join(__dirname, '../cut/app.js'), 'utf8');
 check('app passes corners as 1920x1080', /withFlights\(clips, state\.fly, state\.courtPx && state\.courtPx\.map\(function \(p\) \{ return \[p\[0\] \/ 1920, p\[1\] \/ 1080\]/.test(app), 'cut/app.js');
+// 4) サーブと球の軌跡で作り直す区間
+const arms = [], F2 = [], T2 = [];
+for (let k = 0; k < 10; k++) {
+  const t = 30 + k * 30;
+  if (k === 3) { arms.push([t - 8, t - 7.7, 1]); F2.push(fl(t - 7.5)); }        // 1st サーブのフォルト
+  arms.push([t, t + 0.4, 1]); T2.push(t);
+  for (let j = 0; j < 5; j++) F2.push(fl(t + 0.6 + j * 1.5));
+}
+const good = T2.map((t) => ({ start: t - 1.5, end: t + 8, hits: 4 })), off = T2.map((t) => ({ start: t - 9, end: t + 15, hits: 4 }));
+const far = { start: 400, end: 410, hits: 5 };
+const nw = D.byNearServes(off.concat([far]), arms, F2, court, [31, 33], false);
+check('bad clips are rebuilt from the serves', !!nw && nw.length === 11 && T2.every((t, i) => Math.abs(nw[i].start - (t - 1)) < 0.01 && Math.abs(nw[i].end - (t + 8.6)) < 0.01), nw && nw.length);
+check('first-serve fault is dropped, far clip is kept', !!nw && !nw.some((c) => c.start < 113 && c.start > 105) && nw[10] === far, 'ok');
+check('good clips are left alone', D.byNearServes(good, arms, F2, court, [], false) === null, 'null');
+check('low camera: used whenever the ball is visible', !!D.byNearServes(good, arms, F2, court, [], true), 'ok');
+check('ball not visible: left alone', D.byNearServes(off, arms, F2.slice(0, 12), court, [], true) === null, 'null');
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
 process.exit(bad ? 1 : 0);

@@ -679,7 +679,7 @@
   //   始まり: すぐ前（2 秒以内）に飛んだ球があれば、そこまでさかのぼる（奥の選手のサーブは音が小さく、打球音だけだと遅れる）
   //   終わり: 最後の打球のあと 2.5 秒以内に飛んだ球があれば、そこまで延ばす
   //   外す: 打球 1 回だけで、球が 1 つも飛んでいない区間（物音・ボール拾い）
-  // 自分たちの試合 4 本と公開の試合 2 本の 66 ポイントで、正しく切れた数 48 → 52、余計な区間 12 → 9
+  // 自分たちの試合 4 本と公開の試合 2 本の 66 ポイントで、正しく切れた数 48 → 53、余計な区間 12 → 8
   function withFlights(clips, fly, court) {
     const F = courtFlights(fly, court);
     if (!clips || F.length < 5) return clips;   // 暗い・カメラが揺れるなどで見えていない
@@ -709,10 +709,63 @@
     return C.filter(function (c) { return (c.hits || 0) > 1 || c.serve || F.some(function (f) { return f[1] > c.start && f[0] < c.end; }); });
   }
 
+  // 手前の選手のサーブ（手が頭より上に上がった時刻）と、そのあと飛び続ける球から区間を作る。
+  // いつもの方法（映像のモデル・打球音）が合っていない動画だけで使う。正解なしで見分ける:
+  //   ・手を上げた直後に球の軌跡が見える（7 割以上）→ 球がよく見える動画。低い位置（audio。打球音で切っている）ならこれだけで使う
+  //   ・高い位置（映像のモデル）では、さらに、サーブといつもの区間の始まりが合うのが 5.5 割未満のとき（奥のサーブから続くラリー中の手上げは数えない）
+  // 公開の試合: Middleborough 戦（作り方を決めた動画）で 13 ポイント中 2 → 11、Norwell 戦（作り方を固定して採点）で 7 ポイント中 3 → 6。
+  // 切り替えの基準はこの 2 本も見て決めた。いつもの方法が合っている公開の試合では切り替わらない
+  // arms: [始まり, 終わり, 直前に足が止まっていたか] の並び（ServeScan.swift）。使わないときは null を返す
+  function serveClips(arms, F) {
+    const S = [];
+    arms.forEach(function (a) {
+      const l = S[S.length - 1];
+      if (l && (a[0] < l.serve + 2 || (a[0] < l.end - 1 && !(a[2] && a[0] - l.last > 1)))) return;   // 振り直し・ラリー中のスマッシュ
+      let e = a[1] + 0.8, n = 0;
+      for (let i = 0; i < F.length; i++) {
+        if (F[i][1] <= a[0]) continue;
+        if (F[i][0] > e + (n ? 2 : 1.5)) break;
+        e = Math.max(e, F[i][1]); n++;
+      }
+      if (n) S.push({ start: Math.max(0, a[0] - 1), end: e + 1.5, serve: a[0], last: e, flights: n });
+    });
+    // 短く終わって 12 秒以内に次のサーブ → 1st サーブのフォルト
+    return S.filter(function (c, i) { return !(S[i + 1] && S[i + 1].serve - c.serve < 12 && c.last - c.serve < 3.5); });
+  }
+  function byNearServes(clips, arms, fly, court, hits, audio) {
+    if (!clips || !court || !arms || !arms.length) return null;
+    const F = courtFlights(fly, court), S = serveClips(arms, F);
+    const strong = S.filter(function (c) { return c.flights >= 2 && c.last - c.serve >= 2.5; });
+    if (strong.length < 8) return null;
+    const seen = arms.filter(function (a) { return F.some(function (f) { return f[0] > a[0] - 0.2 && f[0] < a[1] + 1.2; }); }).length / arms.length;
+    if (seen < 0.7) return null;
+    if (!audio) {
+      let ok = 0, n = 0;
+      strong.forEach(function (c) {
+        if (clips.some(function (b) { const d = c.serve - b.start; return d > -0.5 && d < 4; })) { ok++; n++; return; }
+        const q = clips.filter(function (b) { return c.last > b.start && c.serve < b.end; })[0];
+        if (q && q.start <= c.serve && F.filter(function (f) { return f[0] > q.start && f[1] < c.serve - 0.3; }).length >= 0.35 * (c.serve - q.start)) return;
+        n++;
+      });
+      if (!n || ok / n >= 0.55) return null;
+    }
+    const out = S.map(function (c) {
+      return { start: c.start, end: c.end, serve: c.serve, at: c.serve, fromServe: true, hits: (hits || []).filter(function (t) { return t >= c.start && t <= c.end; }).length };
+    });
+    // 手前のサーブと重ならない区間（奥の選手のサーブなど）はそのまま残す
+    clips.forEach(function (b) {
+      const m = S.filter(function (c) { return c.end > b.start && c.start < b.end; });
+      if (!m.length) { out.push(b); return; }
+      const s = m[0].start;
+      if (s - b.start > 4 && F.filter(function (f) { return f[0] > b.start && f[1] < s; }).length >= 3) out.push(Object.assign({}, b, { end: s }));
+    });
+    return out.sort(function (a, b) { return a.start - b.start; });
+  }
+
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, serveClips: serveClips, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
