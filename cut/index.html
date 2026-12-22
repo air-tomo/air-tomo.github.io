@@ -91,20 +91,6 @@
   .days div.on::before { background: var(--accent); }
   .days div.today { color: var(--text); font-weight: 700; }
   .feed { list-style: none; margin: 0; padding: 0; }
-  .match { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .match:active { opacity: .8; }
-  .match { padding: 16px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
-  .match .who { display: flex; align-items: center; gap: 10px; }
-  .match .avatar { width: 36px; height: 36px; border-radius: 18px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; font-weight: 900; font-size: 15px; flex: none; }
-  .match .who b { display: block; font-size: 14px; }
-  .match .who span { display: block; font-size: 12px; color: var(--muted); }
-  .match .pic { position: relative; border-radius: 14px; overflow: hidden; background: #12321F; aspect-ratio: 16 / 9; }
-  .match .pic.nothumb { aspect-ratio: auto; height: 58px; background: var(--raise); }
-  .match .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .match .pic .bars { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 34px; padding: 4px; border-radius: 6px; background: rgba(10,10,10,.6); }
-  .match .actions { display: flex; gap: 18px; font-size: 13px; flex-wrap: wrap; }
-  .match .actions button { background: none; border: 0; padding: 0; min-height: 32px; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
-  .match .actions span { color: var(--muted); align-self: center; }
   .empty { padding: 28px 0; text-align: center; color: var(--muted); line-height: 1.7; font-size: .92rem; }
   .empty b { display: block; color: var(--text); font-size: 1.05rem; margin-bottom: 4px; }
 
@@ -112,7 +98,6 @@
   .bars { display: flex; align-items: flex-end; gap: 3px; }
   .bars i { flex: 1; min-width: 2px; max-width: 28px; background: var(--accent-dim); border-radius: 2px 2px 0 0; }
   .bars i.top { background: var(--accent); }
-  .match .bars i { background: var(--accent); opacity: .85; }
   .chart { height: 64px; }
 
   /* 成績 */
@@ -325,9 +310,6 @@
   .week { margin: 0 0 6px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(160deg, #16301F, var(--raise) 70%); }
   .week .stats { background: none; border: 0; padding: 0; }
   .days div::before { height: 8px; border-radius: 4px; }
-  .match { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raise); }
-  .match .pic { border-radius: 12px; background: var(--court); }
-  .match .avatar { background: radial-gradient(circle at 35% 35%, #EEFF7A, var(--accent) 60%, #9DBE00); }
 
   /* ボタン・チップ */
   .primary { box-shadow: 0 6px 24px rgba(212,255,0,.22); letter-spacing: .02em; }
@@ -428,6 +410,50 @@
   .steps li em { font: 800 24px/1 var(--num); font-style: normal; color: var(--accent); }
   .steps li b { display: block; font-size: 14px; }
   .steps li span { display: block; font-size: 12px; color: var(--muted); line-height: 1.55; margin-top: 2px; }
+  /* ホーム: 直近の試合 → 今週 → ラリーの伸び → これまでの試合 */
+  .home-head { align-items: flex-end; }
+  .home-head .today { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 2px; }
+  .home-head h1::before { display: none; }
+  .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 28px 2px 10px; }
+  .sec-head h2 { font-size: 18px; font-weight: 900; margin: 0; }
+  .sec-head span { font-size: 12px; color: var(--muted); }
+  .latest { position: relative; border-radius: 24px; overflow: hidden; border: 1px solid var(--line2); background: var(--raise); box-shadow: 0 18px 44px rgba(0,0,0,.45); }
+  .latest-pic { position: relative; display: block; width: 100%; padding: 0; border: 0; aspect-ratio: 4 / 3; background: linear-gradient(180deg, #2A7A50, #174A31); cursor: pointer; color: #fff; text-align: left; overflow: hidden; }
+  .latest-pic img, .latest-pic > svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .latest-pic::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(11,17,14,.35) 0%, rgba(11,17,14,0) 30%, rgba(11,17,14,.2) 50%, rgba(18,26,22,1) 100%); }
+  .latest-pic .tag, .latest-pic .ttl, .latest-pic .play { position: absolute; z-index: 1; }
+  .latest-pic .tag { left: 14px; top: 14px; font-size: 11px; font-weight: 800; color: var(--accent-text); background: var(--accent); border-radius: 999px; padding: 5px 10px; }
+  .latest-pic .play { left: 50%; top: 44%; width: 68px; height: 68px; margin: -34px 0 0 -34px; border-radius: 34px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; box-shadow: 0 10px 34px rgba(0,0,0,.45); transition: transform .15s; }
+  .latest-pic:active .play { transform: scale(.93); }
+  .latest-pic .play svg { width: 28px; height: 28px; margin-left: 4px; }
+  .latest-pic .ttl { left: 16px; right: 16px; bottom: 4px; }
+  .latest-pic .ttl b { display: block; font-size: 21px; font-weight: 900; line-height: 1.3; }
+  .latest-pic .ttl span { display: block; font-size: 12px; color: var(--soft); }
+  .latest .stats { background: none; border: 0; padding: 12px 16px 4px; }
+  .latest .bars { height: 40px; margin: 8px 16px 0; }
+  .latest-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 16px 10px; font-size: 12px; color: var(--muted); }
+  .latest-foot button { min-height: 44px; border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+  .week .days { margin: 0 0 14px; }
+  .week { margin: 0; }
+  .trend { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; align-items: end; height: 148px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raise); }
+  .trend div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+  .trend b { font: 800 17px/1.1 var(--num); color: var(--soft); }
+  .trend i { width: 100%; max-width: 30px; margin: 4px 0 6px; border-radius: 6px 6px 2px 2px; background: var(--accent-dim); }
+  .trend span { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .trend .now b { color: var(--accent); font-size: 21px; }
+  .trend .now i { background: var(--accent); }
+  .feed { border: 1px solid var(--line); border-radius: var(--radius); background: var(--raise); overflow: hidden; }
+  .match { display: grid; grid-template-columns: 84px minmax(0,1fr) 44px; gap: 12px; align-items: center; padding: 10px 4px 10px 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .match + .match { border-top: 1px solid var(--line); }
+  .match:active { background: var(--raise2); }
+  .match .pic { width: 84px; height: 56px; border-radius: 10px; overflow: hidden; background: linear-gradient(180deg, #2A7A50, #174A31); }
+  .match .pic img, .match .pic svg { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .match .t b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .match .t span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .match .t em { font: 800 15px/1 var(--num); color: var(--text); }
+  .match .share { width: 44px; height: 44px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+  .match .share svg { width: 19px; height: 19px; }
+  .feed-more { display: block; width: 100%; min-height: 48px; margin-top: 8px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -435,8 +461,10 @@
 
   <!-- ホーム: 記録 -->
   <section id="stepHome" hidden>
-    <div class="head"><h1>ホーム</h1><button type="button" class="chip" id="homeRecords">成績</button></div>
-    <div class="hero">
+    <div class="head home-head"><div><span class="today" id="homeDate"></span><h1>ホーム</h1></div><button type="button" class="chip" id="homeRecords">成績を見る</button></div>
+    <!-- 記録があるとき: 直近の試合が主役 -->
+    <div id="homeLatest" hidden></div>
+    <div class="hero" id="homeHero">
       <div class="hero-text">
         <span class="kicker"><i></i>ポイントを自動で切り出す</span>
         <h2 class="hero-title">撮るだけで、<br>テニスが<em style="white-space:nowrap">見える。</em></h2>
@@ -461,12 +489,21 @@
         </div>
       </div>
     </div>
-    <div class="week">
-      <div class="label">今週</div>
-      <div class="stats" id="weekStats"></div>
-      <div class="days" id="weekDays"></div>
+    <div id="homeLog" hidden>
+      <div class="sec-head"><h2>今週</h2><span id="weekNote"></span></div>
+      <div class="week">
+        <div class="days" id="weekDays"></div>
+        <div class="stats" id="weekStats"></div>
+      </div>
+      <div id="homeTrend" hidden>
+        <div class="sec-head"><h2>ラリーの伸び</h2><span>1 試合の最長ラリー</span></div>
+        <div class="trend" id="trend" role="img"></div>
+      </div>
+      <div id="homePast" hidden>
+        <div class="sec-head"><h2>これまでの試合</h2><span id="pastCount"></span></div>
+        <ol class="feed" id="feed"></ol>
+      </div>
     </div>
-    <ol class="feed" id="feed"></ol>
     <div id="homeIntro" hidden>
       <div class="sec-kicker">できること</div>
       <h2 class="sec-title">試合を、見たいところだけに。</h2>

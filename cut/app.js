@@ -785,16 +785,84 @@
   }
   const WEEK_MS = 7 * 24 * 3600 * 1000;
 
+  const COURT_SVG = '<svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M8 84 L112 84 L84 26 L36 26 Z M20 84 L42 26 M100 84 L78 26 M28 62 L92 62 M39 38 L81 38 M60 62 L60 38" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1"/><path d="M25 50 L95 50" stroke="#fff" stroke-width="1.6"/></svg>';
+  const SHARE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>';
+  const FEED_MAX = 5;
+  let feedAll = false;
+  function fillPic(box, x) {
+    if (x.thumb) { const img = el('img'); img.alt = ''; img.src = x.thumb; box.appendChild(img); }
+    else box.innerHTML = COURT_SVG;
+  }
+  // ホーム。記録があれば 直近の試合 → 今週 → ラリーの伸び → これまでの試合。なければ紹介（homeHero・homeIntro）
   function renderHome() {
     const list = history();
+    const now = new Date();
+    $('homeDate').textContent = matchDate(now.getTime()) + '（' + '日月火水木金土'[now.getDay()] + '）';
+    const has = !!list.length;
+    $('homeHero').hidden = has; $('homeIntro').hidden = has; $('homeRecords').hidden = !has;
+    $('homeLatest').hidden = !has; $('homeLog').hidden = !has;
+    $('homeLatest').innerHTML = ''; $('feed').innerHTML = '';
+    const more = $('feedMore'); if (more) more.remove();
+    if (!has) return;
+    renderLatest(list[0]);
+    renderWeek(list);
+    renderTrend(list);
+    const past = list.slice(1);
+    $('homePast').hidden = !past.length;
+    $('pastCount').textContent = past.length + ' 試合';
+    (feedAll ? past : past.slice(0, FEED_MAX)).forEach(function (x) { $('feed').appendChild(matchRow(x)); });
+    if (!feedAll && past.length > FEED_MAX) {
+      const b = el('button', 'feed-more', 'すべて見る（' + past.length + ' 試合）');
+      b.type = 'button'; b.id = 'feedMore';
+      b.addEventListener('click', function () { feedAll = true; renderHome(); });
+      $('homePast').appendChild(b);
+    }
+  }
+  function renderLatest(x) {
+    const card = el('div', 'latest');
+    const pic = el('button', 'latest-pic');
+    pic.type = 'button';
+    pic.setAttribute('aria-label', x.title + 'を開く');
+    fillPic(pic, x);
+    pic.appendChild(el('span', 'tag', '直近の試合'));
+    const play = el('span', 'play');
+    play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>';
+    pic.appendChild(play);
+    const t = el('span', 'ttl');
+    t.appendChild(el('b', '', x.title));
+    t.appendChild(el('span', '', matchDate(x.date, true) + '・' + fmt(x.duration || 0) + ' → ' + fmt(x.highlight || 0) + ' に'));
+    pic.appendChild(t);
+    pic.addEventListener('click', function () { openMatch(x); });
+    card.appendChild(pic);
+    const st = el('div', 'stats');
+    st.appendChild(stat('ポイント', String(x.points || 0)));
+    st.appendChild(stat('最長ラリー', String(x.longest || 0), '打', true));
+    st.appendChild(stat('平均', x.avg ? (+x.avg).toFixed(1) : '–', x.avg ? '打' : ''));
+    card.appendChild(st);
+    if (x.shots && x.shots.length) {
+      const b = el('div', 'bars');
+      bars(b, x.shots, true);
+      b.setAttribute('role', 'img'); b.setAttribute('aria-label', 'ポイントごとの打数');
+      card.appendChild(b);
+    }
+    const foot = el('div', 'latest-foot');
+    foot.appendChild(el('span', '', 'サーブのみ ' + (x.serveOnly || 0) + ' ポイント'));
+    const sh = el('button', '', '共有画像を作る');
+    sh.type = 'button';
+    sh.addEventListener('click', function () { openShare(x); });
+    foot.appendChild(sh);
+    card.appendChild(foot);
+    $('homeLatest').appendChild(card);
+  }
+  function renderWeek(list) {
     const ws = weekStart(Date.now());
     const week = list.filter(function (x) { return x.date >= ws; });
-    const sum = function (arr, k) { return arr.reduce(function (s, x) { return s + (x[k] || 0); }, 0); };
+    const sum = function (k) { return week.reduce(function (s, x) { return s + (x[k] || 0); }, 0); };
     const box = $('weekStats');
     box.innerHTML = '';
-    const hl = minutes(sum(week, 'highlight'));
+    const hl = minutes(sum('highlight'));
     box.appendChild(stat('試合', String(week.length)));
-    box.appendChild(stat('ポイント', String(sum(week, 'points'))));
+    box.appendChild(stat('ポイント', String(sum('points'))));
     box.appendChild(stat('ハイライト', hl[0], hl[1]));
     const days = $('weekDays');
     days.innerHTML = '';
@@ -803,56 +871,42 @@
       const played = week.some(function (x) { return (new Date(x.date).getDay() + 6) % 7 === i; });
       days.appendChild(el('div', (played ? 'on' : '') + (i === today ? ' today' : ''), l));
     });
-
-    // スマホの中の数字: 直近の試合（なければ見本の数字）
-    if (list.length) {
-      const last = list[0];
-      $('heroP').textContent = String(last.points || 0);
-      $('heroS').textContent = String(last.longest || 0);
-      $('heroL').textContent = last.avg ? (+last.avg).toFixed(1) : '–';
-    }
-    $('homeIntro').hidden = !!list.length;
-    const feed = $('feed');
-    feed.innerHTML = '';
-    if (!list.length) return;    // 記録がないときは「できること」「使い方」を出す（homeIntro）
-    list.forEach(function (x) {
-      const li = el('li', 'match');
-      li.tabIndex = 0;
-      li.setAttribute('role', 'button');
-      li.addEventListener('click', function (e) { if (!e.target.closest('button')) openMatch(x); });
-      const who = el('div', 'who');
-      who.appendChild(el('div', 'avatar', 'T'));
-      const t = el('div');
-      t.appendChild(el('b', '', x.title));
-      t.appendChild(el('span', '', matchDate(x.date, true) + '・元の動画 ' + fmt(x.duration || 0)));
-      who.appendChild(t);
-      li.appendChild(who);
-      const st = el('div', 'stats');
-      st.appendChild(stat('ポイント', String(x.points)));
-      st.appendChild(stat('ハイライト', fmt(x.highlight)));
-      st.appendChild(stat('最長ラリー', String(x.longest), '打'));
-      li.appendChild(st);
-      if (x.thumb || (x.shots && x.shots.length)) {
-        const pic = el('div', 'pic' + (x.thumb ? '' : ' nothumb'));
-        if (x.thumb) { const img = el('img'); img.alt = ''; img.src = x.thumb; pic.appendChild(img); }
-        if (x.shots && x.shots.length) { const b = el('div', 'bars'); bars(b, x.shots, false); pic.appendChild(b); }
-        li.appendChild(pic);
-      }
-      const act = el('div', 'actions');
-      if (x.id === state.matchId && state.prep) {
-        const open = el('button', '', '▶ 開く');
-        open.type = 'button';
-        open.addEventListener('click', function () { show('stepReview'); });
-        act.appendChild(open);
-      }
-      const sh = el('button', '', '共有画像');
-      sh.type = 'button';
-      sh.addEventListener('click', function () { openShare(x); });
-      act.appendChild(sh);
-      act.appendChild(el('span', '', 'サーブのみ ' + (x.serveOnly || 0) + '・平均 ' + (x.avg || 0) + ' 打'));
-      li.appendChild(act);
-      feed.appendChild(li);
+    $('weekNote').textContent = week.length ? '' : '今週はまだ試合がありません';
+  }
+  // 直近 8 試合の最長ラリー（古い順）。2 試合から出す
+  function renderTrend(list) {
+    const L = list.slice(0, 8).reverse();
+    $('homeTrend').hidden = L.length < 2;
+    const box = $('trend');
+    box.innerHTML = '';
+    const max = Math.max.apply(null, L.map(function (x) { return x.longest || 0; }).concat([1]));
+    L.forEach(function (x, k) {
+      const d = el('div', k === L.length - 1 ? 'now' : '');
+      d.appendChild(el('b', '', String(x.longest || 0)));
+      const i = el('i'); i.style.height = Math.max(4, (x.longest || 0) / max * 78) + 'px'; d.appendChild(i);
+      const dt = new Date(x.date);
+      d.appendChild(el('span', '', (dt.getMonth() + 1) + '/' + dt.getDate()));
+      box.appendChild(d);
     });
+    box.setAttribute('aria-label', '試合ごとの最長ラリー: ' + L.map(function (x) { return matchDate(x.date) + ' ' + (x.longest || 0) + '打'; }).join('、'));
+  }
+  function matchRow(x) {
+    const li = el('li', 'match');
+    li.tabIndex = 0;
+    li.setAttribute('role', 'button');
+    li.addEventListener('click', function (e) { if (!e.target.closest('button')) openMatch(x); });
+    li.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target === li) openMatch(x); });
+    const pic = el('div', 'pic'); fillPic(pic, x); li.appendChild(pic);
+    const t = el('div', 't');
+    t.appendChild(el('b', '', x.title));
+    const s = el('span', '', matchDate(x.date) + '・');
+    s.appendChild(el('em', '', String(x.points || 0))); s.appendChild(document.createTextNode(' ポイント・最長 '));
+    s.appendChild(el('em', '', String(x.longest || 0))); s.appendChild(document.createTextNode(' 打'));
+    t.appendChild(s); li.appendChild(t);
+    const sh = el('button', 'share'); sh.type = 'button'; sh.innerHTML = SHARE_SVG; sh.setAttribute('aria-label', x.title + 'の共有画像を作る');
+    sh.addEventListener('click', function () { openShare(x); });
+    li.appendChild(sh);
+    return li;
   }
 
   // 保存した試合を開く。解析結果は IndexedDB から戻すので解析し直さない。動画は端末に残っていればそのまま、

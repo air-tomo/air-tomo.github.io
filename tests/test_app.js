@@ -84,14 +84,14 @@ async function run(page, pick) {
     check('match saved to history', hist.length === 1 && h0.points === 3 && h0.longest === 6 && (h0.shots || []).join() === '6,5,6',
       JSON.stringify({ n: hist.length, points: h0.points, longest: h0.longest, shots: h0.shots }));
     await page.click('#tabHome');
-    const feed = await page.locator('#feed .match').count();
+    const feed = await page.locator('#homeLatest .latest').count();
     const week = await page.textContent('#weekStats');
     check('home lists the match', feed === 1 && /試合1/.test(week), 'feed ' + feed + '・' + week.trim());
     await page.click('#homeRecords');
     const rec = await page.textContent('#recordsBody');
     check('records page', /最長ラリー\s*6 打/.test(rec), rec.replace(/\s+/g, ' ').slice(0, 60));
     await page.click('#tabHome');
-    await page.click('#feed .match .actions button:has-text("共有画像")');
+    await page.click('#homeLatest button:has-text("共有画像")');
     await page.waitForSelector('#shareSheet:not([hidden])');
     const png = await page.evaluate(() => new Promise((res) => { const i = document.getElementById('shareImg'); const f = () => res([i.naturalWidth, i.naturalHeight]); if (i.complete && i.naturalWidth) f(); else i.onload = f; }));
     check('share image 9:16', png[0] === 1080 && png[1] === 1920, png.join('x'));
@@ -100,8 +100,8 @@ async function run(page, pick) {
     await page.goto(`http://localhost:${server.address().port}/index.html`);
     await page.click('button[data-mode="tennis"] >> nth=0', { timeout: 2000 }).catch(() => {});
     await page.evaluate(() => document.getElementById('tabHome').click());
-    await page.waitForSelector('#feed .match');
-    const [ch2] = await Promise.all([page.waitForEvent('filechooser'), page.click('#feed .match .stats')]);
+    await page.waitForSelector('#homeLatest .latest');
+    const [ch2] = await Promise.all([page.waitForEvent('filechooser'), page.click('#homeLatest .latest-pic')]);
     await ch2.setFiles(video);
     await page.waitForSelector('#stepReview:not([hidden]), #error:not([hidden])', { timeout: 60000 });
     const lab2 = (await page.isVisible('#stepReview')) ? await page.textContent('#exportBtn') : await page.textContent('#error');
@@ -132,8 +132,8 @@ async function run(page, pick) {
     await page.goto(`http://localhost:${server.address().port}/index.html`);
     await page.click('button[data-mode="tennis"] >> nth=0', { timeout: 2000 }).catch(() => {});
     await page.evaluate(() => document.getElementById('tabHome').click());
-    await page.waitForSelector('#feed .match');
-    await page.click('#feed .match .stats');
+    await page.waitForSelector('#homeLatest .latest');
+    await page.click('#homeLatest .latest-pic');
     await page.waitForSelector('#stepReview:not([hidden]), #error:not([hidden])', { timeout: 60000 });
     const lab3 = (await page.isVisible('#stepReview')) ? await page.textContent('#exportBtn') : await page.textContent('#error');
     check('reopen saved match (video still on device)', /（3 本/.test(lab3), lab3.trim());
