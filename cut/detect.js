@@ -1003,6 +1003,15 @@
     });
     return R;
   }
+  /* 低い位置: 区間の頭 8 秒の中に、足を止めた手前のサーブがあれば、その 1.5 秒前から始める。サーブ前にボールをつく音を打球と見て、
+     始まりが前に延びるのを直す。低い位置 8 本で始まりが変わった 6 か所はどれも正解に近づき、入らなくなったポイントは無い */
+  function startsAtServe(R, arms) {
+    R.forEach(function (c) {
+      const a = (arms || []).find(function (q) { return q[2] && q[0] > c.start + 1.5 && q[0] < Math.min(c.start + 8, c.end - 1.5); });
+      if (a) c.start = a[0] - 1.5;
+    });
+    return R;
+  }
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
   function rallyClips(clips, src, M) {
     if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
@@ -1018,7 +1027,7 @@
     }
     if (any && both / any >= (src.low ? RALLY_AGREE_LOW : RALLY_AGREE)) return null;
     const R = S.map(function (c) { return { start: c[0], end: Math.min(src.dur, c[1]) }; });
-    if (src.low) startsByHits(R, src.hits);
+    if (src.low) startsAtServe(startsByHits(R, src.hits), src.arms);
     // モデルが取りこぼした短いポイント: 手前のサーブのすぐ後に球が飛んでいて、次のサーブがすぐ来ない所を足す（初めての公開試合 10 本・140 区間で 97→99）
     const more = addNearServes(R, (src.arms || []).map(function (a) { return a.slice(0, 3); }), src.fly, src.court)
       .filter(function (c) { return !c.fault && !R.some(function (r) { return r.end > c.start && r.start < c.end; }); });
@@ -1030,7 +1039,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

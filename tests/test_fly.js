@@ -113,6 +113,8 @@ const swH = D.rallyClips(half, rsrc, RM), swL = D.rallyClips(half, Object.assign
 check('low camera switches at a higher overlap', swH === null && !!swL, (swH ? '切替' : 'そのまま') + ' / ' + (swL ? '切替' : 'そのまま'));
 const mx = D.rallyFeatures([], [], [], [], [-1, -1, 0, 0], 2).map((x) => x[8]);
 check('player out of the picture is not the same as standing still', mx[0] === 0.1 && mx[1] === 0, mx.join(' '));
+const sv = D.startsAtServe([{ start: 10, end: 25 }, { start: 40, end: 60 }, { start: 70, end: 80 }], [[16, 16.4, 1], [52, 52.4, 1], [74, 74.4, 0]]).map((c) => c.start).join(' ');
+check('low camera: starts at the serve, not at the ball bouncing before it', sv === '14.5 40 70', sv);
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
