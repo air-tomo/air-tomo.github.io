@@ -631,6 +631,12 @@
     state.clips.forEach(function (c) {
       if (!c.fault && c.end - c.start >= 45 && (c.hits || 0) >= 20) { c.on = false; c.practice = true; c.practiceKind = 'ラリー練習（ウォームアップ）'; }
     });
+    // 動画の頭から続く打ち合い（サーブで始まらない）
+    if (state.mode !== 'tennis' || !state.arms || !state.fly || !state.courtPx) return;
+    const end = Detect.warmupEnd(state.clips, state.arms, state.fly, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), state.prep.duration);
+    if (end) state.clips.forEach(function (c) {
+      if (!c.fault && c.end <= end) { c.on = false; c.practice = true; c.practiceKind = 'ラリー練習（ウォームアップ）'; }
+    });
   }
 
   // 人の動きのない区間（チェンジコート中・空のコート）は最初から外しておく（cut/motion.js）。外した区間も一覧に残るので、戻せる

@@ -807,10 +807,33 @@
     return out.sort(function (a, b) { return a.start - b.start; });
   }
 
+  // 試合前の打ち合いの終わり（秒）。動画の頭から 3 分以上、球が休みなく飛び続けていて、サーブで始まる区間がほとんど無いときだけ返す。
+  // 頭の 3 分のうち球が飛んでいる割合（3 秒きざみ）: 打ち合い 2 本は 0.65・0.72、試合 17 本は 1 本を除いて 0.57 以下。
+  // その 1 本（0.65）は、手前の選手のサーブが並んでいるので分かれる。無い・決められないときは 0
+  function warmupEnd(clips, arms, fly, court, dur) {
+    if (!clips || !arms || !court || !fly || !fly.length || !(dur >= 300)) return 0;
+    const F = courtFlights(fly, court);
+    const dens = function (a, w) {
+      let k = 0; const m = Math.round(w / 3);
+      for (let u = 0; u < m; u++) if (F.some(function (f) { return f[1] > a + u * 3 && f[0] < a + u * 3 + 3; })) k++;
+      return k / m;
+    };
+    const served = function (c) { return arms.some(function (a) { return a[0] > c.start - 2 && a[0] < c.start + 5; }); };
+    if (dens(0, 180) < 0.62) return 0;
+    let t = 180;
+    // 1 分半の窓で見ていき、球が途切れるか、1 分のうちに手前のサーブが 2 本出たら終わり。
+    // すぐ相手のサービスゲームが始まると行き過ぎるので、45 秒戻す（打ち合いの直後に試合 19 本をつないだ想定で、外した本物のポイントは 0）
+    while (t + 15 <= dur && dens(t - 75, 90) >= 0.5 && arms.filter(function (a) { return a[0] > t - 45 && a[0] < t + 15; }).length < 2) t += 15;
+    t -= 45;
+    const c = clips.filter(function (x) { return x.end <= t; });
+    if (c.length && c.filter(served).length / c.length >= 0.3) return 0;
+    return t > 900 || dur - t < 240 ? 0 : t;   // 15 分より長い・残りがほとんど無いなら、試合前ではなく練習の動画。外さない
+  }
+
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, serveClips: serveClips, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, warmupEnd: warmupEnd, serveClips: serveClips, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

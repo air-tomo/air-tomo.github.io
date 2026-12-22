@@ -61,5 +61,15 @@ check('no sound after serves: left alone', D.byNearServes(long, arms, [], court,
 const mid = { start: T2[0] + 12, end: T2[0] + 18, hits: 3 }, close = arms.map((a) => a.slice());
 const f3 = F2.concat([]); const nm = D.byNearServes(off.slice(1).concat([mid]), close.map((a) => [a[0] * 0.9, a[1] * 0.9, 1]), f3.map((f) => [f[0] * 0.9, f[1] * 0.9, f[2], f[3]]), court, [], true);
 check('clip squeezed between two serves of one game is dropped', !!nm && nm.indexOf(mid) < 0, nm && nm.length);
+// 6) 試合前の打ち合い: 頭の 5 分は休みなく球が飛び、そのあと 30 秒ごとのポイント
+const wf = [], wc = [], wa = [];
+for (let t = 1; t < 300; t += 4) wf.push(fl(t));
+for (let t = 10; t < 290; t += 40) wc.push({ start: t, end: t + 8, hits: 4 });
+for (let k = 0; k < 20; k++) { const t = 330 + k * 30; wa.push([t, t + 0.4, 1]); wc.push({ start: t - 1, end: t + 8, hits: 4 }); for (let j = 0; j < 4; j++) wf.push(fl(t + 0.6 + j * 1.5)); }
+const we = D.warmupEnd(wc, wa, wf, court, 1200);
+check('warm-up before the match is found', we >= 200 && we <= 300, we);
+check('serves in the first minutes: not a warm-up', D.warmupEnd(wc, wc.map((c) => [c.start + 1, c.start + 1.4, 1]), wf, court, 1200) === 0, 0);
+check('match from the start: nothing removed', D.warmupEnd(wc.slice(7), wa, wf.slice(75), court, 1200) === 0, 0);
+check('practice video: nothing removed', D.warmupEnd(wc, [], wf, court, 400) === 0, 0);
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
 process.exit(bad ? 1 : 0);
