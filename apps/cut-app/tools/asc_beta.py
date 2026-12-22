@@ -89,13 +89,22 @@ for loc in ('ja', 'en-US'):
         call('POST', '/betaBuildLocalizations', {'data': {'type': 'betaBuildLocalizations', 'attributes': {'locale': loc, 'whatsNew': WHAT},
                                                           'relationships': {'build': {'data': {'type': 'builds', 'id': bid}}}}}, ok=(201, 409))
 
+# 処理が終わった直後は、グループ側からビルドがまだ見えず 404 になることがある。少し待ってやり直す
+def add_build(group):
+    for i in range(10):
+        s, _ = call('POST', '/betaGroups/%s/relationships/builds' % group, {'data': [{'type': 'builds', 'id': bid}]})
+        if s != 404: break
+        time.sleep(30)
+    return s
+
 # 内部グループ（審査なしですぐ配信される）にも入れる
 for ig in [x for x in d0 if x['attributes'].get('isInternalGroup')]:
-    s, _ = call('POST', '/betaGroups/%s/relationships/builds' % ig['id'], {'data': [{'type': 'builds', 'id': bid}]})
+    s = add_build(ig['id'])
     print('build added to internal group', ig['attributes']['name'] + ':', s)
 
-s, d = call('POST', '/betaGroups/%s/relationships/builds' % gid, {'data': [{'type': 'builds', 'id': bid}]})
+s = add_build(gid)
 print('build added to group:', s)
+if s == 404: sys.exit('ビルドをグループに入れられませんでした')
 
 s, d = call('GET', '/builds/%s/betaAppReviewSubmission' % bid)
 state = (d.get('data') or {}).get('attributes', {}).get('betaReviewState')
