@@ -153,18 +153,23 @@
 
     // 編集リスト: 先頭の空白（遅延）と、メディアの開始位置（AAC のプライミングなど）
     let delay = 0, mediaTime = 0;
+    const shown = [];   // 見せる区間: p = 再生したときの時刻、r = 中身（メディア）の時刻、d = 長さ（秒）
     const elst = find(b, find(b, trak, 'edts'), 'elst');
     if (elst) {
       const ev = b[elst.body];
       const count = u32(b, elst.body + 4);
       let o = elst.body + 8;
+      let at = 0, first = true;
       for (let i = 0; i < count; i++) {
-        const segDur = ev === 1 ? u64(b, o) : u32(b, o);
-        const mt = ev === 1 ? i32(b, o + 12) : i32(b, o + 4);
+        const segDur = (ev === 1 ? u64(b, o) : u32(b, o)) / movieTimescale;
+        const hi = ev === 1 ? i32(b, o + 8) : 0;
+        const mt = ev === 1 ? (hi < 0 ? -1 : hi * 4294967296 + u32(b, o + 12)) : i32(b, o + 4);
         o += ev === 1 ? 20 : 12;
-        if (mt === -1) { delay += segDur / movieTimescale; continue; }
-        mediaTime = mt;
-        break;
+        if (mt >= 0) {
+          if (first) { mediaTime = mt; delay = at; first = false; }
+          if (segDur > 0) shown.push({ p: at, r: mt / timescale, d: segDur });
+        }
+        at += segDur;
       }
     }
     track.offsetSec = delay - mediaTime / timescale;
@@ -233,7 +238,51 @@
       duration: t / timescale,
       frameSec: n ? durs[0] / timescale : 0,
     });
+    if (shown.length > 1) applyEdits(track, dts, shown);
     return track;
+  }
+
+  /* 編集リストに区間が 2 つ以上ある動画（このアプリで切り出した動画・つなぎ編集した動画）。
+     区間のあいだには見せないコマが残っているので、中身の時刻をそのまま使うと、つなぎ目のたびに時刻が後ろへずれる。
+     times・cts は再生したときの時刻に直す。見せないコマは前後のコマのすき間に置き、hidden に印を付ける。
+     元の時刻は書き出し（mux）で使うので raw（times・cts）と map に残す */
+  function applyEdits(track, dts, shown) {
+    const n = track.count, ts = track.timescale;
+    for (let i = 1; i < shown.length; i++) if (shown[i].r < shown[i - 1].r) return;   // 並べ替えた編集は扱わない（今までどおり）
+    const raw = new Float64Array(n), times = new Float64Array(n), hidden = new Uint8Array(n);
+    const cts = track.cts ? new Int32Array(track.cts) : null;
+    for (let i = 0; i < n; i++) raw[i] = dts[i] / ts;
+    const half = track.frameSec / 2;
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+      const t = raw[i] + (cts ? cts[i] / ts : 0) + half;
+      while (k > 0 && t < shown[k].r) k--;   // B フレーム: 表示の順は前後する
+      while (k + 1 < shown.length && t >= shown[k].r + shown[k].d) k++;
+      const e = shown[k];
+      if (t >= e.r && t < e.r + e.d) times[i] = raw[i] - e.r + e.p;
+      else { hidden[i] = 1; if (cts) cts[i] = 0; }
+    }
+    const last = shown[shown.length - 1], end = last.p + last.d;
+    for (let i = 0; i < n; i++) {
+      if (!hidden[i]) continue;
+      let j = i; while (j < n && hidden[j]) j++;
+      const lo = i ? times[i - 1] : times[j] - track.frameSec, hi = j < n ? Math.max(lo, times[j]) : Math.max(lo, end);
+      for (let q = i; q < j; q++) times[q] = lo + (hi - lo) * (q - i + 1) / (j - i + 1);
+      i = j - 1;
+    }
+    // つなぎ目の B フレームで復号の時刻が前後するのを直す（表示の時刻 times + cts は変えない）
+    for (let i = 1; i < n; i++) if (times[i] < times[i - 1]) { if (cts && !hidden[i]) cts[i] -= Math.round((times[i - 1] - times[i]) * ts); times[i] = times[i - 1]; }
+    track.raw = { times: raw, cts: track.cts };
+    track.map = shown;
+    Object.assign(track, { times: times, cts: cts, hidden: hidden, offsetSec: 0, duration: end });
+  }
+
+  /* 再生したときの時刻 → 中身の時刻（書き出し用） */
+  function rawTime(track, t) {
+    if (!track.map) return t;
+    let k = 0;
+    while (k + 1 < track.map.length && t >= track.map[k + 1].p - 1e-6) k++;
+    return t - track.map[k].p + track.map[k].r;
   }
 
   async function parse(reader) {
@@ -419,26 +468,47 @@
    */
   async function mux(reader, info, segments, writer, onProgress) {
     const v = info.video, a = info.audio;
+    // つなぎ編集された動画では、時刻の対応が変わる所で区間を分け、中身の時刻で写す
+    const pieces = !!(v.map || (a && a.map));
+    const vt = v.raw ? v.raw.times : v.times, vc = v.raw ? v.raw.cts : v.cts;
+    const at = a ? (a.raw ? a.raw.times : a.times) : null;
     reader = windowReader(reader, 4 * 1024 * 1024);
     // 映像データはキーフレームから次のキーフレームの手前まで（GOP 単位）コピーする（B フレームがあっても壊れない）。
     // 実際に見せる範囲は編集リストで指定するので、区間の始まりと終わりはフレーム単位で正確になる
-    const pts = function (i) { return v.times[i] + (v.cts ? v.cts[i] / v.timescale : 0); };
-    const merged = [];
+    const pts = function (i) { return vt[i] + (vc ? vc[i] / v.timescale : 0); };
+    let merged = [];
     segments.slice().sort(function (x, y) { return x[0] - y[0]; }).forEach(function (seg) {
       const last = merged[merged.length - 1];
       if (last && seg[0] <= last[1]) last[1] = Math.max(last[1], seg[1]);
       else merged.push([seg[0], seg[1]]);
     });
+    if (pieces) {
+      const cuts = [];
+      [v, a].forEach(function (t) { if (t && t.map) t.map.forEach(function (e) { cuts.push(e.p); }); });
+      cuts.sort(function (x, y) { return x - y; });
+      const out = [];
+      merged.forEach(function (seg) {
+        let s = seg[0];
+        cuts.concat([seg[1]]).forEach(function (c) {
+          if (c > seg[1] || c - s < 0.02) return;   // 1 コマに満たない切れはしは次につなぐ
+          // 音声と映像で中身の時刻がどれだけ違うか（shift）を区間ごとに持つ
+          const r = rawTime(v, s + 1e-4) - 1e-4, shift = a ? rawTime(a, s + 1e-4) - 1e-4 - r : 0;
+          out.push([r, r + c - s, shift]);
+          s = c;
+        });
+      });
+      merged = out;
+    }
     const ranges = [];
     for (const seg of merged) {
-      let i0 = Math.max(0, firstGE(v.times, seg[0] + 1e-6) - 1);
+      let i0 = Math.max(0, firstGE(vt, seg[0] + 1e-6) - 1);
       while (i0 > 0 && ((v.sync && !v.sync[i0]) || pts(i0) > seg[0])) i0--;
-      let i1 = Math.min(v.count, firstGE(v.times, seg[1]));
+      let i1 = Math.min(v.count, firstGE(vt, seg[1]));
       if (v.sync) while (i1 < v.count && !v.sync[i1]) i1++;
       if (i1 <= i0) continue;
       const last = ranges[ranges.length - 1];
-      if (last && i0 <= last.i1) { last.i1 = Math.max(last.i1, i1); last.segs.push(seg); }
-      else ranges.push({ i0: i0, i1: i1, segs: [seg] });
+      if (!pieces && last && i0 <= last.i1) { last.i1 = Math.max(last.i1, i1); last.segs.push(seg); }
+      else ranges.push({ i0: i0, i1: i1, segs: [seg], shift: seg[2] || 0 });
     }
     if (!ranges.length) throw new Error('書き出す区間がありません');
 
@@ -485,7 +555,8 @@
       for (const i of idx) {
         out.sizes.push(src.sizes[i]);
         out.durs.push(src.durs[i]);
-        if (src.cts) out.cts.push(src.cts[i]);
+        const c = src.raw ? src.raw.cts : src.cts;
+        if (c) out.cts.push(c[i]);
         out.sync.push(src.sync ? src.sync[i] : 1);
         out.time += src.durs[i];
       }
@@ -505,7 +576,7 @@
       if (a) {
         const vStart = vo.time / v.timescale, aStart = ao.time / a.timescale;
         const vEnd = (vo.time + vDur) / v.timescale;
-        let j = firstGE(a.times, v.times[r.i0] + (aStart - vStart) - a.frameSec / 2);
+        let j = firstGE(at, vt[r.i0] + r.shift + (aStart - vStart) - a.frameSec / 2);
         let aOut = aStart;
         while (j < a.count && aOut < vEnd - a.frameSec / 2) { aIdx.push(j); aOut += a.durs[j] / a.timescale; j++; }
       }
@@ -513,10 +584,10 @@
       // 約1秒ごとに映像と音声を交互に並べる（再生時の読み込みを効率よくするため）
       let pv = 0, pa = 0;
       while (pv < vIdx.length || pa < aIdx.length) {
-        const tBlock = (pv < vIdx.length ? v.times[vIdx[pv]] : a.times[aIdx[pa]]) + 1.0;
+        const tBlock = (pv < vIdx.length ? vt[vIdx[pv]] : at[aIdx[pa]] - r.shift) + 1.0;
         const vb = [], ab = [];
-        while (pv < vIdx.length && v.times[vIdx[pv]] < tBlock) vb.push(vIdx[pv++]);
-        while (pa < aIdx.length && (a.times[aIdx[pa]] < tBlock || pv >= vIdx.length)) ab.push(aIdx[pa++]);
+        while (pv < vIdx.length && vt[vIdx[pv]] < tBlock) vb.push(vIdx[pv++]);
+        while (pa < aIdx.length && (at[aIdx[pa]] - r.shift < tBlock || pv >= vIdx.length)) ab.push(aIdx[pa++]);
         await writeBlock(vo, vb);
         await writeBlock(ao || newOut(v), ab);
         if (onProgress) onProgress(Math.min(1, doneBytes / totalBytes));
@@ -529,9 +600,9 @@
         const end = Math.min(seg[1], pts(lastI) + v.durs[lastI] / v.timescale);
         const dur = Math.round((end - start) * MOVIE_TIMESCALE);
         if (dur <= 0) continue;
-        vo.edits.push([dur, vOutStart + Math.round((start - v.times[r.i0]) * v.timescale)]);
+        vo.edits.push([dur, vOutStart + Math.round((start - vt[r.i0]) * v.timescale)]);
         if (ao && aIdx.length) {
-          ao.edits.push([dur, aOutStart + Math.max(0, Math.round((start - a.times[aIdx[0]]) * a.timescale))]);
+          ao.edits.push([dur, aOutStart + Math.max(0, Math.round((start + r.shift - at[aIdx[0]]) * a.timescale))]);
         }
       }
     }

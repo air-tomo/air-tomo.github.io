@@ -246,11 +246,15 @@
     if (cfg) {
       // 約30秒ずつ取り出してデコードする（長い動画でもメモリを使いすぎない）
       const per = Math.max(1, Math.round(30 / a.frameSec)), overlap = 8;
-      for (let i0 = 0; i0 < a.count; i0 += per) {
+      for (let i0 = 0, i1 = 0; i0 < a.count; i0 = i1) {
         if (state.cancelled) throw new Error('cancelled');
-        const i1 = Math.min(a.count, i0 + per), p0 = Math.max(0, i0 - overlap);
+        // つなぎ編集された動画: 見せない音は飛ばし、つなぎ目をまたがずに取り出す（またぐと、そこから先の時刻がずれる）
+        if (a.hidden && a.hidden[i0]) { i1 = i0 + 1; continue; }
+        i1 = Math.min(a.count, i0 + per);
+        if (a.hidden) for (let i = i0 + 1; i < i1; i++) if (a.hidden[i] || Math.abs(a.times[i] - a.times[i - 1] - a.durs[i - 1] / a.timescale) > 0.002) { i1 = i; break; }
+        const p0 = Math.max(0, i0 - overlap), lead = a.hidden ? (i0 - p0) * a.frameSec : a.times[i0] - a.times[p0];
         const pcm = await decodeAudio(await MP4.adts(state.reader, a, cfg, p0, i1));
-        Detect.accumulate(acc, pcm, Math.round(a.times[p0] * Detect.SR), Math.round((a.times[i0] - a.times[p0]) * Detect.SR));
+        Detect.accumulate(acc, pcm, Math.round((a.times[i0] - lead) * Detect.SR), Math.round(lead * Detect.SR));
         onProgress(i1 / a.count);
         if (i1 < a.count) liveCount(acc, a.times[i1 - 1]);
       }

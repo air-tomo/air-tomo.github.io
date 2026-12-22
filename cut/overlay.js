@@ -391,6 +391,7 @@
       if (ac) {
         const j0 = MP4.firstGE(a.times, seg.t0);
         for (let j = j0; j < a.count && a.times[j] < seg.t1; j++) {
+          if (a.hidden && a.hidden[j]) continue;
           const data = await reader.read(a.offsets[j], a.sizes[j]);
           const meta = firstAudio ? { decoderConfig: { codec: 'mp4a.40.' + (ac.profile + 1), numberOfChannels: ac.channels, sampleRate: SAMPLE_RATES[ac.freqIndex], description: audioDesc } } : undefined;
           muxer.addAudioChunkRaw(data, 'key', Math.round((base + a.times[j] - seg.t0) * 1e6), Math.round(a.durs[j] / a.timescale * 1e6), meta);
