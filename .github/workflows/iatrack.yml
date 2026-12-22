@@ -8,6 +8,9 @@ on:
       videos:
         description: '動画の一覧（JSON）'
         required: true
+      parts:
+        description: '何番目の 5 分を追うか'
+        default: '[0, 1, 2, 3]'
 
 permissions:
   contents: read
@@ -21,7 +24,7 @@ jobs:
       max-parallel: 20
       matrix:
         v: ${{ fromJSON(inputs.videos) }}
-        part: [0, 1, 2, 3]
+        part: ${{ fromJSON(inputs.parts) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
