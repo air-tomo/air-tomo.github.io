@@ -558,16 +558,25 @@
     // コートの 4 隅は 1920×1080 の座標
     if (state.fly) clips = Detect.withFlights(clips, state.fly, state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
     clips = nearServeClips(clips, hits, true) || clips;
-    const rally = rallySwitch(clips);
+    const faults = function (list) {   // 次のサーブが同じ足の位置から: 1st サーブのフォルト。外して一覧に残す（押せば戻せる）
+      return Detect.footFaults(list, state.arms).map(function (c) {
+        return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
+      });
+    };
+    let rally = rallySwitch(clips);
     if (rally) {
-      rally.forEach(function (c, i) { c.at = c.start; c.label = 'ポイント ' + (i + 1); c.detail = c.hits + ' 打'; });
-      return Object.assign({}, r, { clips: rally, count: rally.length, points: rally.map(function (c) { return { hits: c.hits, parts: [{ start: c.start, end: c.end, hits: c.hits }] }; }) });
+      rally = faults(rally);
+      const real = rally.filter(function (c) { return !c.fault; });
+      rally.forEach(function (c) { c.at = c.start; });
+      real.forEach(function (c, i) { c.label = 'ポイント ' + (i + 1); c.detail = c.hits + ' 打'; });
+      return Object.assign({}, r, { clips: rally, count: real.length, points: real.map(function (c) { return { hits: c.hits, parts: [{ start: c.start, end: c.end, hits: c.hits }] }; }) });
     }
     clips.forEach(function (c) {
       if (!c.fromServe) return;
       c.at = c.serve; c.label = 'ポイント（サーブから）'; c.detail = c.hits + ' 打・サーブ ' + Detect.fmt(c.serve);
     });
-    return Object.assign({}, r, { clips: clips, count: clips.length });
+    clips = faults(clips);
+    return Object.assign({}, r, { clips: clips, count: clips.filter(function (c) { return !c.fault; }).length });
   }
   // いつもの方法が合っていない動画だけ、手前のサーブと球の軌跡で作り直した区間を返す（合っていれば null）
   function nearServeClips(clips, hits, audio) {

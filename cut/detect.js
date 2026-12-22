@@ -879,6 +879,23 @@
     });
   }
 
+  // 低い位置: コートの推定に頼らず、足の横の位置（画面の割合）が次のサーブとほぼ同じなら 1st サーブのフォルト。
+  // ポイントごとに立つ側が入れ替わるので、ポイントの次は離れた位置から打つ。入れ替わりが見えない動画（離れた位置の組が 3 回未満）では使わない
+  const FOOT_SAME = 0.05, FOOT_APART = 0.1;
+  function footFaults(clips, arms) {
+    const S = (arms || []).filter(function (a) { return a[2] && a[3] > 0; });
+    let apart = 0;
+    for (let i = 1; i < S.length; i++) if (S[i][0] - S[i - 1][0] > 4 && S[i][0] - S[i - 1][0] < 60 && Math.abs(S[i][3] - S[i - 1][3]) > FOOT_APART) apart++;
+    if (!clips || apart < 3) return clips;
+    return clips.map(function (c) {
+      if (c.fault || c.end - c.start > 9) return c;
+      const m = S.filter(function (a) { return a[0] > c.start - 1 && a[0] < c.end - 1; });
+      if (!m.length || m[0][0] > c.start + 4.5) return c;
+      const a = m[m.length - 1], b = S.filter(function (q) { return q[0] > a[0] + 4 && q[0] > c.end - 1; })[0];
+      return b && b[0] - a[0] < SIDE_SEC && Math.abs(a[3] - b[3]) < FOOT_SAME ? Object.assign({}, c, { fault: true }) : c;
+    });
+  }
+
   // 試合前の打ち合いの終わり（秒）。動画の頭から 3 分以上、球が休みなく飛び続けていて、サーブで始まる区間がほとんど無いときだけ返す。
   // 頭の 3 分のうち球が飛んでいる割合（3 秒きざみ）: 打ち合い 2 本は 0.65・0.72、試合 17 本は 1 本を除いて 0.57 以下。
   // その 1 本（0.65）は、手前の選手のサーブが並んでいるので分かれる。無い・決められないときは 0
@@ -1007,7 +1024,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
