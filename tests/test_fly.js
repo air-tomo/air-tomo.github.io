@@ -87,5 +87,17 @@ check('same side again: first one is a fault', sr[0].fault === true && !sr[1].fa
 check('other side 12 s later: a short point is added', sr.some((c) => c.start === 159 && !c.fault), 'ok');
 const one = D.addNearServes([{ start: 99, end: 104 }, { start: 117, end: 125 }], sa.map((a) => [a[0], a[1], 1, R8, 0.92]), sf, court);
 check('all serves on one side: sides are not trusted', !one[0].fault, 'ok');
+// 9) ラリー中かを当てるモデル: いつもの区間が合っていない動画だけ切り替える
+const RM = require('../cut/rally_model.js');
+check('model size matches the features', RM.w.length === 55 && RM.mu.length === 55 && RM.sd.length === 55, RM.w.length);
+const rf = [], rh = [], rt = [];
+for (let t = 40; t < 560; t += 40) { rt.push(t); for (let j = 0; j < 7; j++) { rf.push(fl(t + j * 1.4)); rh.push(t + j * 1.4); } }
+const rsrc = { fly: rf, court: court, arms: rt.map((t) => [t - 0.5, t - 0.1, 1]), move: Array(1200).fill(0.05).map((v, i) => rt.some((t) => i / 2 >= t && i / 2 < t + 10) ? 0.4 : v), dur: 600, hits: rh, weak: rh };
+const rc = D.rallyClips([], rsrc, RM) || [];
+check('no clips at all: the model makes them', rc.length === rt.length && rc.every((c, i) => Math.abs(c.start - rt[i]) < 4 && c.end > rt[i] + 6 && c.end < rt[i] + 16), rc.length + ' / ' + rt.length);
+check('clips that agree are kept', D.rallyClips(rt.map((t) => ({ start: t - 1, end: t + 11 })), rsrc, RM) === null, 'そのまま');
+check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, rsrc, { fly: rf.slice(0, 4) }), RM) === null && D.rallyClips([], Object.assign({}, rsrc, { court: null }), RM) === null, 'そのまま');
+const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
+check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
 process.exit(bad ? 1 : 0);

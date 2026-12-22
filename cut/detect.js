@@ -902,10 +902,88 @@
     return t > 900 || dur - t < 240 ? 0 : t;   // 15 分より長い・残りがほとんど無いなら、試合前ではなく練習の動画。外さない
   }
 
+  // ===== 「今ラリー中か」を 1 秒ごとに当てる小さなモデル =====
+  // いつもの方法は規則を足してきたので、初めての会場・撮り方で外れやすい（打球音が入っていない動画では 1 本も切れない）。
+  // 飛んでいる球・打球音・サーブの手・手前の選手の動きをまとめて見るモデル（ロジスティック回帰、cut/rally_model.js）で区間を作り、
+  // いつもの方法とあまり重ならない動画だけ、そちらに切り替える。重なる動画は、始まりと終わりが正確ないつもの方法のまま
+  const RALLY_AGREE = 0.5;                 // 重なり（両方がラリーと言う秒数 ÷ どちらかが言う秒数）がこれより小さければ切り替える
+  const RALLY_SHIFT = [-5, -2, 2, 5];      // 前後のこの秒数ずらした所の手がかりも見る
+  // 1 秒ごとの手がかり。move は 0.5 秒ごとの手前の選手の動き（体の高さに対する割合、-1 は不明）
+  function rallyFeatures(F, hits, weak, arms, move, dur) {
+    const gs = F.map(function (f) { return f[0]; });
+    const ev = function (a, t, w) { let k = 0; for (let i = 0; i < a.length; i++) if (a[i] >= t - w && a[i] < t + w) k++; return k; };
+    const rate = function (a) { return Math.max(0.3, a.length / dur * 10); };
+    const rg = rate(gs), rh = rate(hits), rw = rate(weak), X = [];
+    for (let s = 0; s < dur; s++) {
+      const t = s + 0.5;
+      let cov = 0, m = 0, n = 0;
+      F.forEach(function (f) { cov += Math.max(0, Math.min(f[1], t + 3) - Math.max(f[0], t - 3)); });
+      for (let k = 2 * s; k < 2 * s + 2; k++) if (move && move[k] >= 0) { m += move[k]; n++; }
+      X.push([Math.sqrt(ev(gs, t, 1.5)), Math.sqrt(ev(gs, t, 4)), Math.sqrt(ev(gs, t, 8) / rg),
+        Math.sqrt(ev(hits, t, 1.5)), Math.sqrt(ev(hits, t, 4)), Math.sqrt(ev(hits, t, 8) / rh), Math.sqrt(ev(weak, t, 4) / rw),
+        cov / 6, n ? Math.min(m / n, 0.5) : 0,
+        arms.some(function (a) { return a[2] && a[0] > t - 3 && a[0] < t + 1; }) ? 1 : 0,
+        arms.some(function (a) { return a[2] && a[0] > t - 8 && a[0] < t - 2; }) ? 1 : 0]);
+    }
+    return X;
+  }
+  // 手がかり → ラリーの区間 [始まり, 終わり]。M = { w0, w: [55 個], mu, sd, bias, sw }
+  function rallySegments(X, M) {
+    const n = X.length, K = X[0] ? X[0].length : 0, lo = [];
+    for (let i = 0; i < n; i++) {
+      let z = M.w0 + M.bias;
+      [0].concat(RALLY_SHIFT).forEach(function (d, j) {
+        const x = X[i + d];
+        for (let k = 0; k < K; k++) { const q = j * K + k; z += M.w[q] * ((x ? x[k] : 0) - M.mu[q]) / M.sd[q]; }
+      });
+      lo.push(Math.max(-9.21, Math.min(9.21, z)));
+    }
+    if (!n) return [];
+    // 出入りに sw の手間賃をかけて、細切れにならない一番もっともらしい並びを選ぶ
+    let a = 0, b = lo[0] - M.sw; const back = [[0, 1]];
+    for (let i = 1; i < n; i++) {
+      const s0 = a >= b - M.sw ? 0 : 1, s1 = b >= a - M.sw ? 1 : 0;
+      const na = Math.max(a, b - M.sw), nb = Math.max(b, a - M.sw) + lo[i];
+      back.push([s0, s1]); a = na; b = nb;
+    }
+    let s = b > a ? 1 : 0; const on = new Array(n);
+    for (let i = n - 1; i >= 0; i--) { on[i] = s; s = back[i][s]; }
+    const out = [];
+    for (let i = 0; i < n; i++) if (on[i]) { let j = i; while (j < n && on[j]) j++; if (j - i >= 2) out.push([Math.max(0, i - 0.5), Math.min(n, j + 0.5)]); i = j; }
+    return out;
+  }
+  // すぐ後ろ（1 秒以内）に続く短い区間（4 秒以下）は、同じポイントが割れたもの。つなぐ
+  function joinShort(clips) {
+    const out = [];
+    (clips || []).forEach(function (c) {
+      const p = out[out.length - 1];
+      if (p && !p.fault && !c.fault && c.start - p.end <= 1 && Math.min(c.end - c.start, p.end - p.start) <= 4) {
+        out[out.length - 1] = Object.assign({}, p, { end: Math.max(p.end, c.end), hits: (p.hits || 0) + (c.hits || 0) });
+      } else out.push(c);
+    });
+    return out;
+  }
+  // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
+  function rallyClips(clips, src, M) {
+    if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
+    const F = courtFlights(src.fly, src.court);
+    if (F.length < src.dur / 60 * 3) return null;     // 球がほとんど見えていない動画では当てにならない
+    const S = rallySegments(rallyFeatures(F, src.hits, src.weak, src.arms || [], src.move, src.dur), M);
+    if (S.length < 3) return null;
+    let both = 0, any = 0;
+    for (let t = 0.5; t < src.dur; t++) {
+      const a = clips.some(function (c) { return !c.fault && t >= c.start && t <= c.end; }), b = S.some(function (c) { return t >= c[0] && t <= c[1]; });
+      if (a && b) both++;
+      if (a || b) any++;
+    }
+    if (any && both / any >= RALLY_AGREE) return null;
+    return S.map(function (c) { return { start: c[0], end: Math.min(src.dur, c[1]), hits: src.hits.filter(function (t) { return t >= c[0] && t <= c[1]; }).length, rally: true }; });
+  }
+
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

@@ -10,7 +10,7 @@ import CoreVideo
 /// をサーブとする。3 秒以内に続いたものは 1 回にまとめる。
 /// 公開の試合 1 本と自分たちの試合 4 本で、同じ決まり（別の姿勢推定モデル）がポイントの始まりの 41 本中 40 本を捉えた
 final class ServeScan {
-    struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool; let wrists: [(Double, Double)?] }
+    struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool; let wrists: [(Double, Double)?]; let midX: Double; let bottom: Double }
     var cancelled = false
     let fps: Double = 8
 
@@ -21,6 +21,9 @@ final class ServeScan {
 
     /// 手が頭より上に上がっていた間 [始まり, 終わり, 直前に足が止まっていたか(1/0), 足の x, 足の y]。足が見えなければ最後の 2 つは無い。0.6 秒以内の途切れはつなぐ（cut/detect.js byNearServes）
     var arms: [[Double]] = []
+
+    /// 0.5 秒ごとの、手前の選手の動き（体の高さに対する割合、-1 は不明）。cut/detect.js rallyClips がラリー中かを当てるのに使う
+    var move: [Double] = []
 
     func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
         let asset = AVURLAsset(url: url)
@@ -68,6 +71,7 @@ final class ServeScan {
         if let f = fly { flights = ServeScan.collect(f, flip: orient == .down) }
         arms = ServeScan.armsUp(frames, fps: fps, aspect: Double(W / max(H, 1)))
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
+        move = ServeScan.bodyMove(frames, aspect: Double(W / max(H, 1)))
         return ServeScan.serves(frames, fps: fps, aspect: Double(W / max(H, 1)))
     }
 
@@ -109,6 +113,7 @@ final class ServeScan {
             guard let top = ys.min(), let bottom = ys.max(), bottom > 0.46 else { continue }
             let height = bottom - top
             guard height > 0.05 else { continue }
+            let xs = pts.values.filter { $0.confidence >= 0.3 }.map { Double($0.location.x) }
             let heads = [VNHumanBodyPoseObservation.JointName.nose, .leftEye, .rightEye, .leftEar, .rightEar].compactMap { y($0) }
             let wrists = [VNHumanBodyPoseObservation.JointName.leftWrist, .rightWrist].compactMap { y($0) }
             var up = false
@@ -118,7 +123,7 @@ final class ServeScan {
             let fy = ay.isEmpty ? .nan : ay.reduce(0, +) / Double(ay.count)
             let wr: [(Double, Double)?] = [VNHumanBodyPoseObservation.JointName.leftWrist, .rightWrist].map { k in
                 if let a = x(k), let b = y(k) { return (a, b) } else { return nil } }
-            if best == nil || height > best!.h { best = Frame(t: t, h: height, footX: fx, footY: fy, up: up, wrists: wr) }
+            if best == nil || height > best!.h { best = Frame(t: t, h: height, footX: fx, footY: fy, up: up, wrists: wr, midX: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, bottom: bottom) }
         }
         return best
     }
@@ -162,6 +167,20 @@ final class ServeScan {
                 a.append((ys[ys.count / 2] * 10000).rounded() / 10000)
             }
             out.append(a)
+        }
+        return out
+    }
+
+    /// 4 コマ（0.5 秒）ごとの、体の真ん中の x と一番下の y の動き。x は横÷縦を掛けて高さにそろえる
+    static func bodyMove(_ F: [Frame?], aspect: Double) -> [Double] {
+        var out: [Double] = []
+        var i = 0
+        while i < F.count {
+            if i + 4 < F.count, let f = F[i], let g = F[i + 4] {
+                let dx = (f.midX - g.midX) * aspect, dy = f.bottom - g.bottom
+                out.append(((dx * dx + dy * dy).squareRoot() / ((f.h + g.h) / 2) * 1000).rounded() / 1000)
+            } else { out.append(-1) }
+            i += 4
         }
         return out
     }
