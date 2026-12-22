@@ -732,9 +732,46 @@
     // 短く終わって 12 秒以内に次のサーブ → 1st サーブのフォルト
     return S.filter(function (c, i) { return !(S[i + 1] && S[i + 1].serve - c.serve < 12 && c.last - c.serve < 3.5); });
   }
+  // 球が見えない動画（白い建物が背景など）用: 手前の選手のサーブと、そのあと続く打球音（間が 2.7 秒以内）で区切る。
+  // 12 秒以内に次のサーブがあれば 1st サーブのフォルト。いつもの区間が当てにならないときだけ使う。正解なしで見分ける:
+  //   ・サーブの直後に球が見えるのが 4 割未満で、打球音が聞こえるのは 8 割以上
+  //   ・いつもの区間が時間の 45% 以上を占める（ふつうの試合は 2〜4 割。ポイントの合間まで入っている）
+  //   ・始まりも終わりも合ういつもの区間が、サーブの半分未満
+  // 公開の試合（Randolph 対 Abington のダブルス。作り方を決めた動画）で 10 ポイント中 1 → 8。ほかの試合 19 本では切り替わらない
+  function byServeSound(clips, arms, F, hits) {
+    if (!clips.length || !hits || !hits.length) return null;
+    const near = function (a, list, at) { return list.some(function (x) { return at(x) > a[0] + 0.2 && at(x) < a[1] + 1.2; }); };
+    const seen = arms.filter(function (a) { return near(a, F, function (f) { return f[0] + 0.4; }); }).length / arms.length;
+    const heard = arms.filter(function (a) { return near(a, hits, function (t) { return t; }); }).length / arms.length;
+    if (seen >= 0.4 || heard < 0.8) return null;
+    let sum = 0, lo = Infinity, hi = 0;
+    clips.forEach(function (c) { sum += c.end - c.start; lo = Math.min(lo, c.start); hi = Math.max(hi, c.end); });
+    if (sum < 0.45 * (hi - lo)) return null;
+    let S = [];
+    arms.forEach(function (a) {
+      const l = S[S.length - 1];
+      if (l && (a[0] < l.serve + 2 || (a[0] < l.end - 1 && !(a[2] && a[0] - l.last > 1)))) return;
+      let e = a[1], n = 0;
+      for (let i = 0; i < hits.length; i++) {
+        if (hits[i] <= a[0] + 0.2) continue;
+        if (hits[i] > (n ? e + 2.7 : a[1] + 1.5)) break;
+        e = hits[i]; n++;
+      }
+      if (n) S.push({ start: Math.max(0, a[0] - 1), end: e + 1.8, serve: a[0], last: e, flights: n });
+    });
+    S = S.filter(function (c, i) { return !(S[i + 1] && S[i + 1].serve - c.serve < 12); });
+    const strong = S.filter(function (c) { return c.flights >= 3 && c.last - c.serve >= 2.5; });
+    if (strong.length < 6) return null;
+    const ok = strong.filter(function (c) {
+      return clips.some(function (b) { const d = c.serve - b.start; return d > -0.5 && d < 4 && Math.abs(b.end - c.end) < 4; });
+    }).length;
+    return ok / strong.length < 0.5 ? S : null;
+  }
   function byNearServes(clips, arms, fly, court, hits, audio) {
     if (!clips || !court || !arms || !arms.length) return null;
-    const F = courtFlights(fly, court), S = serveClips(arms, F);
+    const F = courtFlights(fly, court), Q = audio ? byServeSound(clips, arms, F, hits) : null;
+    if (Q) return mergeServes(clips, Q, F, hits);
+    const S = serveClips(arms, F);
     const strong = S.filter(function (c) { return c.flights >= 2 && c.last - c.serve >= 2.5; });
     if (strong.length < 8) return null;
     const seen = arms.filter(function (a) { return F.some(function (f) { return f[0] > a[0] - 0.2 && f[0] < a[1] + 1.2; }); }).length / arms.length;
@@ -749,13 +786,21 @@
       });
       if (!n || ok / n >= 0.55) return null;
     }
+    return mergeServes(clips, S, F, hits);
+  }
+  function mergeServes(clips, S, F, hits) {
     const out = S.map(function (c) {
       return { start: c.start, end: c.end, serve: c.serve, at: c.serve, fromServe: true, hits: (hits || []).filter(function (t) { return t >= c.start && t <= c.end; }).length };
     });
-    // 手前のサーブと重ならない区間（奥の選手のサーブなど）はそのまま残す
+    // 手前のサーブと重ならない区間（奥の選手のサーブなど）はそのまま残す。
+    // ただし 1 ゲームの間は同じ人がサーブするので、30 秒以内に続く手前のサーブにはさまれた区間に、もう 1 ポイント入る余地はない（フォルト・球出し）
     clips.forEach(function (b) {
       const m = S.filter(function (c) { return c.end > b.start && c.start < b.end; });
-      if (!m.length) { out.push(b); return; }
+      if (!m.length) {
+        const i = S.findIndex(function (c) { return c.start >= b.end; });
+        if (!(i > 0 && S[i].serve - S[i - 1].serve < 30)) out.push(b);
+        return;
+      }
       const s = m[0].start;
       if (s - b.start > 4 && F.filter(function (f) { return f[0] > b.start && f[1] < s; }).length >= 3) out.push(Object.assign({}, b, { end: s }));
     });

@@ -51,5 +51,15 @@ check('first-serve fault is dropped, far clip is kept', !!nw && !nw.some((c) => 
 check('good clips are left alone', D.byNearServes(good, arms, F2, court, [], false) === null, 'null');
 check('low camera: used whenever the ball is visible', !!D.byNearServes(good, arms, F2, court, [], true), 'ok');
 check('ball not visible: left alone', D.byNearServes(off, arms, F2.slice(0, 12), court, [], true) === null, 'null');
+// 5) 球が見えない動画: いつもの区間が長すぎて合わないときだけ、サーブと打球音の続きで区切る
+const snd = [], long = [];
+T2.forEach((t) => { for (let j = 0; j < 4; j++) snd.push(t + 0.7 + j * 2); long.push({ start: t - 9, end: t + 15, hits: 4 }); });
+const q = D.byNearServes(long, arms, [], court, snd, true);
+check('ball not visible, clips too long: rebuilt from serve + sound', !!q && q.length === 10 && T2.every((t, i) => Math.abs(q[i].start - (t - 1)) < 0.01 && Math.abs(q[i].end - (t + 8.5)) < 0.01), q && q.length);
+check('ball not visible, clips fine: left alone', D.byNearServes(good, arms, [], court, snd, true) === null, 'null');
+check('no sound after serves: left alone', D.byNearServes(long, arms, [], court, [31, 33], true) === null, 'null');
+const mid = { start: T2[0] + 12, end: T2[0] + 18, hits: 3 }, close = arms.map((a) => a.slice());
+const f3 = F2.concat([]); const nm = D.byNearServes(off.slice(1).concat([mid]), close.map((a) => [a[0] * 0.9, a[1] * 0.9, 1]), f3.map((f) => [f[0] * 0.9, f[1] * 0.9, f[2], f[3]]), court, [], true);
+check('clip squeezed between two serves of one game is dropped', !!nm && nm.indexOf(mid) < 0, nm && nm.length);
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
 process.exit(bad ? 1 : 0);
