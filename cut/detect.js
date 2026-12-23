@@ -1201,7 +1201,10 @@
       for (let s = Math.max(0, Math.floor(t) - 2); s <= t + 4 && s < z.length; s++) if (p < 0 || z[s] > z[p]) p = s;
       let r = 0;   // 5 秒以上構えていたら、らしさは低くてよい
       while (r < k && move[k - 1 - r] >= 0 && move[k - 1 - r] <= 0.12) r++;
-      if (p < 0 || z[p] < (r >= 10 ? -0.5 : 0.3) - (silent ? 1 : 0) || !F.some(function (f) { return f[0] > t - 2 && f[0] < t + 3; })) continue;
+      if (p < 0 || !F.some(function (f) { return f[0] > t - 2 && f[0] < t + 3; })) continue;
+      // 4.5 秒以上構えてから急に動いたら、らしさは -1.3 まででよい（動きが大きすぎるのは、別の人に移っただけ）
+      const jump = Math.max.apply(null, b), sharp = r >= 9 && jump >= 0.4 && jump < 3;
+      if (z[p] < Math.min(sharp ? -1.3 : 9, (r >= 10 ? -0.5 : 0.3) - (silent ? 1 : 0))) continue;
       const p0 = at(k - 5, k);
       if (!p0) continue;
       let again = false;
