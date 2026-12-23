@@ -999,6 +999,27 @@
     });
   }
 
+  /* 低い位置: 相手のサーブを待って手前の選手が構えている時間が長い区間は、動き出し（レシーブ）の 3 秒前から始める。
+     体が動くより前に腕だけで返すことがあるので、2 秒前だとサーブが切れる。
+     区間の頭から 3.5 秒以上ずっと見えていて動かず（0.5 秒に体の高さの 0.2 倍未満）、手前のサーブも無いときだけ。
+     低い位置 12 本で、いらない場面 -12 秒、プレーは削れない */
+  function startsAtMove(clips, move, arms, hits) {
+    if (!clips || !move) return clips;
+    return clips.map(function (c) {
+      if (c.fault) return c;
+      for (let k = Math.ceil(c.start * 2); k < c.end * 2 - 4; k++) {
+        if (!(move[k] >= 0)) return c;
+        if (move[k] < 0.2) continue;
+        if (!(move[k + 1] >= 0.2 || move[k + 2] >= 0.2 || move[k] >= 0.4)) return c;   // 一瞬だけ動いた
+        if (k / 2 - c.start < 3.5 || (arms || []).some(function (a) { return a[2] && a[0] > c.start - 1 && a[0] < k / 2; })) return c;
+        const o = Object.assign({}, c, { start: k / 2 - 3 });
+        if (hits) o.hits = hits.filter(function (t) { return t >= o.start && t <= c.end; }).length;
+        return o;
+      }
+      return c;
+    });
+  }
+
   // 試合前の打ち合いの終わり（秒）。動画の頭から 3 分以上、球が休みなく飛び続けていて、サーブで始まる区間がほとんど無いときだけ返す。
   // 頭の 3 分のうち球が飛んでいる割合（3 秒きざみ）: 打ち合い 2 本は 0.65・0.72、試合 17 本は 1 本を除いて 0.57 以下。
   // その 1 本（0.65）は、手前の選手のサーブが並んでいるので分かれる。無い・決められないときは 0
@@ -1293,7 +1314,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

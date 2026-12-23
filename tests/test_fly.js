@@ -167,6 +167,11 @@ check('low camera: the point ends when the player walks up to the net and stays,
 const nev = D.endsAtNet([{ start: 2, end: 14 }], ns((t) => t >= 9), nc, [3, 6, 10, 11, 12, 13, 13.8])[0].end;
 check('low camera: volleys at the net are not cut', nev === 14, nev);
 check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\.courtPx\) list = Detect\.endsAtNet\(/.test(app), 'cut/app.js');
+// 構えて待つ（7 秒まで）→ 動き出す
+const sm = (t, v) => Array.from({ length: 60 }, (_, k) => (k / 2 >= t ? 0.5 : v)), sc = [{ start: 1, end: 14 }];
+const smr = [D.startsAtMove(sc, sm(7, 0.05), [], [2, 6, 8]), D.startsAtMove(sc, sm(3, 0.05), []), D.startsAtMove(sc, sm(7, -1), []), D.startsAtMove(sc, sm(7, 0.05), [[2, 2.4, 1]])].map((c) => c[0].start + '/' + c[0].hits).join(' ');
+check('low camera: waiting for the serve is cut to 3 s before the return, not when unseen or serving', smr === '4/2 1/undefined 1/undefined 1/undefined', smr);
+check('app cuts the wait only for a low camera', /if \(lowCam\(\)\) list = Detect\.startsAtMove\(/.test(app), 'cut/app.js');
 const f2 = D.footFaults(fc.filter((c, i) => i !== 3), ft, true);
 check('low camera: the second serve after a fault is always kept', f2[2].fault && f2[3].start === 80.5 && !f2[3].fault, f2.map((c) => c.start + (c.fault ? 'F' : '')).join(' '));
 // 構える（0〜10 秒）→ 動く → 構え直す（15 秒〜）。同じ所ならフォルト、反対側・次の区間が無い・手前のサーブなら残す
