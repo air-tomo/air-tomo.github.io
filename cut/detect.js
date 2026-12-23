@@ -951,16 +951,20 @@
     return X;
   }
   // 手がかり → ラリーの区間 [始まり, 終わり]。M = { w0, w: [55 個], mu, sd, bias, sw }
-  function rallySegments(X, M) {
-    const n = X.length, K = X[0] ? X[0].length : 0, lo = [];
-    for (let i = 0; i < n; i++) {
+  // 1 秒ごとの「ラリー中らしさ」（対数オッズ）
+  function rallyScores(X, M) {
+    const K = X[0] ? X[0].length : 0;
+    return X.map(function (_, i) {
       let z = M.w0 + M.bias;
       [0].concat(RALLY_SHIFT).forEach(function (d, j) {
         const x = X[i + d];
         for (let k = 0; k < K; k++) { const q = j * K + k; z += M.w[q] * ((x ? x[k] : 0) - M.mu[q]) / M.sd[q]; }
       });
-      lo.push(Math.max(-9.21, Math.min(9.21, z)));
-    }
+      return Math.max(-9.21, Math.min(9.21, z));
+    });
+  }
+  function rallySegments(X, M) {
+    const lo = rallyScores(X, M), n = lo.length;
     if (!n) return [];
     // 出入りに sw の手間賃をかけて、細切れにならない一番もっともらしい並びを選ぶ
     let a = 0, b = lo[0] - M.sw; const back = [[0, 1]];
@@ -1070,12 +1074,55 @@
     flush();
     return out;
   }
+  // 手前の選手が見えないうちに 5 秒以内途切れ、その間に打球音がある所は、同じラリー。つなぐ
+  function joinHidden(clips, hits, move) {
+    const out = [];
+    clips.forEach(function (c) {
+      const p = out[out.length - 1];
+      if (p && c.start - p.end <= 5) {
+        let hid = 0, n = 0;
+        for (let s = Math.floor(p.end); s < c.start; s++) { n++; if (!(move[2 * s] >= 0) && !(move[2 * s + 1] >= 0)) hid++; }
+        if ((!n || hid / n >= 0.5) && hits.filter(function (t) { return t > p.end - 1 && t < c.start + 1; }).length >= 2) { p.end = Math.max(p.end, c.end); return; }
+      }
+      out.push(Object.assign({}, c));
+    });
+    return out;
+  }
+  /* 30 秒以上なにも切り出していない所は、間にポイントがあった見込みが高い。らしさが一番高い所が 1.5 以上で球も飛んでいれば足す。
+     基準を 1 に下げると、足した 9 か所のうち本物は 2 つだけ */
+  function fillGaps(clips, X, F, M, dur) {
+    const z = rallyScores(X, M), out = clips.slice();
+    const go = function (a, b, depth) {
+      if (b - a < 30 || depth > 3) return;
+      let p = -1;
+      for (let s = Math.ceil(a) + 6; s < b - 6 && s < z.length; s++) if (p < 0 || z[s] > z[p]) p = s;
+      if (p < 0 || z[p] < 1.5) return;
+      let l = p, r = p;
+      while (l - 1 > a + 2 && z[l - 1] >= z[p] - 1.5) l--;
+      while (r + 1 < b - 2 && z[r + 1] >= z[p] - 1.5) r++;
+      const pad = r - l + 2 < 3 ? 1 : 0, c = { start: l - 0.5 - pad, end: r + 1.5 + pad };
+      if (!F.some(function (f) { return f[0] >= c.start - 1 && f[0] <= c.end + 1; })) return;
+      out.push(c); go(a, c.start, depth + 1); go(c.end, b, depth + 1);
+    };
+    for (let i = 0; i <= clips.length; i++) go(i ? clips[i - 1].end : 0, i < clips.length ? clips[i].start : dur, 0);
+    return out.sort(function (a, b) { return a.start - b.start; });
+  }
+  // 長い区間の途中で手前の選手が足を止めてサーブしていたら、そこから次のポイント
+  function splitAtServe(clips, arms) {
+    const out = [];
+    clips.forEach(function (c) {
+      let s = c.start;
+      arms.forEach(function (a) { if (a[2] && a[0] - s >= 12 && c.end - a[0] >= 4) { out.push({ start: s, end: a[0] - 3 }); s = a[0] - 1.5; } });
+      out.push({ start: s, end: c.end });
+    });
+    return out;
+  }
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
   function rallyClips(clips, src, M) {
     if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
     const F = courtFlights(src.fly, src.court);
     if (F.length < src.dur / 60 * 3) return null;     // 球がほとんど見えていない動画では当てにならない
-    const S = rallySegments(rallyFeatures(F, src.hits, src.weak, src.arms || [], src.move, src.dur), M);
+    const X = rallyFeatures(F, src.hits, src.weak, src.arms || [], src.move, src.dur), S = rallySegments(X, M);
     if (S.length < 3) return null;
     let both = 0, any = 0;
     for (let t = 0.5; t < src.dur; t++) {
@@ -1090,7 +1137,9 @@
     // モデルが取りこぼした短いポイント: 手前のサーブのすぐ後に球が飛んでいて、次のサーブがすぐ来ない所を足す（初めての公開試合 10 本・140 区間で 97→99）
     const more = addNearServes(R, (src.arms || []).map(function (a) { return a.slice(0, 3); }), src.fly, src.court)
       .filter(function (c) { return !c.fault && !R.some(function (r) { return r.end > c.start && r.start < c.end; }); });
-    return R.concat(more).sort(function (a, b) { return a.start - b.start; }).map(function (c) {
+    let all = R.concat(more).sort(function (a, b) { return a.start - b.start; });
+    if (src.low) all = splitAtServe(fillGaps(joinHidden(all, src.hits, src.move), X, F, M, src.dur), src.arms || []);
+    return all.map(function (c) {
       return { start: c.start, end: Math.min(src.dur, c.end), hits: src.hits.filter(function (t) { return t >= c.start && t <= c.end; }).length, rally: true };
     });
   }
@@ -1098,7 +1147,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

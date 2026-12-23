@@ -124,6 +124,14 @@ const hr = [[run(9, 1.4), hid], [run(9, 1.4), seen], [run(9, 0.95), hid], [run(5
 check('low camera: steady hits while the player is out of the picture are a rally', hr === '1 0 0 0', hr);
 const wh = [[hid, [[16, 16.4]]], [seen, [[16, 16.4]]], [hid, []]].map((q) => D.startsWhileHidden([{ start: 20, end: 30 }], [13, 15, 18, 21, 23], q[1], q[0])[0].start.toFixed(1)).join(' ');
 check('low camera: a rally that began while the player was out of the picture starts earlier', wh === '12.2 20.0 20.0', wh);
+const two = () => [{ start: 5, end: 12 }, { start: 16, end: 24 }], jh = [[[12, 14], hid], [[12, 14], seen], [[], hid]].map((q) => D.joinHidden(two(), q[0], q[1]).length).join(' ');
+check('low camera: a rally cut while the player is out of the picture is joined', jh === '1 2 2', jh);
+const ss = D.splitAtServe([{ start: 10, end: 60 }], [[14, 14.4, 1], [30, 30.4, 0], [40, 40.4, 1]]).map((c) => c.start + '-' + c.end).join(' ');
+check('low camera: a serve deep inside a long clip starts the next point', ss === '10-37 38.5-60', ss);
+const GM = { w0: 0, bias: 0, w: Array(55).fill(0), mu: Array(55).fill(0), sd: Array(55).fill(1) }; GM.w[0] = 1;
+const gz = (v) => Array.from({ length: 60 }, (_, i) => [i >= 28 && i < 32 ? v : -3].concat(Array(10).fill(0))), gf = [[29, 29.5]];
+const gg = [D.fillGaps([], gz(2), gf, GM, 60), D.fillGaps([], gz(1), gf, GM, 60), D.fillGaps([], gz(2), [], GM, 60), D.fillGaps([{ start: 0, end: 22 }, { start: 38, end: 60 }], gz(2), gf, GM, 60)].map((c) => c.length).join(' ');
+check('low camera: a likely point in a long empty stretch is added', gg === '1 0 0 2', gg);
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
