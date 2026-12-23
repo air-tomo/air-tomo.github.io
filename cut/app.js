@@ -573,17 +573,17 @@
     if (state.fly) clips = Detect.withFlights(clips, state.fly, state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
     clips = nearServeClips(clips, hits, true) || clips;
     const faults = function (list) {   // 次のサーブが同じ足の位置から: 1st サーブのフォルト。外して一覧に残す（押せば戻せる）
-      list = Detect.footFaults(list, state.arms, lowCam());
-      if (lowCam()) list = Detect.returnFaults(list, state.arms, state.move, state.spots);
-      if (lowCam()) list = Detect.startsAtFarServe(list, state.far, hits, state.arms);   // 相手のサーブに始まりを合わせる
-      if (lowCam()) list = Detect.startsAtMove(list, state.move, state.arms, hits);   // 構えて待っている時間を切る
-      if (lowCam()) list = Detect.endsAtRhythm(list, hits, weak, state.arms);   // 静かな動画: 長いラリーが途中で切れないように
+      list = Detect.footFaults(list, armsNow(), lowCam());
+      if (lowCam()) list = Detect.returnFaults(list, armsNow(), state.move, state.spots);
+      if (lowCam()) list = Detect.startsAtFarServe(list, state.far, hits, armsNow());   // 相手のサーブに始まりを合わせる
+      if (lowCam()) list = Detect.startsAtMove(list, state.move, armsNow(), hits);   // 構えて待っている時間を切る
+      if (lowCam()) list = Detect.endsAtRhythm(list, hits, weak, armsNow());   // 静かな動画: 長いラリーが途中で切れないように
       if (lowCam() && state.courtPx) list = Detect.endsAtNet(list, state.spots, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits);   // ネットへボールを取りに行く場面を切る
       return list.map(function (c) {
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
       });
     };
-    const lone = function (list) { return lowCam() ? Detect.loneServes(list, state.arms, Detect.detectHits(state.prep, 7, 0.3).times, state.prep.duration) : list; };
+    const lone = function (list) { return lowCam() ? Detect.loneServes(list, armsNow(), Detect.detectHits(state.prep, 7, 0.3).times, state.prep.duration) : list; };
     let rally = rallySwitch(clips);
     if (rally) {
       rally = lone(rally);
@@ -604,13 +604,17 @@
   // いつもの方法が合っていない動画だけ、手前のサーブと球の軌跡で作り直した区間を返す（合っていれば null）
   function nearServeClips(clips, hits, audio) {
     if (!state.arms || !state.fly || !state.courtPx) return null;
-    return Detect.byNearServes(clips, state.arms, state.fly, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits, audio);
+    return Detect.byNearServes(clips, armsNow(), state.fly, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits, audio);
   }
   // いつもの区間が、ラリー中かを当てるモデルとあまり重ならない動画（初めての会場・音が入っていない動画など）は、モデルの区間に切り替える
+  // 高い位置の動画は、トスの前に足を動かす人のサーブも拾う
+  function armsNow() {
+    return lowCam() || !state.courtPx ? state.arms : Detect.longServes(state.arms, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
+  }
   function rallySwitch(clips) {
     if (!state.arms || !state.fly || !state.move || !state.courtPx || typeof RallyModel === 'undefined') return null;
     return Detect.rallyClips(clips, { low: lowCam(),
-      fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: state.arms, move: state.move, spots: state.spots, dur: state.prep.duration,
+      fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: armsNow(), move: state.move, spots: state.spots, dur: state.prep.duration,
       hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times }, RallyModel);
   }
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
@@ -627,7 +631,7 @@
     // 切り替えないときは、取りこぼした手前のサーブだけを足す（足した所に重なる「フォルト？」の区間は置き換える）
     let list = byServe || src;
     if (!byServe && !state.courtLow && state.arms && state.fly && state.courtPx) {
-      const real = Detect.addNearServes(src.filter(function (c) { return !c.fault; }), state.arms, state.fly, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
+      const real = Detect.addNearServes(src.filter(function (c) { return !c.fault; }), armsNow(), state.fly, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
       list = real.concat(src.filter(function (c) { return c.fault && !real.some(function (r) { return r.end > c.start && r.start < c.end; }); }))
         .sort(function (a, b) { return a.start - b.start; });
     }
@@ -690,7 +694,7 @@
     });
     // 動画の頭から続く打ち合い（サーブで始まらない）
     if (state.mode !== 'tennis' || !state.arms || !state.fly || !state.courtPx) return;
-    const end = Detect.warmupEnd(state.clips, state.arms, state.fly, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), state.prep.duration);
+    const end = Detect.warmupEnd(state.clips, armsNow(), state.fly, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), state.prep.duration);
     if (end) state.clips.forEach(function (c) {
       if (!c.fault && c.end <= end) { c.on = false; c.practice = true; c.practiceKind = 'ラリー練習（ウォームアップ）'; }
     });

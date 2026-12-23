@@ -842,6 +842,28 @@
       return again ? Object.assign({}, c, { fault: true }) : c;
     }), S, sc);
   }
+  // 腕上げの S（上げる前に 2 秒ほど足が止まっていた）は、トスの前に足を動かす人のサーブで付かない。
+  // 高い位置の動画では足の場所が正確に分かるので、ベースラインのすぐ後ろで LONG_ARM 秒以上腕を上げていればサーブとみなす
+  const LONG_ARM = 0.9;
+  function longServes(arms, court) {
+    if (!arms || !court) return arms;
+    const n = court[0], r = court[1], fr = court[2], fl = court[3], W = 10.97, L = 23.77;
+    // コート（m）→ 画面 の射影。足の点を戻すため、逆行列で画面 → コートにする
+    const dx1 = r[0] - fr[0], dx2 = fl[0] - fr[0], sx = n[0] - r[0] + fr[0] - fl[0];
+    const dy1 = r[1] - fr[1], dy2 = fl[1] - fr[1], sy = n[1] - r[1] + fr[1] - fl[1];
+    const d = dx1 * dy2 - dx2 * dy1;
+    if (Math.abs(d) < 1e-12) return arms;
+    const g = (sx * dy2 - dx2 * sy) / d, h = (dx1 * sy - sx * dy1) / d;
+    const a = r[0] - n[0] + g * r[0], b = fl[0] - n[0] + h * fl[0], c = n[0];
+    const e = r[1] - n[1] + g * r[1], f = fl[1] - n[1] + h * fl[1], k = n[1];
+    return arms.map(function (q) {
+      if (q[2] || q.length < 5 || !(q[1] - q[0] >= LONG_ARM) || !(q[3] >= 0) || !(q[4] >= 0)) return q;
+      const x = q[3], y = q[4];
+      const u = (f - k * h) * x + (c * h - b) * y + (b * k - c * f), v = (k * g - e) * x + (a - c * g) * y + (c * e - a * k), w = (e * h - f * g) * x + (b * g - a * h) * y + (a * f - b * e);
+      const X = (u / w - 0.5) * W, Y = v / w * L;
+      return Math.abs(X) < 4.6 && Y > -1.2 && Y < 0.2 ? [q[0], q[1], 1].concat(q.slice(3)) : q;
+    });
+  }
   // 手前のベースラインで、足がセンターマークのどちら側か（-1 左・1 右・0 分からない）。a: [始まり, 終わり, 足が止まっていたか, 足 x, 足 y]
   // court: 手前左・手前右・奥右・奥左（画面の割合）。両サイドラインの交わる点から足を通る線を引き、ベースラインの真ん中と比べる
   function serveSide(a, court) {
@@ -1382,7 +1404,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

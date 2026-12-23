@@ -196,5 +196,11 @@ const rfr = [rfa(rq, [], rsp(0.52)), rfa(rq, [], rsp(1.2)), rfa(rq.slice(0, 1), 
 check('low camera: receiver lines up again at the same spot = first-serve fault', rfr === 'F- -- - -- --', rfr);
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
+// 高い位置: ベースラインのすぐ後ろで長く腕を上げていれば、足が止まっていなくてもサーブ。コートの中や短い腕上げは変えない
+{
+  const hc = [[0.1, 0.8], [0.9, 0.8], [0.6, 0.35], [0.4, 0.35]];
+  const ls = D.longServes([[10, 11.2, 0, 0.6, 0.805], [30, 30.4, 0, 0.6, 0.805], [50, 51.2, 0, 0.6, 0.5], [70, 71, 0], [90, 90.2, 1, 0.6, 0.5]], hc).map((a) => a[2]);
+  if (ls.join() !== '1,0,0,0,1') throw new Error('longServes ' + ls.join());
+}
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
 process.exit(bad ? 1 : 0);
