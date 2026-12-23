@@ -14,6 +14,8 @@ final class FarServeScan {
     var cancelled = false
     /// 見たコマの数と、奥の選手の体の向きが取れたコマの数
     var looked = 0, seen = 0
+    /// 確かめる用: 1 コマごとの様子を書き出す（nil なら何もしない）
+    var trace: ((String) -> Void)? = nil
     private let ctx = CIContext(options: [.cacheIntermediates: false])
 
     /// court: コートの 4 隅（手前左・手前右・奥右・奥左の x, y。画面に対する割合、上が 0）
@@ -113,6 +115,9 @@ final class FarServeScan {
             let heads = [all.nose, all.leftEye, all.rightEye, all.leftEar, all.rightEar, all.neck].compactMap { p($0) }.map { Double($0.y) }
             let wrists = [all.leftWrist, all.rightWrist].compactMap { p($0) }.map { Double($0.y) }
             let ys = pts.keys.compactMap { p($0) }.map { Double($0.y) }
+            if let tr = trace {
+                tr(String(format: "%.2f h%.0f ", t, h) + [all.nose, all.neck, all.leftWrist, all.rightWrist, all.leftElbow, all.rightElbow, all.leftAnkle, all.root].map { k in pts[k].map { String(format: "%.2f/%.2f", 1 - Double($0.location.y), $0.confidence) } ?? "-" }.joined(separator: " "))
+            }
             guard let hd = heads.min(), let wr = wrists.min(), let top = ys.min(), let bot = ys.max(), bot - top > bh else { continue }
             let an = [all.leftAnkle, all.rightAnkle].compactMap { p($0) }
             let fx = an.isEmpty ? Double.nan : an.map { Double($0.x) }.reduce(0, +) / Double(an.count)
