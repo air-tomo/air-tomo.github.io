@@ -63,7 +63,7 @@ final class FarServeScan {
                     if k % 2 == 0, let b = person(im, area, H: H, xl: xl, xr: xr, fy: fy, ph: ph, last: t - boxT <= 1.5 ? box : nil) { box = b; boxT = t }
                     k += 1
                     if let tr = trace, let b = box { tr(String(format: "%.2f 枠 %.0f,%.0f %.0fx%.0f 古さ %.2f", t, b.minX, b.minY, b.width, b.height, t - boxT)) }
-                    if let b = box, t - boxT <= 0.6, let f = pose(im, b, H: H, ph: ph, t: t) { seen += 1; F.append(f) } else { F.append(nil) }
+                    if let b = box, t - boxT <= 1.5, let f = pose(im, b, H: H, ph: ph, t: t) { seen += 1; F.append(f) } else { F.append(nil) }
                 }
             }
             out += FarServeScan.arms(F, fps: fps, H: H)
@@ -93,7 +93,8 @@ final class FarServeScan {
             let h = Double(r.height), foot = Double(r.maxY), x = Double(r.midX), m = 0.2 * (xr - xl)
             guard abs(foot - fy) < 0.9 * ph, h > 0.55 * ph, h < 1.9 * ph, x > xl - m, x < xr + m else { continue }
             var s = -(foot - fy) / ph
-            if let l = last { s += min(3, abs(x - Double(l.midX)) / ph) }
+            // 腕を上げると見失いやすい。離れた別の人には移らず、直前の枠をしばらく使う（呼ぶ側で 1.5 秒まで）
+            if let l = last { let d = abs(x - Double(l.midX)) / ph; if d > 1 { continue }; s += d }
             if s < bs { bs = s; best = r }
         }
         return best
