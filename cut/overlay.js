@@ -705,9 +705,11 @@
     const k = 1920 / w;
     const corners = O.CORNERS.map(function (c) { const p = O.apply(best.H, c[0], c[1]); return [p[0] * k, p[1] * k]; });
     // 低い位置かどうかは、見つけ方ではなくカメラの高さで決める（公開試合: 2.9 m 未満は、低い位置用の手順の方が 187 か所中 152 → 169 と良い）
-    return { score: best.score, low: !!best.low || O.cameraHeight(corners) < LOWCAM, corners: corners };
+    // 低い位置用の探し方で見つかっても、高さが 3.5 m 以上なら高い位置（公開試合 m06: 高さ 4.4 m で、高い位置用の手順なら 8 か所中 3 → 5）
+    return { score: best.score, low: O.isLow(corners, best.low), corners: corners };
   }
   const LOWCAM = 2.7;
+  O.isLow = function (corners, lowSearch) { return O.cameraHeight(corners) < (lowSearch ? 3.5 : LOWCAM); };
   // カメラの高さ（m）: 手前のベースラインから地平線（サイドラインの交点）までの画素数 ÷ ベースラインの 1 m の画素数。4 隅は 手前左・手前右・奥右・奥左
   O.cameraHeight = function (c) {
     const s1 = (c[3][1] - c[0][1]) / (c[3][0] - c[0][0]), s2 = (c[2][1] - c[1][1]) / (c[2][0] - c[1][0]);

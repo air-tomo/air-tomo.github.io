@@ -88,6 +88,9 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   check('auto court from a tilted low camera', err < 60 && r.low, r ? 'err ' + err.toFixed(0) + 'px low ' + r.low : 'null');
   const h = O.cameraHeight(truth);
   check('camera height from the corners', h > 1.5 && h < 2.2, h.toFixed(2) + ' m');
+  // 高さ 4.4 m（公開試合と同じくらい）のコートは、低い位置用の探し方で見つかっても「高い」。3 m なら見つけ方しだい
+  const at = (hc) => [[-D, 0], [D, 0], [D, L], [-D, L]].map((q) => [960 + 1400 * q[0] / (q[1] + 8), 300 + 1400 * hc / (q[1] + 8)]);
+  check('a high camera is not low even if found by the low search', !O.isLow(at(4.4), true) && O.isLow(at(3), true) && !O.isLow(at(3), false) && O.isLow(at(1.8), false), O.cameraHeight(at(4.4)).toFixed(2) + ' m');
 }
 // 地面近く（高さ 0.85 m、ベースラインの 6 m 後ろ）から撮ったコート: サイドラインもほぼ横に寝て、奥の半面は数画素に潰れる。
 // 手前は砂で一面に白い点がある（クレー・砂入り人工芝）。ネットの白帯も描く
