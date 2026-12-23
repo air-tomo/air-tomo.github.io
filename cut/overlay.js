@@ -516,7 +516,9 @@
    */
   const NEARL = [[-D, 0, D, 0], [-D, 0, -D, L / 2], [D, 0, D, L / 2], [-S, 0, -S, L / 2], [S, 0, S, L / 2], [-S, L / 2 - SV, S, L / 2 - SV], [0, L / 2 - SV, 0, L / 2]];
   const NEG = [[S + 0.2, L / 2 - SV, D - 0.2, L / 2 - SV], [-D + 0.2, L / 2 - SV, -S - 0.2, L / 2 - SV], [0, 0.6, 0, L / 2 - SV - 0.6],
-    [-D, -0.5, -D, -3], [D, -0.5, D, -3], [-S, -0.5, -S, -3], [S, -0.5, S, -3]];
+    [-D, -0.5, -D, -3], [D, -0.5, D, -3], [-S, -0.5, -S, -3], [S, -0.5, S, -3],
+    // 手前のベースラインが、コートの角より外へ続いている（柱などの縦の線をサイドラインと取り違えた）
+    [-D - 0.3, 0, -D - 2.5, 0], [D + 0.3, 0, D + 2.5, 0]];
   function contrast(H, m, w, h, l) {
     const hit = function (x, y) { return (m[y * w + x] || m[(y - 1) * w + x] || m[(y + 1) * w + x] || m[y * w + x - 1] || m[y * w + x + 1]) ? 1 : 0; };
     const a = O.apply(H, l[0], l[1]), b = O.apply(H, l[2], l[3]);
@@ -641,7 +643,8 @@
     const lines = hough(m, w, h, 24);
     // 横向き（|傾き| < 約 20°）と、それ以外（サイドライン）
     const horiz = lines.filter(function (l) { return Math.abs(l.theta - Math.PI / 2) < 0.35; });
-    const side = lines.filter(function (l) { return Math.abs(l.theta - Math.PI / 2) >= 0.35; });
+    // カメラが少し傾くと手前のサイドラインが 20° より寝るので、14° から先はサイドラインの候補にも入れる
+    const side = lines.filter(function (l) { return Math.abs(l.theta - Math.PI / 2) >= 0.25; });
     let best = null;
     // ha: 奥の横線、hb: 手前の横線、sides: サイドラインの候補。点数は「コート全体」と「手前半分」の線の重なりの平均
     const tryPair = function (ha, hb, sides) {
@@ -700,8 +703,18 @@
     }
     if (!best || best.score < 0.5) return best ? { score: best.score, corners: null } : null;
     const k = 1920 / w;
-    return { score: best.score, low: !!best.low, corners: O.CORNERS.map(function (c) { const p = O.apply(best.H, c[0], c[1]); return [p[0] * k, p[1] * k]; }) };
+    const corners = O.CORNERS.map(function (c) { const p = O.apply(best.H, c[0], c[1]); return [p[0] * k, p[1] * k]; });
+    // 低い位置かどうかは、見つけ方ではなくカメラの高さで決める（公開試合: 2.9 m 未満は、低い位置用の手順の方が 187 か所中 152 → 169 と良い）
+    return { score: best.score, low: !!best.low || O.cameraHeight(corners) < LOWCAM, corners: corners };
   }
+  const LOWCAM = 2.7;
+  // カメラの高さ（m）: 手前のベースラインから地平線（サイドラインの交点）までの画素数 ÷ ベースラインの 1 m の画素数。4 隅は 手前左・手前右・奥右・奥左
+  O.cameraHeight = function (c) {
+    const s1 = (c[3][1] - c[0][1]) / (c[3][0] - c[0][0]), s2 = (c[2][1] - c[1][1]) / (c[2][0] - c[1][0]);
+    const x = (c[1][1] - c[0][1] + s1 * c[0][0] - s2 * c[1][0]) / (s1 - s2), y = c[0][1] + s1 * (x - c[0][0]);
+    const h = ((c[0][1] + c[1][1]) / 2 - y) / (Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]) / (2 * D));
+    return h > 0 ? h : Infinity;
+  };
 
   O.autoCourt = autoCourt;
   O.whiteMask = whiteMask;

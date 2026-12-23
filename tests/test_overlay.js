@@ -70,6 +70,25 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const far = r && r.corners ? Math.max(...[2, 3].map((i) => Math.hypot(r.corners[i][0] - truth[i][0], r.corners[i][1] - truth[i][1]))) : Infinity;
   check('auto court from a low camera (far half hidden)', near < 40 && far < 160, r ? 'score ' + r.score.toFixed(2) + ' near err ' + near.toFixed(0) + 'px, far ' + far.toFixed(0) + 'px' : 'null');
 }
+// カメラが少し傾いて、手前の左のサイドラインが 20° より寝る（公開試合の実例の 4 隅）。照明の柱も立っている
+{
+  const W = 480, Hh = 270, k = 1920 / W, L = 23.77, D = 5.485, S = 4.115, SV = 6.40;
+  const truth = [[42, 918], [2130, 980], [1352, 680], [898, 682]];
+  const Hc = O.homography(O.CORNERS, truth.map((p) => [p[0] / k, p[1] / k]));
+  const img = new Uint8ClampedArray(W * Hh * 4);
+  for (let i = 0; i < W * Hh; i++) { img[i * 4] = 50; img[i * 4 + 1] = 90; img[i * 4 + 2] = 150; img[i * 4 + 3] = 255; }
+  const dot = (x, y) => { if (x >= 0 && y >= 0 && x < W && y < Hh) { const i = (y * W + x) * 4; img[i] = img[i + 1] = img[i + 2] = 235; } };
+  for (const l of [[-D, 0, D, 0], [-D, 0, -D, L], [D, 0, D, L], [-S, 0, -S, L], [S, 0, S, L], [-S, L / 2 - SV, S, L / 2 - SV], [0, L / 2 - SV, 0, L / 2]]) for (let j = 0; j <= 2000; j++) {
+    const p = O.apply(Hc, l[0] + (l[2] - l[0]) * j / 2000, l[1] + (l[3] - l[1]) * j / 2000);
+    dot(Math.round(p[0]), Math.round(p[1]));
+  }
+  for (let y = 20; y < 170; y++) { dot(229, y); dot(230, y); }
+  const r = O.autoCourt(img, W, Hh);
+  const err = r && r.corners ? Math.max(...r.corners.map((c, i) => Math.hypot(c[0] - truth[i][0], c[1] - truth[i][1]))) : Infinity;
+  check('auto court from a tilted low camera', err < 60 && r.low, r ? 'err ' + err.toFixed(0) + 'px low ' + r.low : 'null');
+  const h = O.cameraHeight(truth);
+  check('camera height from the corners', h > 1.5 && h < 2.2, h.toFixed(2) + ' m');
+}
 // 地面近く（高さ 0.85 m、ベースラインの 6 m 後ろ）から撮ったコート: サイドラインもほぼ横に寝て、奥の半面は数画素に潰れる。
 // 手前は砂で一面に白い点がある（クレー・砂入り人工芝）。ネットの白帯も描く
 {
