@@ -559,7 +559,9 @@
     if (state.fly) clips = Detect.withFlights(clips, state.fly, state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
     clips = nearServeClips(clips, hits, true) || clips;
     const faults = function (list) {   // 次のサーブが同じ足の位置から: 1st サーブのフォルト。外して一覧に残す（押せば戻せる）
-      return Detect.footFaults(list, state.arms).map(function (c) {
+      list = Detect.footFaults(list, state.arms, lowCam());
+      if (lowCam()) list = Detect.returnFaults(list, state.arms, state.move, state.spots);
+      return list.map(function (c) {
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
       });
     };

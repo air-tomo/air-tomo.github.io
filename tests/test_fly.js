@@ -138,6 +138,11 @@ const rsp = (x) => Array.from({ length: 80 }, (_, k) => [k < 20 ? 0.5 : x, 0.8, 
 const rgo = (sp, f, c) => D.addReturns(c || [], Array(40).fill(1), f, rmv, sp).length;
 const rr = [rgo(rsp(1.2), [[11, 11.4]]), rgo(rsp(0.52), [[11, 11.4]]), rgo(rsp(1.2), []), rgo(rsp(1.2), [[11, 11.4]], [{ start: 9, end: 14 }])].join(' ');
 check('low camera: a return after standing ready is a point, unless the player lines up again at the same spot (fault)', rr === '1 0 0 1', rr);
+// 構える（0〜10 秒）→ 動く → 構え直す（15 秒〜）。同じ所ならフォルト、反対側・次の区間が無い・手前のサーブなら残す
+const rq = [{ start: 9, end: 14 }, { start: 22, end: 30 }];
+const rfa = (c, a, sp) => D.returnFaults(c, a, rmv, sp).map((x) => (x.fault ? 'F' : '-')).join('');
+const rfr = [rfa(rq, [], rsp(0.52)), rfa(rq, [], rsp(1.2)), rfa(rq.slice(0, 1), [], rsp(0.52)), rfa(rq, [[10, 10.4, 1, 0.5, 0.8]], rsp(0.52)), rfa(rq, [], null)].join(' ');
+check('low camera: receiver lines up again at the same spot = first-serve fault', rfr === 'F- -- - -- --', rfr);
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');

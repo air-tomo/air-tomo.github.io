@@ -882,17 +882,44 @@
   // 低い位置: コートの推定に頼らず、足の横の位置（画面の割合）が次のサーブとほぼ同じなら 1st サーブのフォルト。
   // ポイントごとに立つ側が入れ替わるので、ポイントの次は離れた位置から打つ。入れ替わりが見えない動画（離れた位置の組が 3 回未満）では使わない
   const FOOT_SAME = 0.05, FOOT_APART = 0.1;
-  function footFaults(clips, arms) {
+  // low（低い位置）では、立つ側が替わるのを 1 回見ていれば使う。3 回要ると、10 分に数回しか手前のサーブが無い動画（ダブルスなど）で働かない
+  function footFaults(clips, arms, low) {
     const S = (arms || []).filter(function (a) { return a[2] && a[3] > 0; });
     let apart = 0;
     for (let i = 1; i < S.length; i++) if (S[i][0] - S[i - 1][0] > 4 && S[i][0] - S[i - 1][0] < 60 && Math.abs(S[i][3] - S[i - 1][3]) > FOOT_APART) apart++;
-    if (!clips || apart < 3) return clips;
+    if (!clips || apart < (low ? 1 : 3)) return clips;
     return clips.map(function (c) {
       if (c.fault || c.end - c.start > 9) return c;
       const m = S.filter(function (a) { return a[0] > c.start - 1 && a[0] < c.end - 1; });
       if (!m.length || m[0][0] > c.start + 4.5) return c;
       const a = m[m.length - 1], b = S.filter(function (q) { return q[0] > a[0] + 4 && q[0] > c.end - 1; })[0];
       return b && b[0] - a[0] < SIDE_SEC && Math.abs(a[3] - b[3]) < FOOT_SAME ? Object.assign({}, c, { fault: true }) : c;
+    });
+  }
+
+  /* 低い位置: 相手（奥）の 1st サーブのフォルト。手前の選手が構えていた所と同じ所で、12 秒以内にまた構えたら、前の短い区間（9 秒以下）はフォルト。
+     レシーブの左右はポイントごとに替わるので、同じ側で続けて構えるのはサーブの打ち直しのときだけ。手前がサーブした区間は footFaults で見る */
+  function returnFaults(clips, arms, move, spots) {
+    if (!clips || !move || !spots) return clips;
+    const mid = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+    const ready = function (k) {   // 1.5 秒足を止めている所の [x, y, 体の高さ]
+      const w = move.slice(k, k + 3);
+      if (w.length < 3 || w.some(function (x) { return !(x >= 0) || x > 0.1; })) return null;
+      const p = spots.slice(k, k + 3).filter(function (q) { return q && q[2] > 0; });
+      return p.length ? [0, 1, 2].map(function (i) { return mid(p.map(function (q) { return q[i]; })); }) : null;
+    };
+    return clips.map(function (c) {
+      if (c.fault || c.end - c.start > 9 || (arms || []).some(function (a) { return a[2] && a[0] > c.start - 1 && a[0] < c.end; })) return c;
+      // 打ち直しなら 25 秒以内に次の区間がある。無ければ、ポイントのあと同じ所で立ち止まっただけ
+      if (!clips.some(function (n) { return n.start > c.end && n.start - c.start < SIDE_SEC; })) return c;
+      let p0 = null;
+      for (let k = Math.max(0, Math.round((c.start - 3) * 2)); k <= (c.start + 3) * 2; k++) p0 = ready(k) || p0;
+      if (!p0) return c;
+      for (let k = Math.max(0, Math.round((c.end - 1) * 2)); k < (c.end + 12) * 2; k++) {
+        const q = ready(k);
+        if (q && Math.hypot(q[0] - p0[0], q[1] - p0[1]) < 0.6 * p0[2]) return Object.assign({}, c, { fault: true });
+      }
+      return c;
     });
   }
 
@@ -1182,7 +1209,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
