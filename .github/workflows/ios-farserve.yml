@@ -1,15 +1,15 @@
 # 奥の選手のサーブ検出（apps/cut-app/ios/App/App/FarServeScan.swift）を GitHub の Mac で動かして確かめる。手動実行のみ。
 # 公開の試合（Internet Archive の高校の試合・フル HD）の一部を取ってきて、見つけた時刻だけを出す。動画は残さない。
-# 目で確かめた奥のサーブ（600 秒からの秒）: 198.5 222.5 239.8。別の姿勢推定モデル（RTMPose）では 199.0 222.6 239.5
+# 目で確かめた奥のサーブ（790 秒からの秒）: 8.5 32.5 49.8。別の姿勢推定モデル（RTMPose）では 9.0 32.6 49.5
 name: ios-farserve
 on:
   workflow_dispatch:
     inputs:
       url: { description: '動画の URL', default: 'https://archive.org/download/acamma-Mashpee_Falcons_vs_Abington_Green_Wave_Varsity_Tennis_May_21_2024/Mashpee_Falcons_vs_Abington_Green_Wave_Varsity_Tennis_May_21_2024.HD.mov' }
-      t0: { description: '開始秒', default: '600' }
-      len: { description: '長さ（秒）', default: '420' }
+      t0: { description: '開始秒', default: '790' }
+      len: { description: '長さ（秒）', default: '60' }
       court: { description: 'コートの 4 隅', default: '-0.2572,0.6889,1.2464,0.6889,0.6538,0.3034,0.3476,0.3034' }
-      windows: { description: '見る区間', default: '0-420' }
+      windows: { description: '見る区間', default: '0-60' }
       runner: { description: 'Mac の種類（混んでいたら macos-15）', default: 'macos-15-intel' }
 permissions:
   contents: read
@@ -23,7 +23,8 @@ jobs:
         run: swiftc -O apps/cut-app/ios/App/App/FarServeScan.swift tests/native/farserves/main.swift -o "$RUNNER_TEMP/far"
       - name: Get the clip
         run: |
-          which ffmpeg || brew install ffmpeg
-          ffmpeg -nostdin -v error -y -ss ${{ inputs.t0 }} -t ${{ inputs.len }} -i "${{ inputs.url }}" -an -c:v libx264 -preset veryfast -crf 20 "$RUNNER_TEMP/w.mp4"
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" install -q imageio-ffmpeg   # brew の ffmpeg は Intel 機だと 40 分以上かかる
+          F=$("$RUNNER_TEMP/v/bin/python" -c 'import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())')
+          "$F" -nostdin -v error -y -ss ${{ inputs.t0 }} -t ${{ inputs.len }} -i "${{ inputs.url }}" -an -c:v libx264 -preset veryfast -crf 20 "$RUNNER_TEMP/w.mp4"
       - name: Scan
         run: '"$RUNNER_TEMP/far" "$RUNNER_TEMP/w.mp4" "${{ inputs.court }}" "${{ inputs.windows }}"'
