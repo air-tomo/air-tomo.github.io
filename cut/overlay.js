@@ -708,6 +708,140 @@
     // 低い位置用の探し方で見つかっても、高さが 3.5 m 以上なら高い位置（公開試合 m06: 高さ 4.4 m で、高い位置用の手順なら 8 か所中 3 → 5）
     return { score: best.score, low: O.isLow(corners, best.low), corners: corners };
   }
+  /*
+   * コートの角・斜め後ろから撮ったコート。手前のベースラインもサイドラインも大きく傾き、片方のサイドラインが内側へ倒れて写るので、
+   * autoCourt の「ベースラインはほぼ水平・サイドラインは両側からすぼまる」では見つからない。autoCourt がどの場面でも見つけられなかったときだけ使う。
+   * 直線 2 本（横の線）× 2 本（縦の線）に図の線を当て、普通のカメラで撮れる形（焦点距離・左右の傾き・高さ・手前と奥）だけを残し、
+   * 線ごとの「線の上 − 少しずらした所」の白線の割合で選ぶ
+   */
+  const FULL = MODEL.slice(0, 6).concat([MODEL[6], MODEL[7], [0, L / 2 - SV, 0, L / 2], [0, L / 2, 0, L / 2 + SV]]);
+  function plausible(H, w, h) {
+    // 主点を画面の中央、画素は正方形とする
+    const cx = w / 2, cy = h / 2;
+    const x1 = H[0] - cx * H[6], y1 = H[3] - cy * H[6], z1 = H[6], x2 = H[1] - cx * H[7], y2 = H[4] - cy * H[7], z2 = H[7];
+    if (Math.abs(z1 * z2) < 1e-12) return null;
+    const f2 = -(x1 * x2 + y1 * y2) / (z1 * z2);
+    if (!(f2 > 0.16 * w * w && f2 < 2.6 * w * w)) return null;
+    const n1 = (x1 * x1 + y1 * y1) / f2 + z1 * z1, n2 = (x2 * x2 + y2 * y2) / f2 + z2 * z2;
+    if (!(Math.abs(Math.log(n1 / n2)) < 0.45)) return null;
+    // 地平線の傾き（消失点 2 つを結ぶ線）
+    const ax = x1 / z1, ay = y1 / z1, bx = x2 / z2, by = y2 / z2;
+    if (Math.abs(ax - bx) < 1 || Math.abs((ay - by) / (ax - bx)) > 0.12) return null;
+    // カメラの位置（コートの座標）: H = K [r1 r2 t]、C = -R^T t
+    const f = Math.sqrt(f2), sc = 1 / Math.sqrt((n1 + n2) / 2);
+    const r1 = [x1 / f * sc, y1 / f * sc, z1 * sc], r2 = [x2 / f * sc, y2 / f * sc, z2 * sc];
+    const t = [(H[2] - cx * H[8]) / f * sc, (H[5] - cy * H[8]) / f * sc, H[8] * sc];
+    const r3 = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
+    const dot = function (a) { return -(a[0] * t[0] + a[1] * t[1] + a[2] * t[2]); };
+    return { x: dot(r1), y: dot(r2), z: Math.abs(dot(r3)), up: r3[1] * (dot(r3) > 0 ? 1 : -1) };
+  }
+  // 影の中の白線も拾い（明るさの下限を下げ、周りとの比で見る）、木や柵のように細かい模様が密集した所を消す
+  function shadeMask(rgba, w, h) {
+    const Y = new Float32Array(w * h), m = new Uint8Array(w * h), I = new Int32Array((w + 1) * (h + 1));
+    for (let i = 0; i < w * h; i++) Y[i] = Math.min(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x, v = Y[i];
+      if (v < 45) continue;
+      const hx = Math.max(Y[i - 2], Y[i + 2]), vy = Math.max(Y[i - 2 * w], Y[i + 2 * w]), b = Math.min(hx, vy);
+      if (v - b > Math.max(8, 0.13 * v)) m[i] = 1;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0, r = 0; x < w; x++) { r += m[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + r; }
+    const R = 7, out = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!m[y * w + x]) continue;
+      const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+      const c = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
+      if (c < 0.27 * (x1 - x0) * (y1 - y0)) out[y * w + x] = 1;
+    }
+    return out;
+  }
+  function obliqueCourt(rgba, w, h, mask) {
+    const m = mask || shadeMask(rgba, w, h), lines = hough(m, w, h, 26);
+    // 短い線にも票が入るように、線どうしの向きは問わない（縦横の分け方は下の形の条件で決まる）
+    let best = null;
+    const N = lines.length, slope = function (l) { return Math.cos(l.theta) / (Math.sin(l.theta) || 1e-9); };
+    const on = function (x, y) { x = Math.round(x); y = Math.round(y); return x >= 1 && y >= 1 && x < w - 1 && y < h - 1 ? (m[y * w + x] || m[y * w + x + 1] || m[y * w + x - 1] || m[(y + 1) * w + x] || m[(y - 1) * w + x] ? 1 : 0) : -1; };
+    const PROBE = []; FULL.slice(0, 7).concat([FULL[8]]).forEach(function (l) { for (let k = 1; k < 8; k++) PROBE.push([l[0] + (l[2] - l[0]) * k / 8, l[1] + (l[3] - l[1]) * k / 8]); });
+    const cand = [];
+    for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {                    // 横の線: a が手前、b が奥
+      if (a === b || Math.abs(slope(lines[a])) > 0.9 || Math.abs(slope(lines[b])) > 0.9) continue;
+      for (let c = 0; c < N; c++) for (let d = 0; d < N; d++) {                  // 縦の線: c が左、d が右
+        if (c === d || c === a || c === b || d === a || d === b) continue;
+        const p0 = meet(lines[a], lines[c]), p1 = meet(lines[a], lines[d]), p2 = meet(lines[b], lines[d]), p3 = meet(lines[b], lines[c]);
+        if (!p0 || !p1 || !p2 || !p3) continue;
+        const P = [p0, p1, p2, p3];
+        if (P.some(function (p) { return Math.abs(p[0]) > 2.5 * w || Math.abs(p[1]) > 2.5 * h; })) continue;
+        if (p0[0] >= p1[0] - 5 || p3[0] >= p2[0] - 5 || p0[1] <= p3[1] + 3 || p1[1] <= p2[1] + 3) continue;
+        // 凸で同じ回り
+        let ok = true;
+        for (let k = 0; k < 4 && ok; k++) { const u = P[k], v = P[(k + 1) % 4], q = P[(k + 2) % 4]; ok = (v[0] - u[0]) * (q[1] - v[1]) - (v[1] - u[1]) * (q[0] - v[0]) < -20; }
+        if (!ok) continue;
+        const U = O.homography([[0, 0], [1, 0], [1, 1], [0, 1]], P);
+        if (!U) continue;
+        for (let i = 0; i < 3; i++) for (let j = i + 1; j < 4; j++) for (let p = 0; p < 3; p++) for (let q = p + 1; q < 4; q++) {
+          if (VL[q] - VL[p] < 2) continue;
+          const sx = 1 / (VL[q] - VL[p]), sy = 1 / (HL[j] - HL[i]), tx = -VL[p] * sx, ty = -HL[i] * sy;
+          const H = [U[0] * sx, U[1] * sy, U[0] * tx + U[1] * ty + U[2], U[3] * sx, U[4] * sy, U[3] * tx + U[4] * ty + U[5], U[6] * sx, U[7] * sy, U[6] * tx + U[7] * ty + U[8]];
+          const cam = plausible(H, w, h);
+          // カメラは手前のベースラインの後ろ 0〜20 m、横は 20 m まで、高さ 0.7〜12 m
+          if (!cam || !(cam.z > 0.7 && cam.z < 12 && cam.y < 1 && cam.y > -20 && Math.abs(cam.x) < 20)) continue;
+          let hit = 0, n = 0;
+          for (let k = 0; k < PROBE.length; k++) { const e = O.apply(H, PROBE[k][0], PROBE[k][1]), o = on(e[0], e[1]); if (o >= 0) { n++; hit += o; } }
+          if (n < 24 || hit < 0.55 * n) continue;
+          cand.push({ s: hit / n * Math.min(1, n / 40), H: H, cam: cam });
+        }
+      }
+    }
+    cand.sort(function (x, y) { return y.s - x.s; });
+    cand.slice(0, 400).forEach(function (c) {
+      const sc = obliqueScore(c.H, m, w, h);
+      if (!best || sc > best.score) best = { score: sc, H: c.H, cam: c.cam };
+    });
+    if (!best) return null;
+    const k = 1920 / w, corners = O.CORNERS.map(function (c) { const p = O.apply(best.H, c[0], c[1]); return [p[0] * k, p[1] * k]; });
+    return { score: best.score, corners: best.score >= OBLIQUE_MIN ? corners : null, all: corners, cam: best.cam, low: O.isLow(corners, true), oblique: true };
+  }
+  // 見直しに使う点数（7 場面の中央値）。0.64 でピックルボールの線に引っかかった取り違えがあり、正しいものは 0.79 以上だった
+  const OBLIQUE_MIN = 0.7, OBLIQUE_GAIN = 0.15;
+  /*
+   * autoCourt の結果 best（無ければ null）を、同じ場面 frames（RGBA）で見直す。斜め用の探し方で見つけたコートが、
+   * 場面の中央値で OBLIQUE_MIN 以上白線に合い、今のコートよりはっきり良いときだけ差し替える
+   */
+  function betterCourt(frames, w, h, best) {
+    const mid = function (a) { a.sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+    const F = frames.filter(function (d) { return d; }).map(function (d) { return shadeMask(d, w, h); });
+    if (!F.length) return best;
+    const fit = function (corners) {
+      const H = O.homography(O.CORNERS, corners.map(function (p) { return [p[0] * w / 1920, p[1] * w / 1920]; }));
+      return H ? mid(F.map(function (m) { return obliqueScore(H, m, w, h); })) : 0;
+    };
+    const now = best && best.corners ? fit(best.corners) : 0;
+    if (now > 1 - OBLIQUE_GAIN) return best;
+    let top = null;
+    for (let i = 0; i < F.length; i++) {
+      const r = obliqueCourt(null, w, h, F[i]);
+      if (!r || r.score < OBLIQUE_MIN) continue;
+      const s = fit(r.corners);
+      if (!top || s > top.score) top = { score: s, corners: r.corners, low: O.isLow(r.corners, false), oblique: true };
+    }
+    return top && top.score >= OBLIQUE_MIN && top.score >= now + OBLIQUE_GAIN ? top : best;
+  }
+  function obliqueScore(H, m, w, h) {
+    let total = 0, wt = 0;
+    for (let i = 0; i < NEARL.length; i++) {
+      const r = contrast(H, m, w, h, NEARL[i]), g = Math.min(1, (r ? r.n : 0) / (0.12 * w));
+      if ((i === 0 || i === 5) && !(r && r.n >= 0.12 * w && r.c >= 0.25)) return 0;
+      if (!r || r.n < 6) continue;
+      total += r.c * g; wt += g;
+    }
+    if (wt < 4) return 0;
+    for (let i = 0; i < NEG.length; i++) {
+      const r = contrast(H, m, w, h, NEG[i]);
+      if (r && r.n >= 4) total -= Math.max(0, r.c) * Math.min(1, r.n / 10) * 0.7;
+    }
+    return total / wt;
+  }
+
   const LOWCAM = 2.7;
   O.isLow = function (corners, lowSearch) { return O.cameraHeight(corners) < (lowSearch ? 3.5 : LOWCAM); };
   // カメラの高さ（m）: 手前のベースラインから地平線（サイドラインの交点）までの画素数 ÷ ベースラインの 1 m の画素数。4 隅は 手前左・手前右・奥右・奥左
@@ -719,5 +853,6 @@
   };
 
   O.autoCourt = autoCourt;
-  O.whiteMask = whiteMask;
+  O.obliqueCourt = obliqueCourt;
+  O.betterCourt = betterCourt;
 })(typeof self !== 'undefined' ? self : this);

@@ -1531,16 +1531,18 @@
     video.pause();
     const cv = document.createElement('canvas'); cv.width = 480; cv.height = 270;
     const g = cv.getContext('2d', { willReadFrequently: true });
-    let best = null;
+    let best = null; const seen = [];
     for (const t of times) {
       await seekTo(video, t);
       if (video.readyState < 2) continue;
       g.drawImage(video, 0, 0, 480, 270);
-      const r = Overlay.autoCourt(g.getImageData(0, 0, 480, 270).data, 480, 270);
+      const d = g.getImageData(0, 0, 480, 270).data, r = Overlay.autoCourt(d, 480, 270);
+      seen.push(d);
       if (r && r.corners && (!best || r.score > best.score)) best = r;
       if (best && best.score > 0.8) break;
       await new Promise(function (ok) { setTimeout(ok, 0); });
     }
+    best = Overlay.betterCourt(seen, 480, 270, best);
     return best ? best.corners : null;
   }
 

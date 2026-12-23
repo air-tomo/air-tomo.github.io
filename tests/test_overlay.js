@@ -126,5 +126,23 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   try { O.drawFrame(ctx, 1.0, { track: [[0.9, 100, 100], [0.95, 110, 105], [1.0, 120, 110]], bounces: [] }, null, 1, 1920, 1080); } catch (e) { ok = false; }
   check('draw without a court (track only)', ok && calls.includes('stroke') && !calls.includes('roundRect'), calls.length + ' calls');
 }
+// コートの角の後ろから斜めに撮った動画: ふつうの探し方では見つからず、見直し（betterCourt）で見つかる。正しいコートは差し替えない
+{
+  const W = 480, Hh = 270, k = 1920 / W, truth = [[4, 798], [1026, 1192], [1712, 636], [1158, 578]];
+  const Hc = O.homography(O.CORNERS, truth.map((p) => [p[0] / k, p[1] / k])), img = new Uint8ClampedArray(W * Hh * 4);
+  for (let i = 0; i < W * Hh; i++) { img[i * 4] = 50; img[i * 4 + 1] = 90; img[i * 4 + 2] = 110; img[i * 4 + 3] = 255; }
+  const L = 23.77, D = 5.485, S = 4.115, SV = 6.40;
+  for (const l of [[-D, 0, D, 0], [-D, L, D, L], [-D, 0, -D, L], [D, 0, D, L], [-S, 0, -S, L], [S, 0, S, L], [-S, L / 2 - SV, S, L / 2 - SV], [-S, L / 2 + SV, S, L / 2 + SV], [0, L / 2 - SV, 0, L / 2 + SV]]) for (let j = 0; j <= 2000; j++) {
+    const p = O.apply(Hc, l[0] + (l[2] - l[0]) * j / 2000, l[1] + (l[3] - l[1]) * j / 2000), x = Math.round(p[0]), y = Math.round(p[1]);
+    if (x >= 0 && y >= 0 && x < W && y < Hh) { const i = (y * W + x) * 4; img[i] = img[i + 1] = img[i + 2] = 235; }
+  }
+  const a = O.autoCourt(img, W, Hh), r = O.betterCourt([img, img, img], W, Hh, null);
+  const err = r && r.corners ? Math.max(...r.corners.map((c, i) => Math.hypot(c[0] - truth[i][0], c[1] - truth[i][1]))) : Infinity;
+  check('court filmed from behind the corner', !(a && a.corners) && err < 60, r ? 'score ' + r.score.toFixed(2) + ' err ' + err.toFixed(0) + 'px' : 'null');
+  const good = { score: 0.9, corners: truth };
+  check('a good court is kept', O.betterCourt([img], W, Hh, good) === good, 'kept');
+  const plain = new Uint8ClampedArray(W * Hh * 4).fill(90);
+  check('no court in the picture: none', O.betterCourt([plain], W, Hh, null) === null, 'null');
+}
 console.log('test_overlay:', fails.length ? 'NG ' + fails.join(', ') : 'OK');
 process.exit(fails.length ? 1 : 0);

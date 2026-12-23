@@ -500,16 +500,18 @@
       let corners = opts.corners || null;
       if (!corners && root.Overlay && root.Overlay.autoCourt) {
         const c2 = mk(480, 270), g2 = c2.getContext('2d', { willReadFrequently: true });
-        let best = null;
+        let best = null; const seen = [];
         sink = function (f) {
           g2.drawImage(f, 0, 0, 480, 270);
-          const r = root.Overlay.autoCourt(g2.getImageData(0, 0, 480, 270).data, 480, 270);
+          const d = g2.getImageData(0, 0, 480, 270).data, r = root.Overlay.autoCourt(d, 480, 270);
+          seen.push(d);
           if (r && r.corners && (!best || r.score > best.score)) best = r;
         };
         for (let k = 0; k < 7; k++) {
           await decodeKey(keys[Math.floor(keys.length * (0.1 + 0.8 * k / 6))]);
           if (opts.onProgress) opts.onProgress(0.02 * k / 6);
         }
+        if (root.Overlay.betterCourt) best = root.Overlay.betterCourt(seen, 480, 270, best);   // 斜めから撮った動画・ずれたコートの見直し
         corners = best && best.corners;
         if (corners && opts.onCourt) opts.onCourt(corners, !!best.low);
       }
@@ -584,6 +586,7 @@
           const r = root.Overlay.autoCourt(d, 480, 270);
           if (r && r.corners && (!best || r.score > best.score)) best = r;
         });
+        if (root.Overlay.betterCourt) best = root.Overlay.betterCourt(fr, 480, 270, best);   // 斜めから撮った動画・ずれたコートの見直し
         corners = best && best.corners;
         if (corners && opts.onCourt) opts.onCourt(corners, !!best.low);
       }
