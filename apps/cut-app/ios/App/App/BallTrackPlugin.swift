@@ -16,7 +16,8 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "render", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "frames", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "serves", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "serves", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "farServes", returnType: CAPPluginReturnPromise)
     ]
     private var renderer: OverlayRenderer?
     private let queue = DispatchQueue(label: "balltrack", qos: .userInitiated)
@@ -100,8 +101,35 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
     }
     private var serveScan: ServeScan?
 
+    /// 奥の選手のサーブを、渡された区間だけで探す（FarServeScan.swift）。
+    ///   BallTrack.farServes({ path, windows: [[a, b]...], court: [[x, y] ×4] }) → { far: [[始まり, 終わり, コマ数, 直前の足の動き, 足の x, 体の高さ]...], looked, seen }
+    @objc func farServes(_ call: CAPPluginCall) {
+        func rows(_ k: String) -> [[Double]] {
+            (call.getArray(k) ?? []).compactMap { ($0 as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } }
+        }
+        guard let path = call.getString("path") else { call.reject("path がありません"); return }
+        let windows = rows("windows"), court = rows("court")
+        guard court.count == 4, court.allSatisfy({ $0.count == 2 }) else { call.reject("court がありません"); return }
+        let url = path.hasPrefix("file:") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
+        queue.async {
+            let s = FarServeScan()
+            self.farScan = s
+            do {
+                let r = try s.scan(url: url, windows: windows, court: court)
+                self.farScan = nil
+                if s.cancelled { call.reject("cancelled", "CANCELLED"); return }
+                call.resolve(["far": r, "looked": s.looked, "seen": s.seen])
+            } catch {
+                self.farScan = nil
+                call.reject("奥のサーブを探せませんでした: " + error.localizedDescription)
+            }
+        }
+    }
+    private var farScan: FarServeScan?
+
     @objc func cancel(_ call: CAPPluginCall) {
         serveScan?.cancelled = true
+        farScan?.cancelled = true
         current?.cancelled = true
         renderer?.cancel()
         call.resolve()

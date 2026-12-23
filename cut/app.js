@@ -323,7 +323,7 @@
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
       state.courtPx = null; state.courtLow = false;
-      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null;
+      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.far = null;
       state.cutKind = 'points';
       if (tennisVideo) {
         band(0.3, 0.6);
@@ -488,7 +488,7 @@
   // iPhone アプリ: 手前の選手のサーブと飛んでいる球を探す（ServeScan.swift）。低い位置は打球音の区間を直し（Detect.withServes）、
   // いつもの方法が合っていない動画は、サーブと球の軌跡で区間を作り直す（Detect.byNearServes）
   async function scanServes(onProgress) {
-    state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null;
+    state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.far = null;
     if (state.mode !== 'tennis' || !(lowCam() || state.courtPx) || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
     const sub = await NativeBall.addListener('progress', function (e) { onProgress(e.p, 'サーブを探しています'); });
     try {
@@ -497,8 +497,22 @@
       state.serves = r.t || [];
       state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null; state.arms = r.arms || null; state.move = r.move || null; state.spots = r.spots ? r.spots.map(function (p) { return p.length === 3 ? p : null; }) : null;
       console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length, fly: (state.fly || []).length }));
+      await scanFar();
     } catch (e) { console.warn('serves', e); }
     finally { sub.remove(); }
+  }
+  // 低い位置: 奥の選手のサーブを、元の画質の奥のコート付近だけを見て探す（FarServeScan.swift）。手前のサーブで始まらない区間の頭だけを見る。
+  // 失敗しても今までの区間のまま
+  async function scanFar() {
+    if (!lowCam() || !state.courtPx || !state.prep || !NativeBall.farServes) return;
+    try {
+      const t0 = Date.now(), court = state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; });
+      const windows = Detect.farWindows(lowClips(state.settings.tennis).clips, state.arms);
+      if (!windows.length || state.cancelled) return;
+      const r = await NativeBall.farServes({ path: state.file.nativePath, windows: windows, court: court });
+      state.far = r.far || null;
+      console.log('far ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), windows: windows.length, looked: r.looked, seen: r.seen, n: (state.far || []).length }));
+    } catch (e) { console.warn('farServes', e); }
   }
   async function retryWithCorners() {
     const dur = state.info.duration || 60;
@@ -561,6 +575,7 @@
     const faults = function (list) {   // 次のサーブが同じ足の位置から: 1st サーブのフォルト。外して一覧に残す（押せば戻せる）
       list = Detect.footFaults(list, state.arms, lowCam());
       if (lowCam()) list = Detect.returnFaults(list, state.arms, state.move, state.spots);
+      if (lowCam()) list = Detect.startsAtFarServe(list, state.far, hits, state.arms);   // 相手のサーブに始まりを合わせる
       if (lowCam()) list = Detect.startsAtMove(list, state.move, state.arms, hits);   // 構えて待っている時間を切る
       if (lowCam() && state.courtPx) list = Detect.endsAtNet(list, state.spots, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits);   // ネットへボールを取りに行く場面を切る
       return list.map(function (c) {
@@ -813,7 +828,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
-        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null,
+        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null,
         play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
     }, 400);
@@ -999,7 +1014,7 @@
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
-      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null;
+      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);

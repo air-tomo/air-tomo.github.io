@@ -999,6 +999,41 @@
     });
   }
 
+  /* 低い位置: 奥の選手のサーブを探す区間（FarServeScan.swift に渡す）。手前のサーブで始まる区間とフォルトは見ない。区間の頭から 12 秒だけ */
+  function farWindows(clips, arms) {
+    const out = [];
+    (clips || []).forEach(function (c) {
+      if (c.fault || nearStart(c, arms)) return;
+      // 直前の足の動きを見るため 3 秒前から
+      const a = Math.max(0, c.start - 3), b = Math.min(c.end, c.start + 13), l = out[out.length - 1];
+      if (l && a <= l[1]) l[1] = Math.max(l[1], b); else out.push([a, b]);
+    });
+    return out;
+  }
+  function nearStart(c, arms) { return (arms || []).some(function (a) { return a[2] && a[0] > c.start - 1 && a[0] < c.start + 4; }); }
+
+  /* 低い位置: 相手（奥）のサーブが見つかった区間は、その 1 秒前から始める。far は FarServeScan の
+     [始まり, 終わり, コマ数, 直前の足の動き（体の高さ比）, 足の x, 体の高さ]。足を止めてから 2 コマ以上腕を上げたものだけをサーブとみなす。
+     1st フォルトのあと同じ所から打ち直していれば（間の打球 3 回まで）、最後のサーブに合わせる */
+  function startsAtFarServe(clips, far, hits, arms) {
+    if (!clips || !far || !far.length) return clips;
+    const S = far.filter(function (f) { return f[2] >= 2 && f[3] >= 0 && f[3] <= 0.2; });
+    const n = function (a, b) { return hits.filter(function (t) { return t > a && t < b; }).length; };
+    return clips.map(function (c) {
+      if (c.fault || nearStart(c, arms)) return c;
+      const In = S.filter(function (f) { return f[0] > c.start - 1 && f[0] < Math.min(c.start + 12, c.end - 1.5); });
+      if (!In.length || n(c.start, In[0][0] - 0.5) > 3) return c;
+      let e = In[0];
+      In.slice(1).forEach(function (f) {
+        if (f[0] - e[0] > 3 && f[4] >= 0 && e[4] >= 0 && Math.abs(f[4] - e[4]) < 0.8 * e[5] && n(e[0] + 0.5, f[0] - 0.5) <= 3) e = f;
+      });
+      if (e[0] - 1 <= c.start + 0.7) return c;
+      const o = Object.assign({}, c, { start: e[0] - 1 });
+      o.hits = n(o.start - 1e-6, c.end + 1e-6);
+      return o;
+    });
+  }
+
   /* 低い位置: 相手のサーブを待って手前の選手が構えている時間が長い区間は、動き出し（レシーブ）の 3 秒前から始める。
      体が動くより前に腕だけで返すことがあるので、2 秒前だとサーブが切れる。
      区間の頭から 3.5 秒以上ずっと見えていて動かず（0.5 秒に体の高さの 0.2 倍未満）、手前のサーブも無いときだけ。
@@ -1314,7 +1349,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

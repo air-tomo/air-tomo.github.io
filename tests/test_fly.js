@@ -171,6 +171,14 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
 const sm = (t, v) => Array.from({ length: 60 }, (_, k) => (k / 2 >= t ? 0.5 : v)), sc = [{ start: 1, end: 14 }];
 const smr = [D.startsAtMove(sc, sm(7, 0.05), [], [2, 6, 8]), D.startsAtMove(sc, sm(3, 0.05), []), D.startsAtMove(sc, sm(7, -1), []), D.startsAtMove(sc, sm(7, 0.05), [[2, 2.4, 1]])].map((c) => c[0].start + '/' + c[0].hits).join(' ');
 check('low camera: waiting for the serve is cut to 3 s before the return, not when unseen or serving', smr === '4/2 1/undefined 1/undefined 1/undefined', smr);
+// 奥のサーブ（足を止めて腕を上げる）に始まりを合わせる
+const frc = [{ start: 10, end: 30 }], frh = [12, 20.5, 22, 24];
+const frs = (far, h, arms) => D.startsAtFarServe(frc, far, h || frh, arms || [])[0].start;
+const frr = [frs([[14, 14.5, 4, 0.05, 0.5, 0.09]]), frs([[12, 12.5, 4, 0.05, 0.5, 0.09], [20, 20.5, 4, 0.05, 0.52, 0.09]]), frs([[12, 12.5, 4, 0.05, 0.5, 0.09], [20, 20.5, 4, 0.05, 0.9, 0.09]]),
+  frs([[14, 14.5, 4, 0.5, 0.5, 0.09]]), frs([[14, 14, 1, 0.05, 0.5, 0.09]]), frs([[20, 20.5, 4, 0.05, 0.5, 0.09]], [11, 13, 15, 17]), frs([[14, 14.5, 4, 0.05, 0.5, 0.09]], frh, [[11, 11.5, 1, 0.5, 0.9]])].join(' ');
+check('far serve: start 1 s before it, at the 2nd serve from the same spot, never in a rally / moving / near serve', frr === '13 19 11 10 10 10 10', frr);
+check('far serve windows: heads of clips without a near serve, merged', JSON.stringify(D.farWindows([{ start: 1, end: 6 }, { start: 8, end: 40 }, { start: 60, end: 70 }, { start: 90, end: 95, fault: true }], [[61, 61.5, 1]])) === '[[0,21]]');
+check('app uses the far serve only for a low camera', /if \(lowCam\(\)\) list = Detect\.startsAtFarServe\(/.test(app) && /if \(!lowCam\(\) \|\| !state\.courtPx/.test(app), 'cut/app.js');
 check('app cuts the wait only for a low camera', /if \(lowCam\(\)\) list = Detect\.startsAtMove\(/.test(app), 'cut/app.js');
 const f2 = D.footFaults(fc.filter((c, i) => i !== 3), ft, true);
 check('low camera: the second serve after a fault is always kept', f2[2].fault && f2[3].start === 80.5 && !f2[3].fault, f2.map((c) => c.start + (c.fault ? 'F' : '')).join(' '));
