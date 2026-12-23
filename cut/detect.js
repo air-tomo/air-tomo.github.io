@@ -958,6 +958,47 @@
     });
   }
 
+  // コートの 4 隅 [手前左, 手前右, 奥右, 奥左]（画面に対する割合）→ 点 (x, y) のネットまでの距離（m。手前が正、奥が負）を返す関数
+  function netDistance(court) {
+    const a = court[0], b = court[1], c = court[2], d = court[3];
+    const sx = a[0] - b[0] + c[0] - d[0], sy = a[1] - b[1] + c[1] - d[1];
+    const ux = b[0] - c[0], uy = b[1] - c[1], vx = d[0] - c[0], vy = d[1] - c[1], D = ux * vy - vx * uy;
+    const g = (sx * vy - vx * sy) / D, h = (ux * sy - sx * uy) / D;
+    const m = [b[0] - a[0] + g * b[0], d[0] - a[0] + h * d[0], a[0], b[1] - a[1] + g * b[1], d[1] - a[1] + h * d[1], a[1], g, h, 1];
+    return function (x, y) {   // 逆行列の 2・3 行目だけ使う
+      const v = (m[5] * m[6] - m[3] * m[8]) * x + (m[0] * m[8] - m[2] * m[6]) * y + (m[2] * m[3] - m[0] * m[5]);
+      const w = (m[3] * m[7] - m[4] * m[6]) * x + (m[1] * m[6] - m[0] * m[7]) * y + (m[0] * m[4] - m[1] * m[3]);
+      return 23.77 * (0.5 - v / w);
+    };
+  }
+  /* 低い位置: 後ろにいた手前の選手がネット際（3m 以内）まで来て 1 秒いて、そのまま区間の終わりまで後ろ（8m より遠く）へ戻らなければ、
+     ポイントは終わっていて、ボールを取りに行っている。ネット際に着いた 0.5 秒後で切る。
+     低い位置 12 本で、いらない場面 -21 秒（夜の試合 -12 秒）、プレー -2 秒、拾えたポイントは減らない */
+  function endsAtNet(clips, spots, court, hits) {
+    if (!clips || !spots || !court) return clips;
+    const dist = netDistance(court);
+    return clips.map(function (c) {
+      if (c.fault) return c;
+      const s0 = Math.floor(c.start * 2), X = [];
+      for (let k = s0; k < c.end * 2; k++) { const q = spots[k]; X.push(q && q[2] > 0 ? dist(q[0] * 9 / 16, q[1]) : null); }
+      let n = 0, far = false;
+      for (let i = 0; i < X.length; i++) {
+        const x = X[i];
+        if (x === null) continue;
+        if (x > 8) far = true;
+        n = x > -4 && x < 3 ? n + 1 : 0;
+        if (n !== 2 || !far || i < 4 || X.slice(i).some(function (q) { return q !== null && q > 8; })) continue;
+        const end = Math.min(c.end, (s0 + i - 1) / 2 + 0.5), o = Object.assign({}, c, { end: end });
+        // 着いたあとも打球音が続く（5 回以上・1 秒に 0.8 回以上）なら、ネット際でボレーをしている
+        const v = (hits || []).filter(function (t) { return t > end && t <= c.end; }).length;
+        if (v >= 5 && v >= 0.8 * (c.end - end)) return c;
+        if (hits) o.hits = hits.filter(function (t) { return t >= c.start && t <= end; }).length;
+        return o;
+      }
+      return c;
+    });
+  }
+
   // 試合前の打ち合いの終わり（秒）。動画の頭から 3 分以上、球が休みなく飛び続けていて、サーブで始まる区間がほとんど無いときだけ返す。
   // 頭の 3 分のうち球が飛んでいる割合（3 秒きざみ）: 打ち合い 2 本は 0.65・0.72、試合 17 本は 1 本を除いて 0.57 以下。
   // その 1 本（0.65）は、手前の選手のサーブが並んでいるので分かれる。無い・決められないときは 0
@@ -1252,7 +1293,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

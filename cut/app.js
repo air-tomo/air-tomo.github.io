@@ -561,6 +561,7 @@
     const faults = function (list) {   // 次のサーブが同じ足の位置から: 1st サーブのフォルト。外して一覧に残す（押せば戻せる）
       list = Detect.footFaults(list, state.arms, lowCam());
       if (lowCam()) list = Detect.returnFaults(list, state.arms, state.move, state.spots);
+      if (lowCam() && state.courtPx) list = Detect.endsAtNet(list, state.spots, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits);   // ネットへボールを取りに行く場面を切る
       return list.map(function (c) {
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
       });

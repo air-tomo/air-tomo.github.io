@@ -157,6 +157,16 @@ const shr = [shp(0.5, -1.2, [[11, 11.4]]), shp(0.3, -1.2, [[11, 11.4]]), shp(4, 
 check('low camera: a sharp move after a long wait needs less evidence, but not a tracking jump or no ball', shr === '1 0 0 0 0', shr);
 const quietSrc = (h) => JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { low: true, hits: h, weak: h }), RM));
 check('low camera: a few stray sounds in a silent video change nothing', quietSrc([33, 101]) === quietSrc([]), 'そのまま');
+// 手前 y=0.9・奥 y=0.5 のコート。ネット（中央）は対角線の交点
+const nc = [[0.1, 0.9], [0.9, 0.9], [0.65, 0.5], [0.35, 0.5]], nd = D.netDistance(nc), ny = 0.9 - 0.4 * 0.8 / 1.1;
+check('net distance on the court plane', Math.abs(nd(0.5, 0.9) - 11.885) < 1e-6 && Math.abs(nd(0.5, 0.5) + 11.885) < 1e-6 && Math.abs(nd(0.5, ny)) < 1e-6 && Math.abs(nd(0.2, 0.9) - 11.885) < 1e-6, [nd(0.5, 0.9), nd(0.5, ny)].join(' '));
+const ns = (a) => Array.from({ length: 40 }, (_, k) => [0.9, a(k / 2) ? ny + 0.01 : 0.9, 0.3]);
+const ne = (a) => D.endsAtNet([{ start: 2, end: 14 }], ns(a), nc, [3, 6, 12]).map((c) => c.end + '/' + c.hits).join(' ');
+const ner = [ne((t) => t >= 9), ne((t) => t >= 6 && t < 9), ne(() => true), ne(() => false)].join(' ');
+check('low camera: the point ends when the player walks up to the net and stays, not when coming back or starting there', ner === '9.5/2 14/undefined 14/undefined 14/undefined', ner);
+const nev = D.endsAtNet([{ start: 2, end: 14 }], ns((t) => t >= 9), nc, [3, 6, 10, 11, 12, 13, 13.8])[0].end;
+check('low camera: volleys at the net are not cut', nev === 14, nev);
+check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\.courtPx\) list = Detect\.endsAtNet\(/.test(app), 'cut/app.js');
 const f2 = D.footFaults(fc.filter((c, i) => i !== 3), ft, true);
 check('low camera: the second serve after a fault is always kept', f2[2].fault && f2[3].start === 80.5 && !f2[3].fault, f2.map((c) => c.start + (c.fault ? 'F' : '')).join(' '));
 // 構える（0〜10 秒）→ 動く → 構え直す（15 秒〜）。同じ所ならフォルト、反対側・次の区間が無い・手前のサーブなら残す
