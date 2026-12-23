@@ -888,13 +888,20 @@
     let apart = 0;
     for (let i = 1; i < S.length; i++) if (S[i][0] - S[i - 1][0] > 4 && S[i][0] - S[i - 1][0] < 60 && Math.abs(S[i][3] - S[i - 1][3]) > FOOT_APART) apart++;
     if (!clips || apart < (low ? 1 : 3)) return clips;
-    return clips.map(function (c) {
+    const second = [], out = clips.map(function (c) {
       if (c.fault || c.end - c.start > 9) return c;
       const m = S.filter(function (a) { return a[0] > c.start - 1 && a[0] < c.end - 1; });
       if (!m.length || m[0][0] > c.start + 4.5) return c;
       const a = m[m.length - 1], b = S.filter(function (q) { return q[0] > a[0] + 4 && q[0] > c.end - 1; })[0];
-      return b && b[0] - a[0] < SIDE_SEC && Math.abs(a[3] - b[3]) < FOOT_SAME ? Object.assign({}, c, { fault: true }) : c;
+      if (!b || b[0] - a[0] >= SIDE_SEC || Math.abs(a[3] - b[3]) >= FOOT_SAME) return c;
+      second.push(b[0]);
+      return Object.assign({}, c, { fault: true });
     });
+    // 低い位置: 打ち直しの 2nd サーブはポイントかダブルフォルトなので、必ず残す。区間が無ければ足す
+    if (low) second.forEach(function (t) {
+      if (!out.some(function (c) { return !c.fault && c.end > t - 1 && c.start < t + 4; })) out.push({ start: t - 1.5, end: t + 4, hits: 0 });
+    });
+    return out.sort(function (a, b) { return a.start - b.start; });
   }
 
   /* 低い位置: 相手（奥）の 1st サーブのフォルト。手前の選手が構えていた所と同じ所で、12 秒以内にまた構えたら、前の短い区間（9 秒以下）はフォルト。
@@ -1145,7 +1152,7 @@
     return out;
   }
   /* 低い位置: 相手（奥）のサーブで始まる短いポイント。奥のサーブは小さくて見えないので、手前の選手が 3.5 秒じっと構えたあと急に動き出した所を
-     リターンとみる。近くで球が飛び、らしさが 0.5 以上で、まだ区間が無い所を足す。
+     リターンとみる。近くで球が飛び、らしさが 0.3 以上（5 秒以上構えていたら -0.5 以上）で、まだ区間が無い所を足す。
      レシーブする側はポイントごとに左右が替わるので、16 秒以内に同じ所で構え直したら 1st サーブのフォルト。足さない。
      spots は 0.5 秒ごとの手前の選手の [真ん中の x, 一番下の y, 体の高さ]（どれも画面の高さに対する割合。見えない所は null） */
   function addReturns(clips, z, F, move, spots) {
@@ -1164,7 +1171,9 @@
       if (out.some(function (c) { return c.end + 2 > t && c.start - 2 < t + 2; })) continue;
       let p = -1;
       for (let s = Math.max(0, Math.floor(t) - 2); s <= t + 4 && s < z.length; s++) if (p < 0 || z[s] > z[p]) p = s;
-      if (p < 0 || z[p] < 0.5 || !F.some(function (f) { return f[0] > t - 2 && f[0] < t + 3; })) continue;
+      let r = 0;   // 5 秒以上構えていたら、らしさは低くてよい
+      while (r < k && move[k - 1 - r] >= 0 && move[k - 1 - r] <= 0.12) r++;
+      if (p < 0 || z[p] < (r >= 10 ? -0.5 : 0.3) || !F.some(function (f) { return f[0] > t - 2 && f[0] < t + 3; })) continue;
       const p0 = at(k - 5, k);
       if (!p0) continue;
       let again = false;
@@ -1209,7 +1218,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

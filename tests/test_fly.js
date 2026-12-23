@@ -138,6 +138,11 @@ const rsp = (x) => Array.from({ length: 80 }, (_, k) => [k < 20 ? 0.5 : x, 0.8, 
 const rgo = (sp, f, c) => D.addReturns(c || [], Array(40).fill(1), f, rmv, sp).length;
 const rr = [rgo(rsp(1.2), [[11, 11.4]]), rgo(rsp(0.52), [[11, 11.4]]), rgo(rsp(1.2), []), rgo(rsp(1.2), [[11, 11.4]], [{ start: 9, end: 14 }])].join(' ');
 check('low camera: a return after standing ready is a point, unless the player lines up again at the same spot (fault)', rr === '1 0 0 1', rr);
+const rz = (still, z) => { const m = rmv.map((x, k) => (k < 20 && k >= 20 - still * 2 ? 0.02 : k < 20 ? 0.13 : x)); return D.addReturns([], Array(40).fill(z), [[11, 11.4]], m, rsp(1.2)).length; };
+const rzr = [rz(10, -0.4), rz(3.5, -0.4), rz(3.5, 0.4), rz(10, -0.6)].join(' ');
+check('low camera: a long wait before moving needs less evidence', rzr === '1 0 1 0', rzr);
+const f2 = D.footFaults(fc.filter((c, i) => i !== 3), ft, true);
+check('low camera: the second serve after a fault is always kept', f2[2].fault && f2[3].start === 80.5 && !f2[3].fault, f2.map((c) => c.start + (c.fault ? 'F' : '')).join(' '));
 // 構える（0〜10 秒）→ 動く → 構え直す（15 秒〜）。同じ所ならフォルト、反対側・次の区間が無い・手前のサーブなら残す
 const rq = [{ start: 9, end: 14 }, { start: 22, end: 30 }];
 const rfa = (c, a, sp) => D.returnFaults(c, a, rmv, sp).map((x) => (x.fault ? 'F' : '-')).join('');
