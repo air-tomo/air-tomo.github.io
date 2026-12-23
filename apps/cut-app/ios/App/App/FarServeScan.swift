@@ -17,6 +17,8 @@ final class FarServeScan {
     /// 確かめる用: 1 コマごとの様子を書き出す（nil なら何もしない）
     var trace: ((String) -> Void)? = nil
     var crop: [Double] = [1.6, 0.5, 1.8, 320]
+    /// ここまでの秒数で打ち切り、見つけた分だけを返す（解析が長くなりすぎないように）
+    var maxSec = Double.infinity
     private let ctx = CIContext(options: [.cacheIntermediates: false])
 
     /// court: コートの 4 隅（手前左・手前右・奥右・奥左の x, y。画面に対する割合、上が 0）
@@ -36,8 +38,10 @@ final class FarServeScan {
         let area = CGRect(x: ax, y: ay, width: bx - ax, height: by - ay)
         let total = windows.reduce(0) { $0 + max(0, $1[1] - $1[0]) }
         var done = 0.0, out: [[Double]] = []
+        let began = Date()
         for win in windows where win.count == 2 && win[1] > win[0] {
             if cancelled { return [] }
+            if Date().timeIntervalSince(began) > maxSec { break }
             let reader = try AVAssetReader(asset: asset)
             reader.timeRange = CMTimeRange(start: CMTime(seconds: max(0, win[0]), preferredTimescale: 600), end: CMTime(seconds: win[1], preferredTimescale: 600))
             let o = AVAssetReaderTrackOutput(track: vt, outputSettings: [
@@ -67,7 +71,7 @@ final class FarServeScan {
                 }
             }
             out += FarServeScan.arms(F, fps: fps, H: H)
-            if trace != nil { for u in [0.0, 0.1] { trace?("  しきい値 \(u): " + FarServeScan.arms(F, fps: fps, H: H, minUp: u).map { String(format: "%.2f/%.0f/%.2f", $0[0], $0[2], $0[3]) }.joined(separator: " ")) } }
+            if trace != nil { for u in [0.05, 0.1] { trace?("  しきい値 \(u): " + FarServeScan.arms(F, fps: fps, H: H, minUp: u).map { String(format: "%.2f/%.0f/%.2f", $0[0], $0[2], $0[3]) }.joined(separator: " ")) } }
             done += win[1] - win[0]
             if total > 0 { progress?(min(1, done / total)) }
         }
@@ -130,7 +134,7 @@ final class FarServeScan {
         return best
     }
 
-    static func arms(_ F: [Frame?], fps: Double, H: Double, minUp: Double = 0.05) -> [[Double]] {
+    static func arms(_ F: [Frame?], fps: Double, H: Double, minUp: Double = 0) -> [[Double]] {
         var out: [[Double]] = []
         for (i, f) in F.enumerated() {
             guard let f = f, f.up > minUp else { continue }

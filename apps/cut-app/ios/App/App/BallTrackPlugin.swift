@@ -113,6 +113,7 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
         let url = path.hasPrefix("file:") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
         queue.async {
             let s = FarServeScan()
+            s.maxSec = call.getDouble("maxSec") ?? .infinity
             self.farScan = s
             do {
                 let r = try s.scan(url: url, windows: windows, court: court)

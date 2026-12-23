@@ -509,7 +509,7 @@
       const t0 = Date.now(), court = state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; });
       const windows = Detect.farWindows(lowClips(state.settings.tennis).clips, state.arms);
       if (!windows.length || state.cancelled) return;
-      const r = await NativeBall.farServes({ path: state.file.nativePath, windows: windows, court: court });
+      const r = await NativeBall.farServes({ path: state.file.nativePath, windows: windows, court: court, maxSec: 60 + 0.1 * state.prep.duration });
       state.far = r.far || null;
       console.log('far ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), windows: windows.length, looked: r.looked, seen: r.seen, n: (state.far || []).length }));
     } catch (e) { console.warn('farServes', e); }
