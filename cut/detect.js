@@ -911,12 +911,13 @@
   /* 低い位置: 手前の選手がサーブしたのに区間が無い所を足す。25 秒以内に同じ所からもう一度サーブしていれば 1st のフォルトなので、2nd の方を足す。
      打球音が無ければサーブの前の素振りやトスのやり直し。音がほとんど入っていない動画では、手を上げていた長さで見る。
      足がいつもの所（中央値）よりかなり上に見えるのは、隣や奥のコートの選手 */
+  function isSilent(hits, dur) { return hits.length < dur / 60 * 2; }   // 打球音が 1 分に 2 回も無い: 音がほとんど入っていない動画
   function loneServes(clips, arms, hits, dur) {
     if (!clips || !arms) return clips;
     const S = arms.filter(function (a) { return a[2] && a[3] > 0; }), out = clips.slice();
     if (S.length < 4) return clips;
     const ys = S.map(function (a) { return a[4]; }).sort(function (x, y) { return x - y; }), y0 = ys[ys.length >> 1];
-    const silent = hits.length < dur / 60 * 2;
+    const silent = isSilent(hits, dur);
     S.forEach(function (a) {
       if (a[4] < y0 - 0.08) return;
       // 打ち直していれば、最後の 1 本を見る
@@ -1182,7 +1183,7 @@
      リターンとみる。近くで球が飛び、らしさが 0.3 以上（5 秒以上構えていたら -0.5 以上）で、まだ区間が無い所を足す。
      レシーブする側はポイントごとに左右が替わるので、16 秒以内に同じ所で構え直したら 1st サーブのフォルト。足さない。
      spots は 0.5 秒ごとの手前の選手の [真ん中の x, 一番下の y, 体の高さ]（どれも画面の高さに対する割合。見えない所は null） */
-  function addReturns(clips, z, F, move, spots) {
+  function addReturns(clips, z, F, move, spots, silent) {
     const out = clips.slice(), STILL = 0.1, seen = function (x) { return x >= 0; };
     const mid = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
     const at = function (a, b) {
@@ -1200,7 +1201,7 @@
       for (let s = Math.max(0, Math.floor(t) - 2); s <= t + 4 && s < z.length; s++) if (p < 0 || z[s] > z[p]) p = s;
       let r = 0;   // 5 秒以上構えていたら、らしさは低くてよい
       while (r < k && move[k - 1 - r] >= 0 && move[k - 1 - r] <= 0.12) r++;
-      if (p < 0 || z[p] < (r >= 10 ? -0.5 : 0.3) || !F.some(function (f) { return f[0] > t - 2 && f[0] < t + 3; })) continue;
+      if (p < 0 || z[p] < (r >= 10 ? -0.5 : 0.3) - (silent ? 1 : 0) || !F.some(function (f) { return f[0] > t - 2 && f[0] < t + 3; })) continue;
       const p0 = at(k - 5, k);
       if (!p0) continue;
       let again = false;
@@ -1219,6 +1220,9 @@
     if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
     const F = courtFlights(src.fly, src.court);
     if (F.length < src.dur / 60 * 3) return null;     // 球がほとんど見えていない動画では当てにならない
+    // 音がほとんど入っていない動画の、まれな音は雑音。無いものとして扱う（リターンを足す基準も下げる）
+    const silent = !!src.low && isSilent(src.hits, src.dur);
+    if (silent) src = Object.assign({}, src, { hits: [], weak: [] });
     const X = rallyFeatures(F, src.hits, src.weak, src.arms || [], src.move, src.dur), S = rallySegments(X, M);
     if (S.length < 3) return null;
     let both = 0, any = 0;
@@ -1236,7 +1240,7 @@
       .filter(function (c) { return !c.fault && !R.some(function (r) { return r.end > c.start && r.start < c.end; }); });
     let all = R.concat(more).sort(function (a, b) { return a.start - b.start; });
     if (src.low) all = splitAtServe(fillGaps(joinHidden(all, src.hits, src.move), X, F, M, src.dur), src.arms || []);
-    if (src.low && src.spots) all = addReturns(all, rallyScores(X, M), F, src.move, src.spots);
+    if (src.low && src.spots) all = addReturns(all, rallyScores(X, M), F, src.move, src.spots, silent);
     return all.map(function (c) {
       return { start: c.start, end: Math.min(src.dur, c.end), hits: src.hits.filter(function (t) { return t >= c.start && t <= c.end; }).length, rally: true };
     });
