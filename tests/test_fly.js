@@ -141,6 +141,9 @@ check('low camera: a return after standing ready is a point, unless the player l
 const rz = (still, z) => { const m = rmv.map((x, k) => (k < 20 && k >= 20 - still * 2 ? 0.02 : k < 20 ? 0.13 : x)); return D.addReturns([], Array(40).fill(z), [[11, 11.4]], m, rsp(1.2)).length; };
 const rzr = [rz(10, -0.4), rz(3.5, -0.4), rz(3.5, 0.4), rz(10, -0.6)].join(' ');
 check('low camera: a long wait before moving needs less evidence', rzr === '1 0 1 0', rzr);
+const lf = [[20, .2], [58, .6], [70, .61], [100, .2]].map((x, i) => [x[0], x[0] + 0.4, i === 2 ? 0 : 1, x[1], 0.8]);
+const lfc = [{ start: 50, end: 63 }, { start: 69, end: 75 }], lfr = [D.footFaults(lfc, lf, true), D.footFaults([{ start: 50, end: 72 }], lf, true)].map((l) => l.map((c) => (c.fault ? 'F' : '-')).join('')).join(' ');
+check('low camera: fault after long ball bouncing, second serve while stepping', lfr === 'F- -', lfr);
 const f2 = D.footFaults(fc.filter((c, i) => i !== 3), ft, true);
 check('low camera: the second serve after a fault is always kept', f2[2].fault && f2[3].start === 80.5 && !f2[3].fault, f2.map((c) => c.start + (c.fault ? 'F' : '')).join(' '));
 // 構える（0〜10 秒）→ 動く → 構え直す（15 秒〜）。同じ所ならフォルト、反対側・次の区間が無い・手前のサーブなら残す

@@ -889,10 +889,14 @@
     for (let i = 1; i < S.length; i++) if (S[i][0] - S[i - 1][0] > 4 && S[i][0] - S[i - 1][0] < 60 && Math.abs(S[i][3] - S[i - 1][3]) > FOOT_APART) apart++;
     if (!clips || apart < (low ? 1 : 3)) return clips;
     const second = [], out = clips.map(function (c) {
-      if (c.fault || c.end - c.start > 9) return c;
+      if (c.fault) return c;
       const m = S.filter(function (a) { return a[0] > c.start - 1 && a[0] < c.end - 1; });
-      if (!m.length || m[0][0] > c.start + 4.5) return c;
-      const a = m[m.length - 1], b = S.filter(function (q) { return q[0] > a[0] + 4 && q[0] > c.end - 1; })[0];
+      // 低い位置では区間の頭にボールつきが長めに入るので、サーブからの長さで見る
+      if (!m.length || m[0][0] > c.start + (low ? 10 : 4.5) || (low ? c.end - m[0][0] > 8 : c.end - c.start > 9)) return c;
+      const a = m[m.length - 1], b = (low ? arms : S).filter(function (q) {
+        // 2 本目は足が動いていても、同じ所からならサーブとみる（低い位置だけ）
+        return q[0] > a[0] + 4 && q[0] > c.end - 1 && q[3] > 0 && (q[2] || Math.abs(q[3] - a[3]) < FOOT_SAME);
+      })[0];
       if (!b || b[0] - a[0] >= SIDE_SEC || Math.abs(a[3] - b[3]) >= FOOT_SAME) return c;
       second.push(b[0]);
       return Object.assign({}, c, { fault: true });
