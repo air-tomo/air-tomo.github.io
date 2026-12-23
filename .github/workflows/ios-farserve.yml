@@ -10,6 +10,7 @@ on:
       len: { description: '長さ（秒）', default: '60' }
       court: { description: 'コートの 4 隅', default: '-0.2572,0.6889,1.2464,0.6889,0.6538,0.3034,0.3476,0.3034' }
       windows: { description: '見る区間', default: '7.5-10.5,31.5-34,48.5-51' }
+      crops: { description: '切り出し方 幅:上:高さ:拡大後の幅', default: '0.9:0.35:1.5:288,1.6:0.5:1.8:512,2.4:0.8:2.4:640,1.2:0.4:1.6:640,1.6:0.5:1.8:192' }
       runner: { description: 'Mac の種類（混んでいたら macos-15）', default: 'macos-15-intel' }
 permissions:
   contents: read
@@ -27,4 +28,4 @@ jobs:
           F=$("$RUNNER_TEMP/v/bin/python" -c 'import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())')
           "$F" -nostdin -v error -y -ss ${{ inputs.t0 }} -t ${{ inputs.len }} -i "${{ inputs.url }}" -an -c:v libx264 -preset veryfast -crf 20 "$RUNNER_TEMP/w.mp4"
       - name: Scan
-        run: '"$RUNNER_TEMP/far" "$RUNNER_TEMP/w.mp4" "${{ inputs.court }}" "${{ inputs.windows }}" trace'
+        run: '"$RUNNER_TEMP/far" "$RUNNER_TEMP/w.mp4" "${{ inputs.court }}" "${{ inputs.windows }}" "${{ inputs.crops }}"'

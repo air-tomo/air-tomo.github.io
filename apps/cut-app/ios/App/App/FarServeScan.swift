@@ -16,6 +16,7 @@ final class FarServeScan {
     var looked = 0, seen = 0
     /// 確かめる用: 1 コマごとの様子を書き出す（nil なら何もしない）
     var trace: ((String) -> Void)? = nil
+    var crop: [Double] = [0.9, 0.35, 1.5, 288]
     private let ctx = CIContext(options: [.cacheIntermediates: false])
 
     /// court: コートの 4 隅（手前左・手前右・奥右・奥左の x, y。画面に対する割合、上が 0）
@@ -61,6 +62,7 @@ final class FarServeScan {
                     if flip { im = im.oriented(.down) }
                     if k % 2 == 0, let b = person(im, area, H: H, xl: xl, xr: xr, fy: fy, ph: ph, last: t - boxT <= 1.5 ? box : nil) { box = b; boxT = t }
                     k += 1
+                    if let tr = trace, let b = box { tr(String(format: "%.2f 枠 %.0f,%.0f %.0fx%.0f 古さ %.2f", t, b.minX, b.minY, b.width, b.height, t - boxT)) }
                     if let b = box, t - boxT <= 0.6, let f = pose(im, b, H: H, ph: ph, t: t) { seen += 1; F.append(f) } else { F.append(nil) }
                 }
             }
@@ -98,10 +100,10 @@ final class FarServeScan {
     }
 
     private func pose(_ im: CIImage, _ b: CGRect, H: Double, ph: Double, t: Double) -> Frame? {
-        // 上げた腕が切れないように上を広めに取る
-        let h = Double(b.height), w = max(Double(b.width) * 1.4, h * 0.9)
-        let r = CGRect(x: Double(b.midX) - w / 2, y: Double(b.minY) - 0.35 * h, width: w, height: 1.5 * h)
-        guard let g = cut(im, r, H: H, to: 288) else { return nil }
+        // 上げた腕が切れないように上を広めに取る。c = 幅・上の余白・高さ（体の高さ比）・拡大後の幅
+        let h = Double(b.height), c = crop, w = max(Double(b.width) * 1.4, h * c[0])
+        let r = CGRect(x: Double(b.midX) - w / 2, y: Double(b.minY) - c[1] * h, width: w, height: c[2] * h)
+        guard let g = cut(im, r, H: H, to: c[3]) else { return nil }
         let req = VNDetectHumanBodyPoseRequest()
         do { try VNImageRequestHandler(cgImage: g, options: [:]).perform([req]) } catch { return nil }
         var best: Frame? = nil, bh = 0.0
