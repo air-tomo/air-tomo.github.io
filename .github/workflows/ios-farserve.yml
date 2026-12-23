@@ -10,11 +10,12 @@ on:
       len: { description: '長さ（秒）', default: '420' }
       court: { description: 'コートの 4 隅', default: '-0.2572,0.6889,1.2464,0.6889,0.6538,0.3034,0.3476,0.3034' }
       windows: { description: '見る区間', default: '0-420' }
+      runner: { description: 'Mac の種類（混んでいたら macos-15）', default: 'macos-15-intel' }
 permissions:
   contents: read
 jobs:
   serves:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
