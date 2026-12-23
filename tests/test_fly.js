@@ -144,6 +144,12 @@ check('low camera: a long wait before moving needs less evidence', rzr === '1 0 
 const lf = [[20, .2], [58, .6], [70, .61], [100, .2]].map((x, i) => [x[0], x[0] + 0.4, i === 2 ? 0 : 1, x[1], 0.8]);
 const lfc = [{ start: 50, end: 63 }, { start: 69, end: 75 }], lfr = [D.footFaults(lfc, lf, true), D.footFaults([{ start: 50, end: 72 }], lf, true)].map((l) => l.map((c) => (c.fault ? 'F' : '-')).join('')).join(' ');
 check('low camera: fault after long ball bouncing, second serve while stepping', lfr === 'F- -', lfr);
+// 10 秒: ポイント / 50→58 秒: 1st フォルトと 2nd / 100 秒: 音なし（素振り）/ 130 秒: 隣のコート / 160 秒: 区間あり
+const ls = [[10, .6, .8], [50, .2, .8], [58, .2, .8], [100, .6, .8], [130, .3, .5], [160, .2, .8]].map((x) => [x[0], x[0] + 0.4, 1, x[1], x[2]]);
+const lsh = [10.4, 12, 50.3, 58.3, 60, 130.3, 160.3];
+const lsr = D.loneServes([{ start: 159, end: 166 }], ls, lsh, 200).map((c) => c.start + '-' + c.end + '/' + c.hits).join(' ');
+check('low camera: a serve without a clip is added (second serve after a fault, not a neighbour court)', lsr === '8.5-14/2 56.5-62/2 159-166/undefined', lsr);
+check('app adds lone serves only for a low camera', /lowCam\(\) \? Detect\.loneServes\(/.test(app), 'cut/app.js');
 const f2 = D.footFaults(fc.filter((c, i) => i !== 3), ft, true);
 check('low camera: the second serve after a fault is always kept', f2[2].fault && f2[3].start === 80.5 && !f2[3].fault, f2.map((c) => c.start + (c.fault ? 'F' : '')).join(' '));
 // 構える（0〜10 秒）→ 動く → 構え直す（15 秒〜）。同じ所ならフォルト、反対側・次の区間が無い・手前のサーブなら残す

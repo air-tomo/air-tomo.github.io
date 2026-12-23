@@ -565,14 +565,17 @@
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
       });
     };
+    const lone = function (list) { return lowCam() ? Detect.loneServes(list, state.arms, Detect.detectHits(state.prep, 7, 0.3).times, state.prep.duration) : list; };
     let rally = rallySwitch(clips);
     if (rally) {
+      rally = lone(rally);
       rally = faults(rally);
       const real = rally.filter(function (c) { return !c.fault; });
       rally.forEach(function (c) { c.at = c.start; });
       real.forEach(function (c, i) { c.label = 'ポイント ' + (i + 1); c.detail = c.hits + ' 打'; });
       return Object.assign({}, r, { clips: rally, count: real.length, points: real.map(function (c) { return { hits: c.hits, parts: [{ start: c.start, end: c.end, hits: c.hits }] }; }) });
     }
+    clips = lone(clips);
     clips.forEach(function (c) {
       if (!c.fromServe) return;
       c.at = c.serve; c.label = 'ポイント（サーブから）'; c.detail = c.hits + ' 打・サーブ ' + Detect.fmt(c.serve);

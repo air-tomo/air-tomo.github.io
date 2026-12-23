@@ -908,6 +908,29 @@
     return out.sort(function (a, b) { return a.start - b.start; });
   }
 
+  /* 低い位置: 手前の選手がサーブしたのに区間が無い所を足す。25 秒以内に同じ所からもう一度サーブしていれば 1st のフォルトなので、2nd の方を足す。
+     打球音が無ければサーブの前の素振りやトスのやり直し。音がほとんど入っていない動画では、手を上げていた長さで見る。
+     足がいつもの所（中央値）よりかなり上に見えるのは、隣や奥のコートの選手 */
+  function loneServes(clips, arms, hits, dur) {
+    if (!clips || !arms) return clips;
+    const S = arms.filter(function (a) { return a[2] && a[3] > 0; }), out = clips.slice();
+    if (S.length < 4) return clips;
+    const ys = S.map(function (a) { return a[4]; }).sort(function (x, y) { return x - y; }), y0 = ys[ys.length >> 1];
+    const silent = hits.length < dur / 60 * 2;
+    S.forEach(function (a) {
+      if (a[4] < y0 - 0.08) return;
+      // 打ち直していれば、最後の 1 本を見る
+      let l = a;
+      arms.forEach(function (q) { if (q[3] > 0 && q[0] > l[0] + 2 && q[0] < l[0] + SIDE_SEC && Math.abs(q[3] - a[3]) < FOOT_SAME) l = q; });
+      const t = l[0];
+      if (out.some(function (c) { return c.end > a[0] - 1 && c.start < t + 4; })) return;
+      const n = hits.filter(function (h) { return h > t - 0.3 && h < t + 4; });
+      if (silent ? l[1] - l[0] < 0.25 : !n.some(function (h) { return h < t + 1.5; })) return;
+      out.push({ start: Math.max(0, t - 1.5), end: Math.min(dur, t + 4), hits: n.length, serve: t, fromServe: true });
+    });
+    return out.sort(function (x, y) { return x.start - y.start; });
+  }
+
   /* 低い位置: 相手（奥）の 1st サーブのフォルト。手前の選手が構えていた所と同じ所で、12 秒以内にまた構えたら、前の短い区間（9 秒以下）はフォルト。
      レシーブの左右はポイントごとに替わるので、同じ側で続けて構えるのはサーブの打ち直しのときだけ。手前がサーブした区間は footFaults で見る */
   function returnFaults(clips, arms, move, spots) {
@@ -1222,7 +1245,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
