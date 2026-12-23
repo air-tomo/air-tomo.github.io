@@ -1030,6 +1030,26 @@
     });
     return R;
   }
+  /* 低い位置: 手前の選手が画面の外に出たままのラリー。打球音が 0.9〜2.4 秒おきに 7 回以上続き（真ん中の間隔 1.1 秒以上。ボールつきはもっと速い）、
+     その半分以上の時間で選手が見えない所。選手が見えている所まで広げると、隣のコートの打ち合いを大量に拾うのでやらない */
+  function hiddenRallies(hits, move, dur) {
+    const out = []; let r = [];
+    const flush = function () {
+      const q = r; r = [];
+      if (q.length < 7) return;
+      const g = q.slice(1).map(function (t, i) { return t - q[i]; }).sort(function (a, b) { return a - b; });
+      let hid = 0, n = 0;
+      for (let s = Math.floor(q[0]); s <= q[q.length - 1]; s++) { n++; if (!(move[2 * s] >= 0) && !(move[2 * s + 1] >= 0)) hid++; }
+      if (g[g.length >> 1] >= 1.1 && hid / n >= 0.5) out.push({ start: Math.max(0, q[0] - 0.8), end: Math.min(dur, q[q.length - 1] + 1.2) });
+    };
+    hits.filter(function (t, i) { return !i || t - hits[i - 1] > 0.45; }).forEach(function (t) {
+      const d = r.length ? t - r[r.length - 1] : 1;
+      if (d < 0.9 || d > 2.4) flush();
+      r.push(t);
+    });
+    flush();
+    return out;
+  }
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
   function rallyClips(clips, src, M) {
     if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
@@ -1046,6 +1066,7 @@
     if (any && both / any >= (src.low ? RALLY_AGREE_LOW : RALLY_AGREE)) return null;
     const R = S.map(function (c) { return { start: c[0], end: Math.min(src.dur, c[1]) }; });
     if (src.low) endsAtSilence(startsAtServe(startsByHits(R, src.hits), src.arms), src.hits, F);
+    if (src.low) hiddenRallies(src.hits, src.move, src.dur).forEach(function (c) { if (!R.some(function (r) { return r.end > c.start && r.start < c.end; })) R.push(c); });
     // モデルが取りこぼした短いポイント: 手前のサーブのすぐ後に球が飛んでいて、次のサーブがすぐ来ない所を足す（初めての公開試合 10 本・140 区間で 97→99）
     const more = addNearServes(R, (src.arms || []).map(function (a) { return a.slice(0, 3); }), src.fly, src.court)
       .filter(function (c) { return !c.fault && !R.some(function (r) { return r.end > c.start && r.start < c.end; }); });
@@ -1057,7 +1078,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
