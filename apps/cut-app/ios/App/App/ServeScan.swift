@@ -152,8 +152,10 @@ final class ServeScan {
         let hs = pre.map { $0.h }.sorted(), hm = hs[hs.count / 2]
         let xs = pre.map { $0.footX }, ys = pre.map { $0.footY }
         // 足の x は画面の幅、y は高さに対する割合なので、x に横÷縦を掛けてそろえる
-        let mv = max((xs.max()! - xs.min()!) * aspect, ys.max()! - ys.min()!) / hm
-        return mv < 0.15
+        // 足首は 1 コマだけ飛ぶことがあるので、両端の 1 割を除いた幅で見る（公開の試合で手前のサーブの見逃しが減る）
+        func span(_ a: [Double]) -> Double { let b = a.sorted(), n = Double(b.count - 1); return b[Int((n * 0.9).rounded())] - b[Int((n * 0.1).rounded())] }
+        let mv = max(span(xs) * aspect, span(ys)) / hm
+        return mv < 0.2
     }
 
     static func armsUp(_ F: [Frame?], fps: Double, aspect: Double) -> [[Double]] {
