@@ -1055,6 +1055,39 @@
     });
   }
 
+  /* 低い位置: ポイントの間が静かな動画（区間の外の音が毎秒 0.35 回未満）だけ、区間のあとも打球らしい音（小さい音も含む）が
+     2.1 秒以内に続くあいだ終わりを延ばす。長いラリーの後半で奥の打球音が小さくなり、途中で切れるのを防ぐ。
+     隣のコートの音が多い動画では、よそのラリーまで延びてしまうので使わない。
+     短いポイントのあとの拾う音などで延びないよう、打球 4 回以上の区間で、音がさらに 2 回以上続くときだけ。
+     低い位置 12 本のうち静かなのは 5 本（毎秒 0.10〜0.27 回）、残りは 0.45 回以上 */
+  function endsAtRhythm(clips, hits, weak, arms) {
+    if (!clips || !clips.length || !hits) return clips;
+    const E = [];
+    hits.concat(weak || []).sort(function (a, b) { return a - b; }).forEach(function (t) { if (!E.length || t - E[E.length - 1] > 0.25) E.push(t); });
+    const lo = Math.min.apply(null, clips.map(function (c) { return c.start; })), hi = Math.max.apply(null, clips.map(function (c) { return c.end; }));
+    const near = function (t) { return clips.some(function (c) { return t >= c.start - 1 && t <= c.end + 6; }); };
+    let sec = 0;
+    for (let t = lo; t < hi; t += 0.5) if (!near(t)) sec += 0.5;
+    if (sec < 20 || E.filter(function (t) { return t > lo && t < hi && !near(t); }).length / sec >= 0.35) return clips;
+    return clips.map(function (c) {
+      if (c.fault || hits.filter(function (t) { return t >= c.start && t <= c.end; }).length < 4) return c;
+      const next = Math.min.apply(null, clips.map(function (d) { return d.start > c.start ? d.start - 0.5 : Infinity; }));
+      let l = -1, k = 0;
+      for (let i = 0; i < E.length; i++) {
+        const t = E[i];
+        if (t < c.start) continue;
+        if (t <= c.end) { l = t; continue; }
+        if (l < 0 || t - l > 2.1 || t > next || t > c.end + 20) break;
+        if ((arms || []).some(function (a) { return a[2] && a[0] > c.end - 1 && a[0] < t; })) break;   // 次のサーブ
+        l = t; k++;
+      }
+      if (k < 2 || Math.min(next, l + 0.5) <= c.end) return c;
+      const o = Object.assign({}, c, { end: Math.min(next, l + 0.5) });
+      o.hits = hits.filter(function (t) { return t >= o.start && t <= o.end; }).length;
+      return o;
+    });
+  }
+
   // 試合前の打ち合いの終わり（秒）。動画の頭から 3 分以上、球が休みなく飛び続けていて、サーブで始まる区間がほとんど無いときだけ返す。
   // 頭の 3 分のうち球が飛んでいる割合（3 秒きざみ）: 打ち合い 2 本は 0.65・0.72、試合 17 本は 1 本を除いて 0.57 以下。
   // その 1 本（0.65）は、手前の選手のサーブが並んでいるので分かれる。無い・決められないときは 0
@@ -1349,7 +1382,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

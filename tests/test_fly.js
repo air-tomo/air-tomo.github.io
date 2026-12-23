@@ -179,6 +179,13 @@ const frr = [frs([[14, 14.5, 4, 0.05, 0.5, 0.09]]), frs([[12, 12.5, 4, 0.05, 0.5
 check('far serve: start 1 s before it, at the 2nd serve from the same spot, never in a rally / moving / near serve', frr === '13 19 11 10 10 10 10', frr);
 check('far serve windows: heads of clips without a near serve, merged', JSON.stringify(D.farWindows([{ start: 1, end: 6 }, { start: 8, end: 40 }, { start: 60, end: 70 }, { start: 90, end: 95, fault: true }], [[61, 61.5, 1]])) === '[[0,21]]');
 check('app uses the far serve only for a low camera', /if \(lowCam\(\)\) list = Detect\.startsAtFarServe\(/.test(app) && /if \(!lowCam\(\) \|\| !state\.courtPx/.test(app), 'cut/app.js');
+// 静かな動画だけ、打球の音が続くあいだ終わりを延ばす
+const qrc = [{ start: 10, end: 20 }, { start: 80, end: 90 }], qrh = [11, 13, 15, 17, 19, 81, 83, 89], qrw = [20.8, 22.5, 24.1, 27];
+const re1 = (w, a) => D.endsAtRhythm(qrc, qrh, w, a || [])[0].end;
+const noisy = []; for (let t = 27; t < 80; t += 1) noisy.push(t);
+const rer = [re1(qrw), re1(qrw.concat(noisy)), re1(qrw, [[21.5, 22, 1]]), re1([]), D.endsAtRhythm([qrc[0], { start: 23, end: 26 }, qrc[1]], qrh, qrw, [])[0].end].join(' ');
+check('quiet video: the end follows the rhythm, not in a noisy one, stops at a serve / next clip', rer === '24.6 20 20 20 22.5', rer);
+check('app follows the rhythm only for a low camera', /if \(lowCam\(\)\) list = Detect\.endsAtRhythm\(/.test(app), 'cut/app.js');
 check('app cuts the wait only for a low camera', /if \(lowCam\(\)\) list = Detect\.startsAtMove\(/.test(app), 'cut/app.js');
 const f2 = D.footFaults(fc.filter((c, i) => i !== 3), ft, true);
 check('low camera: the second serve after a fault is always kept', f2[2].fault && f2[3].start === 80.5 && !f2[3].fault, f2.map((c) => c.start + (c.fault ? 'F' : '')).join(' '));

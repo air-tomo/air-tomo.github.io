@@ -577,6 +577,7 @@
       if (lowCam()) list = Detect.returnFaults(list, state.arms, state.move, state.spots);
       if (lowCam()) list = Detect.startsAtFarServe(list, state.far, hits, state.arms);   // 相手のサーブに始まりを合わせる
       if (lowCam()) list = Detect.startsAtMove(list, state.move, state.arms, hits);   // 構えて待っている時間を切る
+      if (lowCam()) list = Detect.endsAtRhythm(list, hits, weak, state.arms);   // 静かな動画: 長いラリーが途中で切れないように
       if (lowCam() && state.courtPx) list = Detect.endsAtNet(list, state.spots, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits);   // ネットへボールを取りに行く場面を切る
       return list.map(function (c) {
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
