@@ -1030,6 +1030,26 @@
     });
     return R;
   }
+  /* 低い位置: 手前の選手が画面の外にいる間は、ラリーの前半が抜けやすい。打球音か飛ぶ球が 3.2 秒以内に続いている限り、最大 8 秒さかのぼる。
+     延ばす所の 4 割以上で選手が見えず、球が 1 本以上飛んでいる時だけ（合間のボールつきでは延ばさない） */
+  function startsWhileHidden(R, hits, F, move) {
+    const E = hits.concat.apply(hits, F.map(function (f) { return [f[0], f[1]]; })).sort(function (a, b) { return a - b; });
+    R.forEach(function (c, i) {
+      const from = i ? R[i - 1].end : 0;
+      let l = E.find(function (t) { return t >= c.start && t <= c.end; });
+      if (l === undefined) return;
+      for (let k = E.length - 1; k >= 0; k--) {
+        const t = E[k];
+        if (t >= l - 0.3) continue;
+        if (t < l - 3.2 || t <= from || c.start - t > 8) break;
+        l = t;
+      }
+      let hid = 0, n = 0;
+      for (let s = Math.floor(l); s < c.start; s++) { n++; if (!(move[2 * s] >= 0) && !(move[2 * s + 1] >= 0)) hid++; }
+      if (l < c.start && hid / n >= 0.4 && F.some(function (f) { return f[0] >= l - 0.3 && f[0] < c.start; })) c.start = Math.max(0, from, Math.min(c.start, l - 0.8));
+    });
+    return R;
+  }
   /* 低い位置: 手前の選手が画面の外に出たままのラリー。打球音が 0.9〜2.4 秒おきに 7 回以上続き（真ん中の間隔 1.1 秒以上。ボールつきはもっと速い）、
      その半分以上の時間で選手が見えない所。選手が見えている所まで広げると、隣のコートの打ち合いを大量に拾うのでやらない */
   function hiddenRallies(hits, move, dur) {
@@ -1065,7 +1085,7 @@
     }
     if (any && both / any >= (src.low ? RALLY_AGREE_LOW : RALLY_AGREE)) return null;
     const R = S.map(function (c) { return { start: c[0], end: Math.min(src.dur, c[1]) }; });
-    if (src.low) endsAtSilence(startsAtServe(startsByHits(R, src.hits), src.arms), src.hits, F);
+    if (src.low) endsAtSilence(startsAtServe(startsWhileHidden(startsByHits(R, src.hits), src.hits, F, src.move), src.arms), src.hits, F);
     if (src.low) hiddenRallies(src.hits, src.move, src.dur).forEach(function (c) { if (!R.some(function (r) { return r.end > c.start && r.start < c.end; })) R.push(c); });
     // モデルが取りこぼした短いポイント: 手前のサーブのすぐ後に球が飛んでいて、次のサーブがすぐ来ない所を足す（初めての公開試合 10 本・140 区間で 97→99）
     const more = addNearServes(R, (src.arms || []).map(function (a) { return a.slice(0, 3); }), src.fly, src.court)
@@ -1078,7 +1098,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

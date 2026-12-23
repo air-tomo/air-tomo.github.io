@@ -122,6 +122,8 @@ check('silence means nothing when little is heard anyway', qe([11, 14, 20, 26, 5
 const run = (n, d) => Array.from({ length: n }, (_, i) => 10 + i * d), hid = Array(80).fill(-1), seen = Array(80).fill(0.1);
 const hr = [[run(9, 1.4), hid], [run(9, 1.4), seen], [run(9, 0.95), hid], [run(5, 1.4), hid]].map((q) => D.hiddenRallies(q[0], q[1], 40).length).join(' ');
 check('low camera: steady hits while the player is out of the picture are a rally', hr === '1 0 0 0', hr);
+const wh = [[hid, [[16, 16.4]]], [seen, [[16, 16.4]]], [hid, []]].map((q) => D.startsWhileHidden([{ start: 20, end: 30 }], [13, 15, 18, 21, 23], q[1], q[0])[0].start.toFixed(1)).join(' ');
+check('low camera: a rally that began while the player was out of the picture starts earlier', wh === '12.2 20.0 20.0', wh);
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
