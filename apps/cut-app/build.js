@@ -34,9 +34,19 @@ if (!html.includes('capacitor.js') || !html.includes('native.js')) throw new Err
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 (async function () {
   if (!fs.existsSync(POSE_MODEL)) {
-    const r = await fetch(POSE_URL);
-    if (!r.ok) throw new Error('骨格のモデルをダウンロードできませんでした: ' + r.status + ' ' + POSE_URL);
-    fs.writeFileSync(POSE_MODEL, Buffer.from(await r.arrayBuffer()));
+    // ビルド機からの接続が時々時間切れになる。5 回まで待ってやり直す
+    for (let i = 1; ; i++) {
+      try {
+        const r = await fetch(POSE_URL);
+        if (!r.ok) throw new Error('骨格のモデルをダウンロードできませんでした: ' + r.status + ' ' + POSE_URL);
+        fs.writeFileSync(POSE_MODEL, Buffer.from(await r.arrayBuffer()));
+        break;
+      } catch (e) {
+        if (i >= 5) throw e;
+        console.warn('モデルのダウンロードをやり直す (' + i + '): ' + e.message);
+        await new Promise(function (ok) { setTimeout(ok, i * 5000); });
+      }
+    }
   }
   fs.copyFileSync(POSE_MODEL, path.join(MPO, 'pose_landmarker_full.task'));
   console.log('www/ ready:', fs.readdirSync(OUT).join(', '));
