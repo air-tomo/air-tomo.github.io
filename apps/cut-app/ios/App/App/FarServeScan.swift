@@ -16,7 +16,7 @@ final class FarServeScan {
     var looked = 0, seen = 0
     /// 確かめる用: 1 コマごとの様子を書き出す（nil なら何もしない）
     var trace: ((String) -> Void)? = nil
-    var crop: [Double] = [0.9, 0.35, 1.5, 288]
+    var crop: [Double] = [1.6, 0.5, 1.8, 320]
     private let ctx = CIContext(options: [.cacheIntermediates: false])
 
     /// court: コートの 4 隅（手前左・手前右・奥右・奥左の x, y。画面に対する割合、上が 0）
@@ -67,6 +67,7 @@ final class FarServeScan {
                 }
             }
             out += FarServeScan.arms(F, fps: fps, H: H)
+            if trace != nil { for u in [0.0, 0.1] { trace?("  しきい値 \(u): " + FarServeScan.arms(F, fps: fps, H: H, minUp: u).map { String(format: "%.2f/%.0f/%.2f", $0[0], $0[2], $0[3]) }.joined(separator: " ")) } }
             done += win[1] - win[0]
             if total > 0 { progress?(min(1, done / total)) }
         }
@@ -122,19 +123,17 @@ final class FarServeScan {
                 tr(String(format: "%.2f h%.0f ", t, h) + [all.nose, all.neck, all.leftWrist, all.rightWrist, all.leftElbow, all.rightElbow, all.leftAnkle, all.root].map { k in pts[k].map { String(format: "%.2f/%.2f", 1 - Double($0.location.y), $0.confidence) } ?? "-" }.joined(separator: " "))
             }
             guard let hd = heads.min(), let wr = wrists.min(), let top = ys.min(), let bot = ys.max(), bot - top > bh else { continue }
-            let an = [all.leftAnkle, all.rightAnkle].compactMap { p($0) }
-            let fx = an.isEmpty ? Double.nan : an.map { Double($0.x) }.reduce(0, +) / Double(an.count)
-            let fy = an.isEmpty ? Double.nan : an.map { Double($0.y) }.reduce(0, +) / Double(an.count)
             bh = bot - top
-            best = Frame(t: t, up: (hd - wr) / ph, footX: fx, footY: fy, h: h)
+            // 足の位置は人の枠の下で見る（足首の点は小さい人だと飛ぶ）
+            best = Frame(t: t, up: (hd - wr) / ph, footX: Double(b.midX), footY: Double(b.maxY), h: h)
         }
         return best
     }
 
-    static func arms(_ F: [Frame?], fps: Double, H: Double) -> [[Double]] {
+    static func arms(_ F: [Frame?], fps: Double, H: Double, minUp: Double = 0.05) -> [[Double]] {
         var out: [[Double]] = []
         for (i, f) in F.enumerated() {
-            guard let f = f, f.up > 0.05 else { continue }
+            guard let f = f, f.up > minUp else { continue }
             if let l = out.last, f.t - l[1] < 0.9 { out[out.count - 1][1] = f.t; out[out.count - 1][2] += 1; continue }
             // 2 秒前〜0.25 秒前の足の動き
             let pre = F[max(0, i - Int(2 * fps))..<max(0, i - Int(0.25 * fps))].compactMap { $0 }.filter { !$0.footX.isNaN }
