@@ -24,6 +24,8 @@ final class ServeScan {
 
     /// 0.5 秒ごとの、手前の選手の動き（体の高さに対する割合、-1 は不明）。cut/detect.js rallyClips がラリー中かを当てるのに使う
     var move: [Double] = []
+    /// 0.5 秒ごとの、手前の選手の [体の真ん中の x, 一番下の y, 体の高さ]。どれも画面の高さに対する割合。見えない所は空。cut/detect.js addReturns がリターンの構えを見分けるのに使う
+    var spots: [[Double]] = []
 
     func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
         let asset = AVURLAsset(url: url)
@@ -72,6 +74,7 @@ final class ServeScan {
         arms = ServeScan.armsUp(frames, fps: fps, aspect: Double(W / max(H, 1)))
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
         move = ServeScan.bodyMove(frames, aspect: Double(W / max(H, 1)))
+        spots = ServeScan.bodySpots(frames, aspect: Double(W / max(H, 1)))
         return ServeScan.serves(frames, fps: fps, aspect: Double(W / max(H, 1)))
     }
 
@@ -180,6 +183,21 @@ final class ServeScan {
                 let dx = (f.midX - g.midX) * aspect, dy = f.bottom - g.bottom
                 out.append(((dx * dx + dy * dy).squareRoot() / ((f.h + g.h) / 2) * 1000).rounded() / 1000)
             } else { out.append(-1) }
+            i += 4
+        }
+        return out
+    }
+
+    static func bodySpots(_ F: [Frame?], aspect: Double) -> [[Double]] {
+        var out: [[Double]] = []
+        var i = 0
+        while i < F.count {
+            if let f = F[i] {
+                let x: Double = (f.midX * aspect * 1000).rounded() / 1000
+                let y: Double = (f.bottom * 1000).rounded() / 1000
+                let h: Double = (f.h * 1000).rounded() / 1000
+                out.append([x, y, h])
+            } else { out.append([]) }
             i += 4
         }
         return out

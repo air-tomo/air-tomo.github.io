@@ -132,6 +132,12 @@ const GM = { w0: 0, bias: 0, w: Array(55).fill(0), mu: Array(55).fill(0), sd: Ar
 const gz = (v) => Array.from({ length: 60 }, (_, i) => [i >= 28 && i < 32 ? v : -3].concat(Array(10).fill(0))), gf = [[29, 29.5]];
 const gg = [D.fillGaps([], gz(2), gf, GM, 60), D.fillGaps([], gz(1), gf, GM, 60), D.fillGaps([], gz(2), [], GM, 60), D.fillGaps([{ start: 0, end: 22 }, { start: 38, end: 60 }], gz(2), gf, GM, 60)].map((c) => c.length).join(' ');
 check('low camera: a likely point in a long empty stretch is added', gg === '1 0 0 2', gg);
+// 10 秒まで構えて動き出す（リターン）。その後、同じ所 / 反対側で構え直す
+const rmv = Array.from({ length: 80 }, (_, k) => (k < 20 ? 0.02 : k < 30 ? 0.4 : 0.02));
+const rsp = (x) => Array.from({ length: 80 }, (_, k) => [k < 20 ? 0.5 : x, 0.8, 0.3]);
+const rgo = (sp, f, c) => D.addReturns(c || [], Array(40).fill(1), f, rmv, sp).length;
+const rr = [rgo(rsp(1.2), [[11, 11.4]]), rgo(rsp(0.52), [[11, 11.4]]), rgo(rsp(1.2), []), rgo(rsp(1.2), [[11, 11.4]], [{ start: 9, end: 14 }])].join(' ');
+check('low camera: a return after standing ready is a point, unless the player lines up again at the same spot (fault)', rr === '1 0 0 1', rr);
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');

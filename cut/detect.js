@@ -1117,6 +1117,40 @@
     });
     return out;
   }
+  /* 低い位置: 相手（奥）のサーブで始まる短いポイント。奥のサーブは小さくて見えないので、手前の選手が 3.5 秒じっと構えたあと急に動き出した所を
+     リターンとみる。近くで球が飛び、らしさが 0.5 以上で、まだ区間が無い所を足す。
+     レシーブする側はポイントごとに左右が替わるので、16 秒以内に同じ所で構え直したら 1st サーブのフォルト。足さない。
+     spots は 0.5 秒ごとの手前の選手の [真ん中の x, 一番下の y, 体の高さ]（どれも画面の高さに対する割合。見えない所は null） */
+  function addReturns(clips, z, F, move, spots) {
+    const out = clips.slice(), STILL = 0.1, seen = function (x) { return x >= 0; };
+    const mid = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+    const at = function (a, b) {
+      const p = spots.slice(Math.round(a), Math.round(b)).filter(function (q) { return q && q[2] > 0; });
+      return p.length ? [0, 1, 2].map(function (i) { return mid(p.map(function (q) { return q[i]; })); }) : null;
+    };
+    let last = -9;
+    for (let k = 7; k < move.length - 3; k++) {
+      const a = move.slice(k - 7, k).filter(seen), b = move.slice(k, k + 3).filter(seen), t = k / 2;
+      if (a.length < 6 || !b.length || !(move[k] > STILL) || t - last < 3) continue;
+      if (a.sort(function (x, y) { return x - y; })[Math.floor(0.8 * a.length)] > STILL || Math.max.apply(null, b) < 0.2) continue;
+      last = t;
+      if (out.some(function (c) { return c.end + 2 > t && c.start - 2 < t + 2; })) continue;
+      let p = -1;
+      for (let s = Math.max(0, Math.floor(t) - 2); s <= t + 4 && s < z.length; s++) if (p < 0 || z[s] > z[p]) p = s;
+      if (p < 0 || z[p] < 0.5 || !F.some(function (f) { return f[0] > t - 2 && f[0] < t + 3; })) continue;
+      const p0 = at(k - 5, k);
+      if (!p0) continue;
+      let again = false;
+      for (let j = k + 6; j < k + 32 && !again; j++) {
+        const w = move.slice(j, j + 3);
+        if (w.length < 3 || w.some(function (x) { return !(x >= 0) || x > STILL; })) continue;
+        const q = at(j, j + 3);
+        again = !!q && Math.hypot(q[0] - p0[0], q[1] - p0[1]) < 0.6 * p0[2];
+      }
+      if (!again) out.push({ start: Math.max(0, t - 2), end: Math.max(t + 3, p + 2) });
+    }
+    return out.sort(function (a, b) { return a.start - b.start; });
+  }
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
   function rallyClips(clips, src, M) {
     if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
@@ -1139,6 +1173,7 @@
       .filter(function (c) { return !c.fault && !R.some(function (r) { return r.end > c.start && r.start < c.end; }); });
     let all = R.concat(more).sort(function (a, b) { return a.start - b.start; });
     if (src.low) all = splitAtServe(fillGaps(joinHidden(all, src.hits, src.move), X, F, M, src.dur), src.arms || []);
+    if (src.low && src.spots) all = addReturns(all, rallyScores(X, M), F, src.move, src.spots);
     return all.map(function (c) {
       return { start: c.start, end: Math.min(src.dur, c.end), hits: src.hits.filter(function (t) { return t >= c.start && t <= c.end; }).length, rally: true };
     });
@@ -1147,7 +1182,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
