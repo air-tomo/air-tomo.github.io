@@ -722,6 +722,8 @@
   function showEnds(clips) {
     const near = !!state.courtPx && Overlay.cameraHeight(state.courtPx) < 1.5;
     const sounds = Detect.detectHits(state.prep, 10, 0.3).times;
+    // 1st サーブのフォルトが頭に付いた区間は、2nd サーブから始める
+    clips = Detect.fromSecondServe(clips, armsNow(), state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), Detect.detectHits(state.prep, 7, 0.3).times);
     const list = Detect.showEnds(clips, sounds, state.arms, near ? 1 : 0.5, state.prep.duration);
     // カメラの近くでボールをつく音で終える。高い位置では音が遠く、得が無かったので使わない
     const cut = state.courtPx && !lowCam() ? list : Detect.cutAtTaps(list, Detect.detectHits(state.prep, 7, 0.3).times, sounds);

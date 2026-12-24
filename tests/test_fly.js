@@ -243,6 +243,22 @@ check('low camera: volleys at the net are not cut', nev === 14, nev);
 }
 check('app drops far-player frames only for a low camera', /Detect\.nearOnly\(k\[0\] && state\.courtPx/.test(app) && /const k = \[lowCam\(\),/.test(app), 'cut/app.js');
 check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\.courtPx\) list = Detect\.endsAtNet\(/.test(app), 'cut/app.js');
+{ // 1st サーブのフォルトが頭に付いた区間は 2nd サーブから
+  const ct = [[0.1, 0.9], [0.9, 0.9], [0.7, 0.4], [0.3, 0.4]], a = (t, y, x) => [t, t + 1, 1, x || 0.5, y];
+  const go = (arms, hits, c, k) => D.fromSecondServe([Object.assign({ start: 10, end: 30, hits: 9 }, c)], arms, k === undefined ? ct : k, hits)[0];
+  const f = [a(11, 0.92), a(18, 0.92)], h = [12, 19, 21, 23];
+  const r = go(f, h, { serve: 12, core: [10, 30] });
+  check('second serve: starts at the retry', r.start === 17 && r.end === 30 && r.hits === 3 && r.serve === 18 && !r.core, JSON.stringify(r));
+  check('second serve: no court, no change', go(f, h, {}, null).start === 10, '');
+  check('second serve: feet inside the court is a rally shot', go([a(11, 0.92), a(18, 0.7)], h).start === 10, '');
+  check('second serve: long rally before it is kept', go(f, [12, 13, 14, 15, 16, 17, 19]).start === 10, '');
+  check('second serve: a hit just before it is kept', go(f, [12, 17.7, 19]).start === 10, '');
+  check('second serve: hands on head without a hit or a first serve', go([a(18, 0.92)], [12]).start === 10 && go([a(18, 0.92)], [12, 19]).start === 17, '');
+  check('second serve: faults are left alone', go(f, h, { fault: true }).start === 10, '');
+  const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
+  check('app starts clips at the second serve', /clips = Detect\.fromSecondServe\(clips, armsNow\(\)/.test(app), 'cut/app.js');
+}
+
 { // 区間の終わりを、ポイントの終わりが映るところまで延ばす
   const go = (snd, arms, c, dur) => D.showEnds(c || [{ start: 2, end: 10 }], snd, arms || [], 1, dur || 60).map((x) => x.end).join(' ');
   const g = [go([]), go([9.8, 10.4]), go([11.2]), go([10.4], [[11, 11.3, 1]]), go([10.4], [], [{ start: 2, end: 10 }, { start: 11.2, end: 20 }]), go([], [], null, 10.3), go([10.4], [], [{ start: 2, end: 10, fault: true }])].join(' / ');

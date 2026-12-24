@@ -1078,6 +1078,41 @@
     });
   }
 
+  /* ファーストサーブのフォルトが頭に付いたままの区間を、セカンドサーブから始める。
+     区間の始まりから 3〜12 秒後に、手前の選手がもう一度ベースラインの後ろで足を止めてサーブの構えに入っていて、
+     そこまでの打球が 5 回以下・直前 0.6 秒に打球が無ければ、打ち直し。足がコートの中（ラリー中の高い球など）なら使わない。
+     手を上げた所に打球音があるか、区間の頭でも手前の選手がサーブしている時だけ（リターンをミスして頭を抱えた選手をサーブと間違えた）。
+     court は手前左・手前右・奥右・奥左（画面の割合）。コートが分からない動画では何もしない */
+  const SECOND_MIN = 3, SECOND_MAX = 12, SECOND_HITS = 5, SECOND_QUIET = 0.6, SECOND_FOOT = -0.02;
+  function fromSecondServe(clips, arms, court, hits) {
+    if (!clips || !court || !arms) return clips;
+    const l = court[0], r = court[1], tall = Math.max(l[1], r[1]) - Math.min(court[2][1], court[3][1]);
+    const S = arms.filter(function (a) {
+      if (!a[2] || !(a[4] > 0)) return false;
+      const base = l[1] + (r[1] - l[1]) * Math.min(1, Math.max(0, (a[3] - l[0]) / ((r[0] - l[0]) || 1)));
+      return a[4] - base >= SECOND_FOOT * tall;
+    });
+    return clips.map(function (c) {
+      if (c.fault) return c;
+      let s = c.start, moved = false;
+      S.forEach(function (a) {
+        if (a[0] < s + SECOND_MIN || a[0] > s + SECOND_MAX || a[0] > c.end - 1) return;
+        const h = hits.filter(function (t) { return t >= s && t < a[0] - 0.2; });
+        if (h.length > SECOND_HITS || (h.length && a[0] - h[h.length - 1] < SECOND_QUIET)) return;
+        if (!hits.some(function (t) { return t > a[1] - 0.4 && t < a[1] + 1.2; }) &&
+          !S.some(function (b) { return b !== a && b[0] > c.start - 1.5 && b[0] < c.start + 2.5 && b[0] < a[0] - 2; })) return;
+        s = a[0] - 1; moved = true;
+      });
+      if (!moved) return c;
+      const o = Object.assign({}, c, { start: s });
+      delete o.core;
+      if (c.serve !== undefined) o.serve = s + 1;
+      if (c.at !== undefined) o.at = s;
+      if (c.hits !== undefined) o.hits = hits.filter(function (t) { return t >= s && t <= c.end; }).length;
+      return o;
+    });
+  }
+
   /* ポイントの終わり（アウトやネットになった所）が映る前に切れないよう、区間の終わりを pad 秒延ばす。
      切れた直後 0.7 秒以内に打球（小さい音も含む）があれば、まだ続いているので、その 1.5 秒後まで映す。次のサーブの前では延ばさない。
      高さ約 1m の自分たちの試合で、終わりが 0.5 秒以上映らないポイントは 27 → 7（pad 1）、
@@ -1709,7 +1744,7 @@
     deadClips: deadClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
