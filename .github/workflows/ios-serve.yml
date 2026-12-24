@@ -27,7 +27,10 @@ jobs:
           ffmpeg -nostdin -v error -y -ss ${{ inputs.t0 }} -t ${{ inputs.len }} -i "${{ inputs.url }}" -an -c:v libx264 -preset veryfast -crf 23 "$RUNNER_TEMP/w.mp4"
           ls -la "$RUNNER_TEMP/w.mp4"
       - name: Build
-        run: swiftc -O apps/cut-app/ios/App/App/ServeScan.swift tests/native/serves/main.swift -o "$RUNNER_TEMP/serves"
+        run: |
+          A=apps/cut-app/ios/App/App
+          clang -O2 -c $A/FlyScan.c -o "$RUNNER_TEMP/fly.o"
+          swiftc -O -import-objc-header $A/App-Bridging-Header.h $A/ServeScan.swift tests/native/serves/main.swift "$RUNNER_TEMP/fly.o" -o "$RUNNER_TEMP/serves"
       - name: Scan
         run: |
           "$RUNNER_TEMP/serves" "$RUNNER_TEMP/w.mp4" > serves.json; head -c 600 serves.json
