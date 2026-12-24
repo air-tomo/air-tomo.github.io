@@ -655,7 +655,10 @@
   // ポイントの終わりが映る前に切れないように延ばす。高さ 1.5 m 未満は球が見えにくく終わりが早めに出るので、長めに 1 秒
   function showEnds(clips) {
     const near = !!state.courtPx && Overlay.cameraHeight(state.courtPx) < 1.5;
-    return Detect.showEnds(clips, Detect.detectHits(state.prep, 10, 0.3).times, state.arms, near ? 1 : 0.5, state.prep.duration);
+    const sounds = Detect.detectHits(state.prep, 10, 0.3).times;
+    const list = Detect.showEnds(clips, sounds, state.arms, near ? 1 : 0.5, state.prep.duration);
+    // カメラの近くでボールをつく音で終える。高い位置では音が遠く、得が無かったので使わない
+    return state.courtPx && !lowCam() ? list : Detect.cutAtTaps(list, Detect.detectHits(state.prep, 7, 0.3).times, sounds);
   }
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
   function playClips(pl, st) {
