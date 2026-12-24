@@ -27,7 +27,8 @@ final class ServeScan {
     /// 0.5 秒ごとの、手前の選手の [体の真ん中の x, 一番下の y, 体の高さ]。どれも画面の高さに対する割合。見えない所は空。cut/detect.js addReturns がリターンの構えを見分けるのに使う
     var spots: [[Double]] = []
 
-    /// 1 コマごとの手前の選手の体の形 [両手の間, 肩の幅, 足の幅, 腰の低さ, 手の高さ, 体の高さ]（-9 は不明）。cut/detect.js rallyExtra が使う
+    /// 1 コマごとの手前の選手の体の形 [両手の間, 肩の幅, 足の幅, 腰の低さ, 手の高さ, 体の高さ, 肩の向き, 腰の向き]（-9 は不明）。cut/detect.js rallyExtra が使う
+    /// 向き: 右肩（右腰）が画面で左肩（左腰）より右にあれば +（背中がこちら＝ネット向き）、- なら顔がこちら。cut/detect.js deadClips が使う
     var body: [[Double]] = []
 
     func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
@@ -77,7 +78,7 @@ final class ServeScan {
         arms = ServeScan.armsUp(frames, fps: fps, aspect: Double(W / max(H, 1)))
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
         move = ServeScan.bodyMove(frames, aspect: Double(W / max(H, 1)))
-        body = frames.map { $0?.shape ?? [-9, -9, -9, -9, -9, -9] }
+        body = frames.map { $0?.shape ?? [-9, -9, -9, -9, -9, -9, -9, -9] }
         spots = ServeScan.bodySpots(frames, aspect: Double(W / max(H, 1)))
         return ServeScan.serves(frames, fps: fps, aspect: Double(W / max(H, 1)))
     }
@@ -140,12 +141,13 @@ final class ServeScan {
     static func bodyShape(_ x: (VNHumanBodyPoseObservation.JointName) -> Double?, _ y: (VNHumanBodyPoseObservation.JointName) -> Double?, height: Double, aspect: Double) -> [Double] {
         func r(_ v: Double) -> Double { return (v * 1000).rounded() / 1000 }
         func mean(_ a: [Double]) -> Double { return a.reduce(0, +) / Double(a.count) }
-        var o: [Double] = [-9, -9, -9, -9, -9, r(height)]
+        var o: [Double] = [-9, -9, -9, -9, -9, r(height), -9, -9]
         if let ax = x(.leftWrist), let ay = y(.leftWrist), let bx = x(.rightWrist), let by = y(.rightWrist) {
             let dx: Double = (ax - bx) * aspect, dy: Double = ay - by
             o[0] = r((dx * dx + dy * dy).squareRoot() / height)
         }
-        if let a = x(.leftShoulder), let b = x(.rightShoulder) { o[1] = r(abs(a - b) * aspect / height) }
+        if let a = x(.leftShoulder), let b = x(.rightShoulder) { o[1] = r(abs(a - b) * aspect / height); o[6] = r((b - a) * aspect / height) }
+        if let a = x(.leftHip), let b = x(.rightHip) { o[7] = r((b - a) * aspect / height) }
         if let a = x(.leftAnkle), let b = x(.rightAnkle) { o[2] = r(abs(a - b) * aspect / height) }
         let hip: [Double] = [y(.leftHip), y(.rightHip)].compactMap { $0 }
         let sho: [Double] = [y(.leftShoulder), y(.rightShoulder)].compactMap { $0 }

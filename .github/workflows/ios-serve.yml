@@ -30,7 +30,7 @@ jobs:
         run: swiftc -O apps/cut-app/ios/App/App/ServeScan.swift tests/native/serves/main.swift -o "$RUNNER_TEMP/serves"
       - name: Scan
         run: |
-          "$RUNNER_TEMP/serves" "$RUNNER_TEMP/w.mp4" | tee serves.json
+          "$RUNNER_TEMP/serves" "$RUNNER_TEMP/w.mp4" > serves.json; head -c 600 serves.json
           python3 -c "import json;d=json.load(open('serves.json'));print('times (original video):',' '.join('%.2f'%(t+${{ inputs.t0 }}) for t in d['t']))"
       - uses: actions/upload-artifact@v4
         with: { name: serves, path: serves.json }
