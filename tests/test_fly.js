@@ -51,6 +51,10 @@ check('first-serve fault is dropped, far clip is kept', !!nw && !nw.some((c) => 
 check('good clips are left alone', D.byNearServes(good, arms, F2, court, [], false) === null, 'null');
 check('low camera: used whenever the ball is visible', !!D.byNearServes(good, arms, F2, court, [], true), 'ok');
 check('ball not visible: left alone', D.byNearServes(off, arms, F2.slice(0, 12), court, [], true) === null, 'null');
+// サーブ集: ポイントの始まり（腕 → 打球音 → 始まり+1.5 秒）と、ベースラインの後ろで腕を上げた所。ネット際のスマッシュは入れない
+const sCourt = [[0.1, 0.9], [0.9, 0.9], [0.7, 0.4], [0.3, 0.4]];
+const shots = D.serveShots([{ start: 10, end: 20 }, { start: 40, end: 50 }, { start: 70, end: 80 }], [43, 45], [], [[11, 12, 1, 0.5, 0.92], [30, 30.5, 1, 0.5, 0.95], [60, 60.5, 1, 0.5, 0.6], [90, 90.5, 0, 0.5, 0.95]], sCourt, 100).clips.map(function (c) { return +c.at.toFixed(1); });
+check('serve collection: arms, sound, start, extra serve; no smash', JSON.stringify(shots) === JSON.stringify([12.2, 30.7, 43, 71.5]), JSON.stringify(shots));
 // 5) 球が見えない動画: いつもの区間が長すぎて合わないときだけ、サーブと打球音の続きで区切る
 const snd = [], long = [];
 T2.forEach((t) => { for (let j = 0; j < 4; j++) snd.push(t + 0.7 + j * 2); long.push({ start: t - 9, end: t + 15, hits: 4 }); });

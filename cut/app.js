@@ -576,9 +576,8 @@
     stopPreview();
     const st = state.settings[state.mode];
     const kind = state.mode === 'tennis' ? (state.cutKind || 'points') : '';
-    const r = kind === 'serves' || kind === 'strokes' ? Detect.tennisShots(state.prep, st, kind, state.play ? state.play.clips : null)
-      : state.mode === 'tennis' ? (lowCam() ? lowClips(st)
-        : state.play ? playClips(state.play, st) : noCourtClips() || Detect.tennisClips(state.prep, st)) : Detect.golfClips(state.prep, st);
+    const r = kind === 'serves' || kind === 'strokes' ? shotCollection(kind, st)
+      : state.mode === 'tennis' ? pointClips(st) : Detect.golfClips(state.prep, st);
     document.querySelectorAll('#kindChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.kind === (kind || 'points')); });
     state.clips = r.clips.map(function (c) { if (c.on === undefined) c.on = true; return c; });
     state.points = r.points || null;
@@ -591,6 +590,19 @@
     state.auto = state.clips.map(function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2), c.on ? 1 : 0]; });
     renderClips();
     state.emptyJob = checkEmpty();
+  }
+
+  function pointClips(st) {
+    return lowCam() ? lowClips(st) : state.play ? playClips(state.play, st) : noCourtClips() || Detect.tennisClips(state.prep, st);
+  }
+  // サーブ集・ストローク集。切り出したポイントをもとに集める（サーブ集は外した 1st サーブのフォルトも入れる）。
+  // 腕の動きが取れていない時（ブラウザ版など）のサーブは、今までどおり打球音の間隔で探す
+  function shotCollection(kind, st) {
+    const C = pointClips(st).clips;
+    if (kind === 'strokes') return Detect.tennisShots(state.prep, st, kind, C.filter(function (c) { return !c.fault; }));
+    if (!state.arms || !state.arms.length) return Detect.tennisShots(state.prep, st, kind, state.play ? state.play.clips : null);
+    return Detect.serveShots(C, Detect.detectHits(state.prep, 7, 0.3).times, Detect.detectHits(state.prep, 10, 0.3).times, armsNow(),
+      state.courtPx ? state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }) : null, state.prep.duration);
   }
 
   // 低い位置から撮った動画: 打球音の区間を、見つけたサーブで直す（始まりをサーブに合わせ、打球音の区間から漏れたポイントを足す）

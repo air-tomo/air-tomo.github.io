@@ -572,17 +572,44 @@
       if (kind === 'serves') { pick.push(q.start); return; }
       hits.forEach(function (t, i) { if (t > q.start + 0.2 && t <= q.end + 1e-3 && lv[i] >= loud) pick.push(t); });
     });
-    pick.sort(function (x, y) { return x - y; });
-    const pre = kind === 'serves' ? 2.5 : 1.2, post = kind === 'serves' ? 1.5 : 0.9, name = kind === 'serves' ? 'サーブ' : 'ストローク';
+    return kind === 'serves' ? shotClips(pick, 2.5, 1.5, 'サーブ', prep.duration, hits.length) : shotClips(pick, 1.2, 0.9, 'ストローク', prep.duration, hits.length);
+  }
+  // 打球の時刻から 1 本ずつの区間を作る（重なるものはつなぐ）
+  function shotClips(times, pre, post, name, dur, hitCount) {
     const clips = [];
-    pick.forEach(function (t) {
-      const start = Math.max(0, t - pre), end = Math.min(prep.duration, t + post);
+    times.slice().sort(function (x, y) { return x - y; }).forEach(function (t) {
+      const start = Math.max(0, t - pre), end = Math.min(dur, t + post);
       const last = clips[clips.length - 1];
       if (last && start < last.end) { last.end = end; last.n++; return; }
       clips.push({ start: start, end: end, at: t, n: 1 });
     });
     clips.forEach(function (c, i) { c.label = name + ' ' + (i + 1); c.detail = (c.n > 1 ? c.n + ' 打・' : '') + '打球 ' + fmt(c.at); });
-    return { clips: clips, count: clips.length, unit: name, hitCount: hits.length };
+    return { clips: clips, count: clips.length, unit: name, hitCount: hitCount };
+  }
+
+  // サーブ集: 切り出したポイント（1st サーブのフォルトも含む）の始まりと、手前の選手が腕を上げた所（arms）から集める。
+  // arms はネット際のスマッシュや汗をふく動きも拾うので、足がベースラインの近くか後ろのものだけ足す。コートが分からなければ全部。
+  // 打つ時刻は、腕を上げた終わりの 0.2 秒後 → 最初の打球音 → 始まりの 1.5 秒後 の順に決める
+  const SERVE_FOOT = 0.12;   // ベースラインより手前に入ってよい幅（コートの画面での縦の長さに対する割合）
+  function serveShots(points, hits, weak, arms, court, dur) {
+    const A = (arms || []).slice();
+    const first = function (L, c) { return L.filter(function (t) { return t >= c.start && t <= c.start + 4; })[0]; };
+    const T = points.map(function (c) {
+      const a = A.filter(function (a) { return a[0] >= c.start - 1 && a[0] <= c.start + 4; })[0];
+      if (a) return a[1] + 0.2;
+      const t = first(hits, c), w = t === undefined ? first(weak || [], c) : t;
+      return w === undefined ? c.start + 1.5 : w;
+    });
+    const base = function (x) {   // 手前のベースラインの、横の位置 x での高さ
+      const l = court[0], r = court[1];
+      return l[1] + (r[1] - l[1]) * Math.min(1, Math.max(0, (x - l[0]) / ((r[0] - l[0]) || 1)));
+    };
+    A.forEach(function (a) {
+      if (!a[2] || T.some(function (t) { return Math.abs(t - a[1] - 0.2) < 3; })) return;
+      if (court && a[4] !== undefined && a[4] < base(a[3]) - SERVE_FOOT * (Math.max(court[0][1], court[1][1]) - Math.min(court[2][1], court[3][1]))) return;
+      T.push(a[1] + 0.2);
+    });
+    return shotClips(T, 2.5, 1.5, 'サーブ', dur, hits.length);
   }
 
   // 低い位置から撮った動画: 手前の選手のサーブ（手首が頭より上・その前は足が止まっている。iPhone の体の向き検出で見つける）で区間を直す。
@@ -1682,7 +1709,7 @@
     deadClips: deadClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
