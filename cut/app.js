@@ -673,7 +673,9 @@
     const sounds = Detect.detectHits(state.prep, 10, 0.3).times;
     const list = Detect.showEnds(clips, sounds, state.arms, near ? 1 : 0.5, state.prep.duration);
     // カメラの近くでボールをつく音で終える。高い位置では音が遠く、得が無かったので使わない
-    return state.courtPx && !lowCam() ? list : Detect.cutAtTaps(list, Detect.detectHits(state.prep, 7, 0.3).times, sounds);
+    const cut = state.courtPx && !lowCam() ? list : Detect.cutAtTaps(list, Detect.detectHits(state.prep, 7, 0.3).times, sounds);
+    const src = rallySrc();   // 終わった後が長い区間を切る
+    return src ? Detect.cutTails(cut, Object.assign(src, { extra: extraNow() }), RallyModel) : cut;
   }
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
   function playClips(pl, st) {

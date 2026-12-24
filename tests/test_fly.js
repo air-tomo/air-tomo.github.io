@@ -133,6 +133,15 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
     const go = (low, c, e) => D.trimIdle([c], Object.assign({}, rsrc, { low: low, extra: e === undefined ? ex2 : e }), M1)[0];
     const L = go(true, { start: 92, end: 120 }), H = go(false, { start: 92, end: 120 }), V = go(true, { start: 92, end: 120, serve: 95 }), N = go(true, { start: 92, end: 120 }, null), F = go(true, { start: 92, end: 120, fault: true }), E = go(true, { start: 200, end: 210 });
     check('idle seconds around a point are cut, the serve is kept, nothing without the extra values', L.start === 99 && L.end === 111 && H.start === 98 && H.end === 112 && V.start === 94 && N.start === 92 && N.end === 120 && F.end === 120 && E.start === 200 && E.end === 210, [L, H, V].map((c) => c.start + '-' + c.end).join(' '));
+    { // 点数が 0 の少し上に残り続ける後ろを切る。2 つのモデルの両方が下がった時だけ
+      const flat = (z0) => ({ w0: z0, bias: 0, sw: 1.5, k: 11, shift: [], w: Array(11).fill(0), mu: Array(11).fill(0), sd: Array(11).fill(1) });
+      const full = { w0: 0.5, bias: 0, sw: 1.5, k: 20, shift: [], w: w.map((v, i) => i === 11 ? 5 : 0), mu: Array(20).fill(0), sd: Array(20).fill(1) };
+      const ct = (z0, c, e) => D.cutTails([c], Object.assign({}, rsrc, { low: true, extra: e === undefined ? ex2 : e }), Object.assign(flat(z0), { full: full }))[0].end;
+      const c1 = { start: 98, end: 125 };
+      check('a long weak tail is cut 3 s after the play', ct(-5, c1) === 113, ct(-5, c1));
+      check('the tail stays when the other model still sees play, for faults, short tails and without the extra values', ct(4, c1) === 125 && ct(-5, Object.assign({ fault: true }, c1)) === 125 && ct(-5, { start: 98, end: 112 }) === 112 && ct(-5, c1, null) === 125 && ct(-5, { start: 200, end: 220 }) === 220, 'そのまま');
+      check('app cuts the long tails after showing the ends', /return src \? Detect\.cutTails\(cut, /.test(app), 'cut/app.js');
+    }
     check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = showEnds\(trimIdle\(list\)\);/.test(app), 'cut/app.js');
   }
   check('app gives the extra values only from 1.5 m up', /extra: Overlay\.cameraHeight\(state\.courtPx\) >= 1\.5 \? extraNow\(\) : null/.test(app), 'cut/app.js');

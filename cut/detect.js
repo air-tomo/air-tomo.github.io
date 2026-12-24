@@ -1606,6 +1606,26 @@
     });
   }
 
+  /* 終わった後が長い区間を切る。「ラリー中らしさ」が、その区間の一番高い所の TAIL_DROP 倍を最後に超えてから TAIL_KEEP 秒だけ残す。
+     隣のコートの音や球で点数が 0 の少し上に残り、区間が 5〜15 秒続くことがある。0 を境目にした trimIdle では切れない。
+     2 つのモデル（体の形を使うもの・使わないもの）の高い方を見て、両方が下がった時だけ切る。片方だけだと、手前の選手が画面から出た時に途中で切れる。
+     調整用 242 区間で、ポイントの後が 4 秒より長いもの 45 → 29 本、正しく切れた数は同じ（0.2〜0.3 倍・2.5〜3.5 秒のどれでも減らない） */
+  const TAIL_DROP = 0.25, TAIL_KEEP = 3;
+  function cutTails(clips, src, M) {
+    if (!M || !M.full || !src || !src.extra || !src.fly || !src.move || !src.court || !(src.dur >= RALLY_MIN)) return clips;
+    const F = courtFlights(src.fly, src.court), a = rallyScores(rallyInput(F, src, M.full), M.full), b = rallyScores(rallyInput(F, src, M), M);
+    const z = a.map(function (x, i) { return Math.max(x, b[i]); });
+    return clips.map(function (c) {
+      if (c.fault) return c;
+      const s = Math.max(0, Math.floor(c.start)), w = z.slice(s, Math.floor(c.end) + 1), top = Math.max.apply(null, w);
+      if (!(top > 0)) return c;
+      let q = w.length - 1;
+      while (w[q] < TAIL_DROP * top) q--;
+      const e = s + q + 1 + TAIL_KEEP;
+      return e < c.end ? Object.assign({}, c, { end: e }) : c;
+    });
+  }
+
   /* 切り出した区間のうち、ポイントが入っていないもの（歩き・ボール拾い・ボール出し）の印。区間ごとに true / false。
      打球音・飛んでいる球・手前の選手・「ラリー中らしさ」に、奥の選手のあたりの動き（Play の motion.far）を足して見る。
      奥の動きを足さないと、本物を失わずに外せる空の区間は 7 本 → 1 本に減る。 src.extra（体の形と音の強さ）は高さに関わらず要る */
@@ -1656,7 +1676,7 @@
     deadClips: deadClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
