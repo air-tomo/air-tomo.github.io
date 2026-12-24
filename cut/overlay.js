@@ -799,10 +799,12 @@
     });
     if (!best) return null;
     const k = 1920 / w, corners = O.CORNERS.map(function (c) { const p = O.apply(best.H, c[0], c[1]); return [p[0] * k, p[1] * k]; });
-    return { score: best.score, corners: best.score >= OBLIQUE_MIN ? corners : null, all: corners, cam: best.cam, low: O.isLow(corners, true), oblique: true };
+    return { score: best.score, corners: best.score >= OBLIQUE_NEW ? corners : null, all: corners, cam: best.cam, low: O.isLow(corners, true), oblique: true };
   }
   // 見直しに使う点数（7 場面の中央値）。0.64 でピックルボールの線に引っかかった取り違えがあり、正しいものは 0.79 以上だった
   const OBLIQUE_MIN = 0.7, OBLIQUE_GAIN = 0.15;
+  // コートがまったく見つかっていないときの合格点。初めて見る公開試合では 0.6 以上ならほぼ白線に重なり、0.55〜0.6 には怪しいものが混じった
+  const OBLIQUE_NEW = 0.6;
   /*
    * autoCourt の結果 best（無ければ null）を、同じ場面 frames（RGBA）で見直す。斜め用の探し方で見つけたコートが、
    * 場面の中央値で OBLIQUE_MIN 以上白線に合い、今のコートよりはっきり良いときだけ差し替える
@@ -817,14 +819,15 @@
     };
     const now = best && best.corners ? fit(best.corners) : 0;
     if (now > 1 - OBLIQUE_GAIN) return best;
+    const min = best && best.corners ? OBLIQUE_MIN : OBLIQUE_NEW;
     let top = null;
     for (let i = 0; i < F.length; i++) {
       const r = obliqueCourt(null, w, h, F[i]);
-      if (!r || r.score < OBLIQUE_MIN) continue;
+      if (!r || r.score < min) continue;
       const s = fit(r.corners);
       if (!top || s > top.score) top = { score: s, corners: r.corners, low: O.isLow(r.corners, false), oblique: true };
     }
-    return top && top.score >= OBLIQUE_MIN && top.score >= now + OBLIQUE_GAIN ? top : best;
+    return top && top.score >= min && top.score >= now + OBLIQUE_GAIN ? top : best;
   }
   function obliqueScore(H, m, w, h) {
     let total = 0, wt = 0;
