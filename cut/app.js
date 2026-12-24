@@ -489,7 +489,7 @@
   // いつもの方法が合っていない動画は、サーブと球の軌跡で区間を作り直す（Detect.byNearServes）
   async function scanServes(onProgress) {
     state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.far = null;
-    if (state.mode !== 'tennis' || !(lowCam() || state.courtPx) || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
+    if (state.mode !== 'tennis' || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
     const sub = await NativeBall.addListener('progress', function (e) { onProgress(e.p, 'サーブを探しています'); });
     try {
       const t0 = Date.now();
@@ -544,7 +544,7 @@
     const kind = state.mode === 'tennis' ? (state.cutKind || 'points') : '';
     const r = kind === 'serves' || kind === 'strokes' ? Detect.tennisShots(state.prep, st, kind, state.play ? state.play.clips : null)
       : state.mode === 'tennis' ? (lowCam() ? lowClips(st)
-        : state.play ? playClips(state.play, st) : Detect.tennisClips(state.prep, st)) : Detect.golfClips(state.prep, st);
+        : state.play ? playClips(state.play, st) : noCourtClips() || Detect.tennisClips(state.prep, st)) : Detect.golfClips(state.prep, st);
     document.querySelectorAll('#kindChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.kind === (kind || 'points')); });
     state.clips = r.clips.map(function (c) { if (c.on === undefined) c.on = true; return c; });
     state.points = r.points || null;
@@ -600,6 +600,22 @@
     });
     clips = faults(clips);
     return Object.assign({}, r, { clips: clips, count: clips.filter(function (c) { return !c.fault; }).length });
+  }
+  // コートの白線を見つけられなかった動画: 打球音だけに頼らず、体の動きと飛んでいる球も使う（Detect.noCourtClips）
+  function noCourtClips() {
+    if (state.courtPx || !state.arms || !state.fly || !state.move || typeof RallyModel === 'undefined') return null;
+    const list = Detect.noCourtClips({ extra: extraNow(), fly: state.fly, arms: state.arms, move: state.move, spots: state.spots, dur: state.prep.duration,
+      hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times }, RallyModel);
+    if (!list) return null;
+    const real = list.filter(function (c) { return !c.fault; });
+    if (!real.length) return null;
+    list.forEach(function (c) {
+      c.at = c.start;
+      if (c.fault) Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' });
+    });
+    real.forEach(function (c, i) { c.label = 'ポイント ' + (i + 1); c.detail = c.hits + ' 打'; });
+    if (state.playReason === 'nocourt') state.playNote = 'コートの白線を自動で見つけられなかったため、選手の動き・ボール・打球音で切り出しています。コートの位置を指定すると、より正確になります。';
+    return { clips: list, count: real.length, unit: 'ポイント', points: real.map(function (c) { return { hits: c.hits, parts: [{ start: c.start, end: c.end, hits: c.hits }] }; }) };
   }
   // いつもの方法が合っていない動画だけ、手前のサーブと球の軌跡で作り直した区間を返す（合っていれば null）
   function nearServeClips(clips, hits, audio) {

@@ -116,6 +116,15 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
   const z = Array(600).fill(Array(9).fill(0));
   check('full weights are used only with the extra values', RM.full.w.length === 20 * (RM.full.shift.length + 1) && RM.full.mu.length === RM.full.w.length && RM.full.sd.every((v) => v > 0) &&
     JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { extra: null }), RM)) === JSON.stringify(D.rallyClips([], rsrc, RM)) && Array.isArray(D.rallyClips([], Object.assign({}, rsrc, { extra: z }), RM)), RM.full.w.length);
+  { // コートの白線が見つからない動画: 2 つの重みを混ぜて、体の動き・球・打球音で区間を作る
+    const A = D.rallyFeatures([], [], [], [], null, 30).map((x, i) => x.map((v, j) => ((i * 7 + j * 3) % 5) / 5)), X = A.map((x, i) => x.concat(Array(9).fill(0).map((v, j) => ((i * 3 + j) % 7) / 7 - 0.4)));
+    const mean = (a, b) => a.map((v, i) => (v + b[i]) / 2), raw = (m, x) => D.rallyScores(x, Object.assign({}, m, { bias: 0 }));
+    const got = raw(D.mixRally(RM, RM.full), X), want = mean(raw(RM, A), raw(RM.full, X));
+    check('mixed weights give the average score', got.every((v, i) => Math.abs(want[i]) > 4 || Math.abs(v - want[i]) < 1e-6), got[10].toFixed(3) + ' / ' + want[10].toFixed(3));
+    const nc = Object.assign({}, rsrc, { court: null, extra: z }), r = D.noCourtClips(nc, RM);
+    check('no court found: clips are made without the court', Array.isArray(r) && r.length >= 3 && r.every((c) => c.end > c.start), r && r.length);
+    check('no court and no body data: back to hit sounds', D.noCourtClips(Object.assign({}, nc, { extra: null }), RM) === null && D.noCourtClips(Object.assign({}, nc, { dur: 100 }), RM) === null, 'null');
+  }
   { // 前後のラリー中らしくない所を削る（重みは「手首の速さ」だけの見本）
     const w = Array(20).fill(0), M1 = { full: { w0: -1, bias: 0, sw: 1.5, k: 20, shift: [], w: w.map((v, i) => i === 11 ? 2 : 0), mu: Array(20).fill(0), sd: Array(20).fill(1) } };
     const ex2 = Array.from({ length: 600 }, (v, i) => Array(9).fill(0).map((q, j) => j === 0 && i >= 100 && i < 110 ? 1 : 0));
