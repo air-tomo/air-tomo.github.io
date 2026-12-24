@@ -254,6 +254,9 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('second serve: long rally before it is kept', go(f, [12, 13, 14, 15, 16, 17, 19]).start === 10, '');
   check('second serve: a hit just before it is kept', go(f, [12, 17.7, 19]).start === 10, '');
   check('second serve: hands on head without a hit or a first serve', go([a(18, 0.92)], [12]).start === 10 && go([a(18, 0.92)], [12, 19]).start === 17, '');
+  // カメラが低いと足がコートの中に見える（ここでは -0.1）。1 本目と同じ立ち位置なら打ち直し、違う位置なら使わない
+  check('second serve: low camera, same spot as the first serve', go([a(11, 0.85, 0.4), a(18, 0.85, 0.42)], h).start === 17, '');
+  check('second serve: low camera, another spot is kept', go([a(11, 0.85, 0.4), a(18, 0.85, 0.6)], h).start === 10, '');
   check('second serve: faults are left alone', go(f, h, { fault: true }).start === 10, '');
   const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
   check('app starts clips at the second serve', /clips = Detect\.fromSecondServe\(clips, armsNow\(\)/.test(app), 'cut/app.js');

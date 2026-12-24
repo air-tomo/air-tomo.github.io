@@ -1084,13 +1084,18 @@
      手を上げた所に打球音があるか、区間の頭でも手前の選手がサーブしている時だけ（リターンをミスして頭を抱えた選手をサーブと間違えた）。
      court は手前左・手前右・奥右・奥左（画面の割合）。コートが分からない動画では何もしない */
   const SECOND_MIN = 3, SECOND_MAX = 12, SECOND_HITS = 5, SECOND_QUIET = 0.6, SECOND_FOOT = -0.02;
+  // 1 本目のサーブが見えていて、同じ立ち位置（画面の幅の 5% 以内）からの打ち直しなら、足の高さの条件はゆるくてよい。
+  // カメラが低いと、足の位置が少しずれるだけでコートの中に見える（自分たちの試合で、打ち直し 2 回が -0.09・-0.12 になった）
+  const SECOND_SAME = 0.05, SECOND_FOOT_SAME = -0.15;
   function fromSecondServe(clips, arms, court, hits) {
     if (!clips || !court || !arms) return clips;
     const l = court[0], r = court[1], tall = Math.max(l[1], r[1]) - Math.min(court[2][1], court[3][1]);
-    const S = arms.filter(function (a) {
-      if (!a[2] || !(a[4] > 0)) return false;
-      const base = l[1] + (r[1] - l[1]) * Math.min(1, Math.max(0, (a[3] - l[0]) / ((r[0] - l[0]) || 1)));
-      return a[4] - base >= SECOND_FOOT * tall;
+    const foot = function (a) {
+      return (a[4] - (l[1] + (r[1] - l[1]) * Math.min(1, Math.max(0, (a[3] - l[0]) / ((r[0] - l[0]) || 1))))) / tall;
+    };
+    const all = arms.filter(function (a) { return a[2] && a[4] > 0 && foot(a) >= SECOND_FOOT_SAME; });
+    const S = all.filter(function (a) {
+      return foot(a) >= SECOND_FOOT || all.some(function (b) { return a[0] - b[0] >= SECOND_MIN && a[0] - b[0] <= SECOND_MAX && Math.abs(a[3] - b[3]) < SECOND_SAME; });
     });
     return clips.map(function (c) {
       if (c.fault) return c;
@@ -1100,7 +1105,7 @@
         const h = hits.filter(function (t) { return t >= s && t < a[0] - 0.2; });
         if (h.length > SECOND_HITS || (h.length && a[0] - h[h.length - 1] < SECOND_QUIET)) return;
         if (!hits.some(function (t) { return t > a[1] - 0.4 && t < a[1] + 1.2; }) &&
-          !S.some(function (b) { return b !== a && b[0] > c.start - 1.5 && b[0] < c.start + 2.5 && b[0] < a[0] - 2; })) return;
+          !all.some(function (b) { return b !== a && b[0] > c.start - 1.5 && b[0] < c.start + 2.5 && b[0] < a[0] - 2; })) return;
         s = a[0] - 1; moved = true;
       });
       if (!moved) return c;
