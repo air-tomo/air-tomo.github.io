@@ -1170,7 +1170,7 @@
     const K = X[0] ? X[0].length : 0;
     return X.map(function (_, i) {
       let z = M.w0 + M.bias;
-      [0].concat(RALLY_SHIFT).forEach(function (d, j) {
+      [0].concat(M.shift || RALLY_SHIFT).forEach(function (d, j) {
         const x = X[i + d];
         for (let k = 0; k < K; k++) { const q = j * K + k; z += M.w[q] * ((x ? x[k] : 0) - M.mu[q]) / M.sd[q]; }
       });
@@ -1374,6 +1374,7 @@
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
   function rallyClips(clips, src, M) {
     if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
+    if (!src.low && M.high) M = M.high;   // カメラが高い時は、いろいろな会場で学習した重み
     const F = courtFlights(src.fly, src.court);
     if (F.length < src.dur / 60 * 3) return null;     // 球がほとんど見えていない動画では当てにならない
     // 音がほとんど入っていない動画の、まれな音は雑音。無いものとして扱う（リターンを足す基準も下げる）

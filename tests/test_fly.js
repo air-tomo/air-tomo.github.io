@@ -97,6 +97,7 @@ const rc = D.rallyClips([], rsrc, RM) || [];
 check('no clips at all: the model makes them', rc.length === rt.length && rc.every((c, i) => Math.abs(c.start - rt[i]) < 4 && c.end > rt[i] + 6 && c.end < rt[i] + 16), rc.length + ' / ' + rt.length);
 const ra = D.rallyClips([], Object.assign({}, rsrc, { fly: rf.concat([fl(20.5), fl(21.7)]), arms: rsrc.arms.concat([[20, 20.4, 1]]) }), RM) || [];
 check('a short point missed by the model is added from the serve', ra.length === rt.length + 1 && ra[0].start <= 20, ra.length);
+check('high camera uses its own weights, low camera does not', RM.high.w.length === 11 * (RM.high.shift.length + 1) && JSON.stringify(D.rallyClips([], rsrc, RM)) === JSON.stringify(D.rallyClips([], rsrc, RM.high)) && JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { low: true }), RM)) === JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { low: true }), Object.assign({}, RM, { high: null }))), 'high ' + RM.high.w.length);
 check('clips that agree are kept', D.rallyClips(rt.map((t) => ({ start: t - 1, end: t + 11 })), rsrc, RM) === null, 'そのまま');
 check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, rsrc, { fly: rf.slice(0, 4) }), RM) === null && D.rallyClips([], Object.assign({}, rsrc, { court: null }), RM) === null, 'そのまま');
 check('app keeps its own clips when the whole match was ball-tracked', /list = \(!pl\.ball && rallySwitch\(list\)\) \|\| Detect\.joinShort\(list\)/.test(app), 'cut/app.js');
