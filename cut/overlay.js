@@ -638,6 +638,7 @@
     return best;
   }
 
+  const MAX_HEIGHT = 30;   // m。公開試合 119 本は 0.3〜6.4 m、スコア表示をコートと取り違えた 1 本だけ 550 m
   function autoCourt(rgba, w, h) {
     const m = whiteMask(rgba, w, h);
     const lines = hough(m, w, h, 24);
@@ -666,6 +667,8 @@
             if (Math.min(cq[0][1], cq[1][1]) - Math.max(cq[2][1], cq[3][1]) < 0.2 * h) continue;
             if (Math.abs(cq[0][1] - cq[1][1]) > 0.12 * h || Math.abs(cq[2][1] - cq[3][1]) > 0.08 * h) continue;
             if (!(cq[0][0] < cq[3][0] && cq[1][0] > cq[2][0])) continue;
+            // カメラの高さがありえない「コート」は取り違え（スコア表示の枠など、奥へすぼまらない四角）
+            if (!(O.cameraHeight(cq) <= MAX_HEIGHT)) continue;
             // 手前のベースラインが画面の中に写るはずなのに白線が無いなら、取り違え（手前のベースラインをサービスラインと見るなど）
             const nb = lineSupport(H, m, w, h, NEAR[0]);
             if (nb.n >= 10 && nb.on < 0.4 * nb.n) continue;

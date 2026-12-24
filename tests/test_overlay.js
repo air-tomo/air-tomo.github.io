@@ -166,5 +166,17 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const bad = { corners: [[-40, 700], [1149, 692], [1219, 492], [734, 489]], score: 1 };
   check('a wrong court behind a fence is dropped', O.betterCourt([bare, bare, bare], W, Hh, bad) === null, 'null');
 }
+// 左上のスコア表示の枠（ほぼ長方形）は、コートと取り違えない
+{
+  const W = 480, Hh = 270, img = new Uint8ClampedArray(W * Hh * 4);
+  for (let i = 0; i < W * Hh; i++) { img[i * 4] = 60; img[i * 4 + 1] = 110; img[i * 4 + 2] = 160; img[i * 4 + 3] = 255; }
+  const box = [[20, 200], [180, 200], [179, 40], [21, 40]], Hc = O.homography(O.CORNERS, box), L = 23.77, D = 5.485, S = 4.115, SV = 6.40;
+  for (const l of [[-D, 0, D, 0], [-D, L, D, L], [-D, 0, -D, L], [D, 0, D, L], [-S, 0, -S, L], [S, 0, S, L], [-S, L / 2 - SV, S, L / 2 - SV], [-S, L / 2 + SV, S, L / 2 + SV], [0, L / 2 - SV, 0, L / 2 + SV]]) for (let j = 0; j <= 2000; j++) {
+    const p = O.apply(Hc, l[0] + (l[2] - l[0]) * j / 2000, l[1] + (l[3] - l[1]) * j / 2000), i = (Math.round(p[1]) * W + Math.round(p[0])) * 4;
+    img[i] = img[i + 1] = img[i + 2] = 235;
+  }
+  const r = O.autoCourt(img, W, Hh);
+  check('a flat frame (scoreboard) is not a court', O.cameraHeight(box) > 30 && !(r && r.corners && O.cameraHeight(r.corners) > 30), O.cameraHeight(box).toFixed(0) + ' m');
+}
 console.log('test_overlay:', fails.length ? 'NG ' + fails.join(', ') : 'OK');
 process.exit(fails.length ? 1 : 0);
