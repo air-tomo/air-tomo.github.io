@@ -1023,7 +1023,8 @@
   const SPOT_SAME = 1.5, SPOT_APART = 2, SPOT_LONG = 10, SPOT_TURNS = 3, SPOT_BACK = 9, SPOT_GAME = 15, SPOT_STILL = 0.25, SPOT_IN = 7;
   function sameSpotFaults(clips, arms, spots, court, move) {
     if (!clips || !spots || !court || !move) return clips;
-    const dist = netDistance(court), back = function (p) { return dist(p[0] * 9 / 16, p[1]) >= SPOT_BACK; };
+    const dist = netDistance(court), wide = netDistance(court, true), right = function (p) { return wide(p[0] * 9 / 16, p[1]) > 0; };
+    const back = function (p) { return dist(p[0] * 9 / 16, p[1]) >= SPOT_BACK; };
     const serve = function (a, b) { return (arms || []).some(function (q) { return q[2] && q[0] > a && q[0] < b; }); };
     const mid = function (a) { a.sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
     // 始まりの 1 秒前から 4 秒後までで、いちばん足が止まっている 1.5 秒の [x, y, 体の高さ]。歩いて移動している所の位置を使わない
@@ -1047,6 +1048,7 @@
     return clips.map(function (c) {
       const i = real.indexOf(c);
       if (i < 0 || far[i] === null || far[i] >= SPOT_SAME || c.end - c.start > SPOT_LONG || !back(pos[i]) || !back(pos[i + 1])) return c;
+      if (right(pos[i]) !== right(pos[i + 1])) return c;   // 中央の線をまたいで替わったら、次のポイント（サーブは中央の線のすぐ右と左から打つので、体の大きさで測ると近く見える）
       if (serve(c.start - 1, c.end)) return c;   // 手前のサーブは footFaults / sideFaults で見る
       for (let k = Math.ceil(c.start * 2); k <= c.end * 2; k++) if (spots[k] && spots[k][2] > 0 && dist(spots[k][0] * 9 / 16, spots[k][1]) < SPOT_IN) return c;
       const n = real[i + 1].start;
@@ -1056,7 +1058,8 @@
   }
 
   // コートの 4 隅 [手前左, 手前右, 奥右, 奥左]（画面に対する割合）→ 点 (x, y) のネットまでの距離（m。手前が正、奥が負）を返す関数
-  function netDistance(court) {
+  // side が真なら、代わりにコートの中央の線からの横の距離（m。右が正）
+  function netDistance(court, side) {
     const a = court[0], b = court[1], c = court[2], d = court[3];
     const sx = a[0] - b[0] + c[0] - d[0], sy = a[1] - b[1] + c[1] - d[1];
     const ux = b[0] - c[0], uy = b[1] - c[1], vx = d[0] - c[0], vy = d[1] - c[1], D = ux * vy - vx * uy;
@@ -1065,6 +1068,7 @@
     return function (x, y) {   // 逆行列の 2・3 行目だけ使う
       const v = (m[5] * m[6] - m[3] * m[8]) * x + (m[0] * m[8] - m[2] * m[6]) * y + (m[2] * m[3] - m[0] * m[5]);
       const w = (m[3] * m[7] - m[4] * m[6]) * x + (m[1] * m[6] - m[0] * m[7]) * y + (m[0] * m[4] - m[1] * m[3]);
+      if (side) return 10.97 * (((m[4] * m[8] - m[5] * m[7]) * x + (m[2] * m[7] - m[1] * m[8]) * y + (m[1] * m[5] - m[2] * m[4])) / w - 0.5);
       return 23.77 * (0.5 - v / w);
     };
   }

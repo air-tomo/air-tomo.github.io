@@ -300,6 +300,8 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('same spot: a player who never changes sides is practising', go([R, R, R, R, R, R]) === '000000', '');
   check('same spot: a long rally, a run to the net and a near serve are kept', go(turn, { long: true }) === '000000' && go(turn, { run: true }) === '000000' && go(turn, { arms: [[11, 12, 1, 0.8, 0.92]] }) === '000000', '');
   check('same spot: the next clip near the net or a walking player proves nothing', go(turn, { y: { 1: 0.6 } }) === '000000' && go(turn, { move: 0.5 }) === '000000', '');
+  // 中央の線（この高さでは x = 0.89）をまたいで替わったら次のポイント。サーブは線のすぐ右と左から打つので、体の大きさで測ると近い
+  check('same spot: a server moving across the centre mark is a new point', go([0.99, 0.79, L, R, L, R]) === '000000' && go([0.99, 1.04, L, R, L, R]) === '100000', go([0.99, 0.79, L, R, L, R]) + ' ' + go([0.99, 1.04, L, R, L, R]));
   check('same spot: without the court nothing changes', go(turn, { court: null }) === '000000', '');
   const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
   check('app drops the far first-serve faults before showing the ends', /clips = Detect\.sameSpotFaults\(clips, armsNow\(\), nearNow\(\)\.spots,[\s\S]{0,200}Detect\.fromSecondServe/.test(app), 'cut/app.js');
