@@ -13,7 +13,7 @@ function envOf(id) {
 (async () => {
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(req.url.split('?')[0]).slice(1);
-    if (name === 'page.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<!doctype html>' + ['mp4.js', 'detect.js', 'ball.js', 'overlay.js', 'play_model.js', 'play.js'].map(f => '<script src="' + f + '"></script>').join('')); }
+    if (name === 'page.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<!doctype html>' + ['mp4.js', 'detect.js', 'ball.js', 'overlay.js', 'courtview.js', 'play_model.js', 'play.js'].map(f => '<script src="' + f + '"></script>').join('')); }
     const p = name.endsWith('.mp4') ? path.join(V, name) : path.join(ROOT, 'cut', name);
     if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : 'video/mp4' }); fs.createReadStream(p).pipe(res);

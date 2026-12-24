@@ -1823,7 +1823,7 @@
   async function makeTrack(clips) {
     if (!clips.length) return;
     // コートの線は映像から読み取る。はっきり読めたら何も聞かない。自信が無いときだけ、読み取った線を見せて確かめてもらう。
-    // 切り出しに使ったコート（state.courtPx）は変えない（変えると区間まで変わる）
+    // 切り出しに使ったコート（state.courtPx）はここでは変えない（変えると、できている区間まで変わる）
     if (!state.markCourt) {
       startProgress('コートの線を読み取っています', false);
       let r = null;

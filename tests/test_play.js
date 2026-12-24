@@ -191,7 +191,7 @@ try { chromium = require('playwright').chromium; } catch (e) { /* なし */ }
     const p = name === 'p.mp4' ? video : name === 'page.html' ? null : path.join(ROOT, 'cut', name);
     if (p === null) {
       res.writeHead(200, { 'Content-Type': 'text/html' });
-      return res.end('<!doctype html>' + ['mp4.js', 'detect.js', 'ball.js', 'overlay.js', 'play_model.js', 'play.js'].map(function (f) { return '<script src="' + f + '"></script>'; }).join(''));
+      return res.end('<!doctype html>' + ['mp4.js', 'detect.js', 'ball.js', 'overlay.js', 'courtview.js', 'play_model.js', 'play.js'].map(function (f) { return '<script src="' + f + '"></script>'; }).join(''));
     }
     if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : 'video/mp4' }); fs.createReadStream(p).pipe(res);
