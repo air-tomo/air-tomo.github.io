@@ -123,5 +123,6 @@ Python 版（`golf-swing-app/tools/court3d/tn_post.py`）と同じ方法で、�
 | `analyze/` | テニス試合解析の画面 |
 | `rally.js` | バウンド・サーブ・フォルト・イン/アウト・ポイントの組み立て |
 | `court.js` | コートの位置合わせ（白線・ネットポスト） |
+| `courtview.js` | 落下点・IN/OUT 用に、コートの線を映像から読み取る（角のタップなし）。自信が無いときだけ、引っぱって直す画面を出す |
 | `ball.js` | ブラウザでのボール検出（WebCodecs + ONNX Runtime Web） |
 | `bench/` | ボール検出の速度テスト |

@@ -344,7 +344,7 @@
       state.env = Detect.envelope(acc);
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
-      state.courtPx = null; state.courtLow = false;
+      state.courtPx = null; state.courtLow = false; state.markCourt = null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
       state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.far = null;
       if (tennisVideo) {
         band(0.3, 0.6);
@@ -553,9 +553,12 @@
   }
   async function retryWithCorners() {
     const dur = state.info.duration || 60;
-    const c = await askCorners(dur * 0.3);
-    if (!c) return;
-    state.courtPx = c;
+    startProgress('コートの線を読み取っています', false);
+    let r = null;
+    try { r = await readCourt([0.1, 0.25, 0.4, 0.55, 0.7, 0.85].map(function (k) { return dur * k; })); } catch (e) { console.warn(e); }
+    const c = r && r.sure && !r.kept ? r.corners : await askCourt(dur * 0.4, r && r.corners, r && r.M, 'この位置で判定し直す', 'やめる');
+    if (!c) { releaseWake(); show('stepReview'); return; }
+    state.courtPx = c; state.courtLow = Overlay.isLow(c); state.markCourt = c; state.courtMasks = r ? r.M : null; state.trackMemo = null;
     startProgress(cutLabel(), false);
     band(0, 0.5);
     await analyzeVideo(function (r) { setProgress(r); }, c);
@@ -897,7 +900,7 @@
     if (pn) {
       pn.hidden = !(tennis && state.playNote); pn.textContent = state.playNote || '';
       if (tennis && state.playReason) {
-        const b = el('button', 'chip', state.playReason === 'nocourt' ? 'コートの位置を指定して判定し直す' : 'コートの位置を指定し直す');
+        const b = el('button', 'chip', state.playReason === 'nocourt' ? 'コートの線を読み取り直す' : 'コートの線を確かめて判定し直す');
         b.type = 'button'; b.style.marginTop = '8px'; b.onclick = retryWithCorners;
         pn.appendChild(document.createElement('br')); pn.appendChild(b);
       }
@@ -956,7 +959,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
-        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null, extra: extraNow(),
+        court: state.courtPx || null, courtLow: !!state.courtLow, markCourt: state.markCourt || null, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null, extra: extraNow(),
         play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
     };
@@ -1173,7 +1176,7 @@
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
       state.cutKind = 'points'; state.mainOut = null;
-      state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
+      state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow; state.markCourt = rec.markCourt || null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
       state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.extra = rec.extra || null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
@@ -1689,73 +1692,108 @@
       video.currentTime = t;
     });
   }
-  async function autoCorners(times) {
+  // 動画の何場面かからコートの位置を読み取る（cut/courtview.js）。今わかっている位置より明らかに合うときだけ差し替わる
+  async function readCourt(times) {
     const video = $('srcVideo');
-    if (!video || !Overlay.autoCourt) return null;
+    if (!video || typeof CourtView === 'undefined') return null;
     video.pause();
     const cv = document.createElement('canvas'); cv.width = 480; cv.height = 270;
-    const g = cv.getContext('2d', { willReadFrequently: true });
-    let best = null; const seen = [];
+    const g = cv.getContext('2d', { willReadFrequently: true }), seen = [];
     for (const t of times) {
       await seekTo(video, t);
       if (video.readyState < 2) continue;
       g.drawImage(video, 0, 0, 480, 270);
-      const d = g.getImageData(0, 0, 480, 270).data, r = Overlay.autoCourt(d, 480, 270);
-      seen.push(d);
-      if (r && r.corners && (!best || r.score > best.score)) best = r;
-      if (best && best.score > 0.8) break;
-      await new Promise(function (ok) { setTimeout(ok, 0); });
+      seen.push(g.getImageData(0, 0, 480, 270).data);
     }
-    best = Overlay.betterCourt(seen, 480, 270, best);
-    return best ? best.corners : null;
+    const r = await CourtView.read(seen, state.courtPx);
+    console.log('court ' + JSON.stringify({ frames: seen.length, sure: r.sure, kept: !!r.kept, score: Math.round(r.score * 100) / 100 }));
+    return r;
+  }
+  function courtTimes(clips) {
+    const dur = state.info.duration || 0, t = clips.slice(0, 3).map(function (c) { return c.start + 1; });
+    return t.concat([0.15, 0.5, 0.85].map(function (k) { return dur * k; }));
   }
 
-  // ---- コートの角をタップで指定 ----
-  // 全体: ダブルスの 4 隅（手前左・手前右・奥右・奥左）。手前が写っていなければ、奥の 2 隅とネットの左右（ダブルスのサイドライン）
-  const L_ = 23.77, HD_ = 5.485, NET_ = 11.885;
-  const CORNER_SETS = {
-    full: { pts: [[-HD_, 0], [HD_, 0], [HD_, L_], [-HD_, L_]], names: ['手前の左の角', '手前の右の角', '奥の右の角', '奥の左の角'] },
-    far: { pts: [[-HD_, NET_], [HD_, NET_], [HD_, L_], [-HD_, L_]], names: ['ネットの左端（外側のサイドラインとネットが交わる所）', 'ネットの右端', '奥の右の角', '奥の左の角'] }
-  };
-  function askCorners(t) {
+  // ---- コートの線を確かめて直す ----
+  // 読み取った線を映像に重ねて出す。合っていればそのまま、ずれていたら丸を引っぱる（指を離すと近くの白線に吸い付く）。
+  // 角を 1 つずつタップしてもらうのは、スマホの画面では無理だった
+  function askCourt(t, corners, M, okLabel, skipLabel) {
     return new Promise(async function (resolve) {
       const video = $('srcVideo');
       await seekTo(video, t);
-      const vw = video.videoWidth || 1920, vh = video.videoHeight || 1080, k = 1920 / vw;
+      const vw = video.videoWidth || 1920, vh = video.videoHeight || 1080;
       const cv = $('cornerCanvas'), g = cv.getContext('2d');
-      cv.width = Math.min(1280, vw); cv.height = Math.round(cv.width * vh / vw);
-      const sc = cv.width / vw;
+      cv.width = 1280; cv.height = Math.round(1280 * vh / vw);
+      const sc = cv.width / 1920;
       const frame = document.createElement('canvas'); frame.width = cv.width; frame.height = cv.height;
       try { frame.getContext('2d').drawImage(video, 0, 0, cv.width, cv.height); } catch (e) { /* 描けなくても続ける */ }
-      let mode = 'full', taps = [];
+      const found = !!corners && !!CourtView.handles(corners), first = found ? corners : CourtView.guess();
+      let now, pts, px, drag = null;
+      const place = function (c) {
+        now = c; pts = CourtView.handles(c) || pts;
+        const H = Overlay.homography(Overlay.CORNERS, c);
+        px = pts.map(function (p) { return Overlay.apply(H, p[0], p[1]); });
+      };
+      const note = function (text) { $('cornerStep').textContent = text; };
+      const lines = function (c) {
+        const H = Overlay.homography(Overlay.CORNERS, c);
+        g.beginPath();
+        CourtView.LINES.forEach(function (l) {
+          if (l[2]) return;
+          const a = Overlay.apply(H, l[0], l[1]), b = Overlay.apply(H, l[3], l[4]);
+          g.moveTo(a[0] * sc, a[1] * sc); g.lineTo(b[0] * sc, b[1] * sc);
+        });
+        g.stroke();
+      };
       const draw = function () {
         g.drawImage(frame, 0, 0);
-        const set = CORNER_SETS[mode];
-        g.lineWidth = 3; g.strokeStyle = '#C8F135'; g.fillStyle = '#C8F135'; g.font = '900 22px sans-serif';
-        if (taps.length > 1) { g.beginPath(); taps.forEach(function (p, i) { if (i) g.lineTo(p[0] * sc, p[1] * sc); else g.moveTo(p[0] * sc, p[1] * sc); }); if (taps.length === 4) g.closePath(); g.stroke(); }
-        taps.forEach(function (p, i) { g.beginPath(); g.arc(p[0] * sc, p[1] * sc, 7, 0, Math.PI * 2); g.fill(); g.fillText(String(i + 1), p[0] * sc + 10, p[1] * sc - 10); });
-        $('cornerStep').textContent = taps.length < 4 ? (taps.length + 1) + ' / 4: 「' + set.names[taps.length] + '」をタップ' : 'よければ「この位置で作る」';
-        $('cornerOk').disabled = taps.length < 4;
-        $('cornerMode').textContent = mode === 'full' ? '手前の角が写っていない' : 'コート全体の 4 隅で指定する';
+        g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 8; lines(now);
+        g.strokeStyle = '#C8F135'; g.lineWidth = 4; lines(now);
+        px.forEach(function (p, i) {
+          g.beginPath(); g.arc(p[0] * sc, p[1] * sc, 34, 0, Math.PI * 2);
+          g.fillStyle = drag && drag.i === i ? 'rgba(200,241,53,.2)' : 'rgba(200,241,53,.4)'; g.fill();
+          g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke();
+        });
+        if (!drag || drag.i < 0) return;
+        // 虫めがね: 指で隠れる所を、反対側の上に大きく出す
+        const p = px[drag.i], R = 190, z = 2.6, x = p[0] * sc, y = p[1] * sc, cx = x < cv.width / 2 ? cv.width - R - 16 : R + 16, cy = R + 16;
+        g.save(); g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+        g.fillStyle = '#000'; g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+        g.translate(cx - x * z, cy - y * z); g.scale(z, z);
+        g.drawImage(frame, 0, 0); g.strokeStyle = '#C8F135'; g.lineWidth = 1.4; lines(now);
+        g.restore();
+        g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke();
       };
+      const at = function (e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 1920, (e.clientY - r.top) / r.width * 1920, 1920 / r.width]; };
       cv.onpointerdown = function (e) {
-        if (taps.length >= 4) return;
-        const r = cv.getBoundingClientRect();
-        taps.push([(e.clientX - r.left) / r.width * cv.width / sc, (e.clientY - r.top) / r.height * cv.height / sc]);
+        const q = at(e); let i = -1, best = 48 * q[2];         // 丸から指 1 本ぶん（48 pt）まで。それより遠ければ全体を動かす
+        px.forEach(function (p, k) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d < best) { best = d; i = k; } });
+        drag = { i: i, x: q[0], y: q[1], px: px.map(function (p) { return p.slice(); }) };
+        try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 無くても動く */ }
         draw();
       };
-      $('cornerUndo').onclick = function () { taps.pop(); draw(); };
-      $('cornerMode').onclick = function () { mode = mode === 'full' ? 'far' : 'full'; taps = []; draw(); };
-      const done = function (v) { $('cornerSheet').hidden = true; cv.onpointerdown = null; resolve(v); };
-      $('cornerSkip').onclick = function () { done(null); };
-      $('cornerOk').onclick = function () {
-        // タップした点（動画の画素）→ 1920 換算 → ダブルスの 4 隅
-        const px = taps.map(function (p) { return [p[0] * k, p[1] * k]; });
-        const H = Overlay.homography(CORNER_SETS[mode].pts, px);
-        if (!H) { done(null); return; }
-        done(Overlay.CORNERS.map(function (c) { return Overlay.apply(H, c[0], c[1]); }));
+      cv.onpointermove = function (e) {
+        if (!drag) return;
+        const q = at(e), dx = q[0] - drag.x, dy = q[1] - drag.y;
+        const next = drag.px.map(function (p, k) { return drag.i < 0 || drag.i === k ? [p[0] + dx, p[1] + dy] : p; });
+        const c = CourtView.fromHandles(pts, next);
+        if (c) { px = next; now = c; draw(); }                 // 裏返るなど、コートの形にならない所へは動かさない
       };
-      draw();
+      cv.onpointerup = cv.onpointercancel = function () {
+        if (!drag) return;
+        drag = null;
+        const c = CourtView.snap((M || []).slice(0, 3), now, pts, 45);
+        if (c) { place(c); note('白線に合わせました。'); } else note('線がコートに重なるまで、丸を引っぱって合わせてください。');
+        draw();
+      };
+      const done = function (v) { $('cornerSheet').hidden = true; cv.onpointerdown = cv.onpointermove = cv.onpointerup = cv.onpointercancel = null; resolve(v); };
+      $('cornerUndo').onclick = function () { place(first); draw(); };
+      $('cornerSkip').textContent = skipLabel; $('cornerSkip').onclick = function () { done(null); };
+      $('cornerOk').textContent = okLabel; $('cornerOk').onclick = function () { done(now); };
+      $('cornerTitle').textContent = found ? 'コートの線は合っていますか？' : 'コートの線を合わせてください';
+      note(found ? '映像から読み取った線です。合っていればそのまま進めます。ずれていたら、丸を引っぱって直してください。'
+        : 'この映像からは線を読み取れませんでした。丸を引っぱって、線をコートに重ねてください。近づけると白線に吸い付きます。');
+      place(first); draw();
       $('cornerSheet').hidden = false;
     });
   }
@@ -1771,25 +1809,33 @@
     $('trackSheet').hidden = false;
   });
   $('trackClose').addEventListener('click', function () { $('trackSheet').hidden = true; });
-  $('trackGo').addEventListener('click', async function () {
-    $('trackSheet').hidden = true;
-    const clips = trackClips();
+  $('trackGo').addEventListener('click', function () { $('trackSheet').hidden = true; makeTrack(trackClips()); });
+  // できた動画の線がずれていたとき: 線だけ直して作り直す（追い終わった球は使い回す）
+  $('courtFix').addEventListener('click', async function () {
+    $('outVideo').pause();
+    const clips = state.trackOf || trackClips();
     if (!clips.length) return;
-    // コートの角は自動で探す（ポイント判定で見つかっていればそれを使う）。見つからなければ IN／OUT なしで軌道だけ描く
-    if (!state.courtPx) {
-      const dur = state.info.duration || 0, times = clips.slice(0, 3).map(function (c) { return c.start + 1; });
-      for (let k = 1; k <= 7; k++) times.push(dur * (0.05 + 0.9 * k / 8));
-      startProgress('コートを探しています', false);
-      let auto = null;
-      try { auto = await autoCorners(times); } catch (e) { console.warn(e); }
-      if (auto && Overlay.courtFromCorners(auto)) { state.courtPx = auto; saveAnalysis(); }
+    const c = await askCourt(clips[0].start + 1, state.markCourt || state.courtPx, state.courtMasks, 'この位置で作り直す', 'やめる');
+    if (!c) return;
+    state.markCourt = c; saveAnalysis();
+    makeTrack(clips);
+  });
+  async function makeTrack(clips) {
+    if (!clips.length) return;
+    // コートの線は映像から読み取る。はっきり読めたら何も聞かない。自信が無いときだけ、読み取った線を見せて確かめてもらう。
+    // 切り出しに使ったコート（state.courtPx）は変えない（変えると区間まで変わる）
+    if (!state.markCourt) {
+      startProgress('コートの線を読み取っています', false);
+      let r = null;
+      try { r = await readCourt(courtTimes(clips)); } catch (e) { console.warn(e); }
+      state.courtMasks = r ? r.M : null;
+      if (r && r.sure) state.markCourt = r.corners;
+      else state.markCourt = await askCourt(clips[0].start + 1, r && r.corners, r && r.M, 'この位置で作る', 'IN／OUT なしで作る');
+      if (state.markCourt) saveAnalysis();
     }
-    // 自動で見つからなければ、画面をタップして教えてもらう（IN／OUT に要る。やめれば軌道だけ）
-    if (!state.courtPx) {
-      const tapped = await askCorners(clips[0].start + 1);
-      if (tapped) { state.courtPx = tapped; saveAnalysis(); }
-    }
-    const court = state.courtPx ? Overlay.courtFromCorners(state.courtPx) : null;
+    const mark = state.markCourt || state.courtPx, court = mark ? Overlay.courtFromCorners(mark) : null;
+    const memo = state.trackMemo || (state.trackMemo = {});
+    state.trackOf = clips;
     startProgress('準備しています', false);
     try {
       const det = await ensureBall();
@@ -1807,8 +1853,8 @@
           const left = done > 0.02 && sec > 5 ? sec * (1 - done) / done : 0;
           setProgress(done * 0.75, '動画を作っています' + (left ? '（残り約 ' + (left < 90 ? Math.ceil(left / 10) * 10 + ' 秒' : Math.ceil(left / 60) + ' 分') + '）' : ''));
         };
-        const crop = Ball.cropFromCorners(state.courtPx);
-        const track = ballFromWhole(c) || (det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop, BALL_EVERY) : await trackNative(c, crop, onP));
+        const crop = Ball.cropFromCorners(mark), key = c.start.toFixed(2) + '-' + c.end.toFixed(2);
+        const track = memo[key] = memo[key] || (mark === state.courtPx ? ballFromWhole(c) : null) || (det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop, BALL_EVERY) : await trackNative(c, crop, onP));
         segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles, serve: c.serve }) : [] });
         if (court) c.bounces = segs[k].bounces;     // 一覧で再生するときも右上にコートの図を出す
       }
@@ -1822,7 +1868,7 @@
       console.error(e);
       showError('球の軌道つき動画を作れませんでした: ' + (e.message || e));
     }
-  });
+  }
 
   function showDone(file, stats) {
     state.outFile = file;
@@ -1842,6 +1888,8 @@
     box.appendChild(stat('長さ', fmt(stats.duration)));
     box.appendChild(stat('ファイル', formatSize(file.size)));
     if (stats.noCourt) box.appendChild(stat('IN／OUT', '判定なし'));
+    $('courtFix').hidden = !(stats.ball && state.mode === 'tennis');
+    $('courtFix').textContent = stats.noCourt ? 'コートの線を合わせて IN／OUT をつける' : 'コートの線がずれているので直す';
     // 落下点・IN/OUT つきのときは、この動画全部の落下点をコートの図で
     const mm = $('matchMap');
     mm.hidden = !stats.bounces;

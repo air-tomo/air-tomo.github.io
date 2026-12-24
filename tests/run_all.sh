@@ -11,6 +11,7 @@ run "landing positions + out-of-picture prediction" python3 tests/test_landing.p
 run "app end to end (synthetic video, file input and iOS URL path)" node tests/test_app.js
 run "no-movement clips (changeover / empty court) by keyframes" node tests/test_motion.js
 run "ball overlay: court homography and bounces (synthetic)" node tests/test_overlay.js
+run "court lines read from the video, no corner tapping" node tests/test_courtview.js
 run "points from video + sound (cut/play.js): Python parity, segments, practice, browser run" node tests/test_play.js
 run "cut a video that was already cut (edit lists)" node tests/test_recut.js
 run "flying ball tracks (FlyScan.c) and clip fixes" node tests/test_fly.js

@@ -935,4 +935,5 @@
   O.obliqueCourt = obliqueCourt;
   O.betterCourt = betterCourt;
   O.closeMesh = closeMesh;
+  O.shadeMask = shadeMask; O.whiteMask = whiteMask; O.hough = hough; O.meet = meet;   // cut/courtview.js で使う
 })(typeof self !== 'undefined' ? self : this);

@@ -168,6 +168,8 @@
            padding: 18px 18px calc(16px + env(safe-area-inset-bottom)); animation: up .22s ease-out; }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
   .sheet h2 { font-size: 1.1rem; font-weight: 900; margin: 2px 0 12px; }
+  #courtFix { display: block; margin: 14px auto 0; }
+  #courtFix[hidden] { display: none; }
   .corner-wrap { margin: 8px 0 10px; } .corner-wrap canvas { width: 100%; border-radius: 10px; display: block; touch-action: none; }
   .guide-art { display: flex; gap: 8px; margin-bottom: 10px; }
   .guide-art figure { flex: 1; margin: 0; background: var(--bg); border-radius: 12px; padding: 6px 6px 8px; }
@@ -644,6 +646,7 @@
     <video id="outVideo" playsinline controls preload="metadata"></video>
     <div class="stats" id="doneSummary"></div>
     <canvas id="matchMap" class="matchmap" width="420" height="800" aria-label="この動画の落下点" hidden></canvas>
+    <button type="button" class="chip" id="courtFix" hidden>コートの線がずれているので直す</button>
     <div class="save-row">
       <button type="button" class="primary" id="saveBtn" hidden>写真に保存</button>
       <button type="button" class="primary" id="shareBtn">写真に保存・共有</button>
@@ -698,17 +701,16 @@
   </div>
 </div>
 
-<!-- コートの角の指定（自動で見つからないとき。IN／OUT の判定に使う） -->
+<!-- 映像から読み取ったコートの線を確かめて直す（はっきり読めたときは出さない） -->
 <div class="sheet-back" id="cornerSheet" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cornerTitle">
-    <h2 id="cornerTitle">コートの位置を教えてください</h2>
+    <h2 id="cornerTitle">コートの線は合っていますか？</h2>
     <p class="hint" id="cornerStep"></p>
     <div class="corner-wrap"><canvas id="cornerCanvas"></canvas></div>
     <div class="chips">
-      <button type="button" class="chip" id="cornerUndo">1 つ戻す</button>
-      <button type="button" class="chip" id="cornerMode">手前の角が写っていない</button>
+      <button type="button" class="chip" id="cornerUndo">最初の線に戻す</button>
     </div>
-    <button type="button" class="primary" id="cornerOk" disabled>この位置で作る</button>
+    <button type="button" class="primary" id="cornerOk">この位置で作る</button>
     <button type="button" class="link" id="cornerSkip">IN／OUT なしで作る</button>
   </div>
 </div>
@@ -738,6 +740,7 @@
 <script src="ball.js"></script>
 <script src="motion.js"></script>
 <script src="overlay.js"></script>
+<script src="courtview.js"></script>
 <script src="play_model.js"></script>
 <script src="rally_model.js"></script>
 <script src="play_model_ball.js"></script>
