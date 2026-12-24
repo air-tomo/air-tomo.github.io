@@ -144,10 +144,10 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
       const c1 = { start: 98, end: 125 };
       check('a long weak tail is cut 3 s after the play', ct(-5, c1) === 113, ct(-5, c1));
       check('the tail stays when the other model still sees play, for faults, short tails and without the extra values', ct(4, c1) === 125 && ct(-5, Object.assign({ fault: true }, c1)) === 125 && ct(-5, { start: 98, end: 112 }) === 112 && ct(-5, c1, null) === 125 && ct(-5, { start: 200, end: 220 }) === 220, 'そのまま');
-      check('app does not cut the tails below 1.5 m', /const src = near \? null : rallySrc\(\);\s+return src \? Detect\.cutTails/.test(app), 'cut/app.js');
-      check('app cuts the long tails after showing the ends', /return src \? Detect\.cutTails\(cut, /.test(app), 'cut/app.js');
+      check('app does not cut the tails below 1.5 m', /const src = near \? null : rallySrc\(\);\s+const done = src \? Detect\.cutTails/.test(app), 'cut/app.js');
+      check('app cuts the long tails after showing the ends', /const done = src \? Detect\.cutTails\(cut, /.test(app), 'cut/app.js');
     }
-    check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = showEnds\(trimIdle\(list\)\);/.test(app), 'cut/app.js');
+    check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = trimIdle\(list\);[\s\S]{0,400}list = showEnds\(list\);/.test(app), 'cut/app.js');
   }
   check('app gives the extra values only from 1.5 m up', /extra: Overlay\.cameraHeight\(state\.courtPx\) >= 1\.5 \? extraNow\(\) : null/.test(app), 'cut/app.js');
 }
@@ -260,6 +260,21 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('second serve: faults are left alone', go(f, h, { fault: true }).start === 10, '');
   const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
   check('app starts clips at the second serve', /clips = Detect\.fromSecondServe\(clips, armsNow\(\)/.test(app), 'cut/app.js');
+}
+
+{ // 終わった後に選手も音も球も無い尻尾を切る
+  const mv = (from) => Array.from({ length: 80 }, (_, i) => i / 2 >= from ? -1 : 0.3), F = (t) => [[t, t + 0.5, 9, [0.1, 0.5, 0.5, 0.3, 0.9, 0.5]]];
+  const go = (src, c) => D.endsWhenQuiet([Object.assign({ start: 10, end: 30, hits: 4 }, c)], Object.assign({ hits: [12, 20], weak: [12, 20], fly: [], move: mv(99), court: null }, src))[0].end;
+  check('quiet: player gone is cut 2 s later', go({ move: mv(22), weak: [12, 20, 28] }) === 24, String(go({ move: mv(22), weak: [12, 20, 28] })));
+  check('quiet: player gone but the ball still flies', go({ move: mv(22), weak: [12, 20, 28], fly: F(26) }) === 30, '');
+  check('quiet: player gone but a clear hit later', go({ move: mv(22), hits: [12, 20, 29], weak: [12, 20, 29] }) === 30, '');
+  check('quiet: six silent seconds are cut 2.5 s after the last sound', go({}) === 22.5, String(go({})));
+  check('quiet: silent but the ball still flies', go({ fly: F(26) }) === 30, '');
+  check('quiet: a clip without any sound is kept', go({ hits: [], weak: [] }) === 30, '');
+  check('quiet: a fault is left alone', go({}, { fault: true }) === 30, '');
+  const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
+  check('app trims quiet tails', /return Detect\.endsWhenQuiet\(done,/.test(app), 'cut/app.js');
+  check('app looks for first-serve faults again after the rally model', /list = trimIdle\(list\);[\s\S]{0,300}Detect\.sideFaults\(list, armsNow\(\)/.test(app), 'cut/app.js');
 }
 
 { // 区間の終わりを、ポイントの終わりが映るところまで延ばす

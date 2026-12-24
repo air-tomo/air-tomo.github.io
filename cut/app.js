@@ -729,7 +729,10 @@
     const cut = state.courtPx && !lowCam() ? list : Detect.cutAtTaps(list, Detect.detectHits(state.prep, 7, 0.3).times, sounds);
     // 終わった後が長い区間を切る。高さ 1.5 m 未満は遠い打球が小さく、選手も画面の外に出て、ラリー中でも「らしさ」が下がるので使わない（正しく切れた数 86 → 83）
     const src = near ? null : rallySrc();
-    return src ? Detect.cutTails(cut, Object.assign(src, { extra: extraNow() }), RallyModel) : cut;
+    const done = src ? Detect.cutTails(cut, Object.assign(src, { extra: extraNow() }), RallyModel) : cut;
+    // 選手がいなくなった・音も球も無いまま続く尻尾を切る
+    return Detect.endsWhenQuiet(done, { hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: sounds, fly: state.fly, move: nearNow().move,
+      court: state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }) });
   }
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
   function playClips(pl, st) {
@@ -751,12 +754,15 @@
     }
     // 試合全体の球を追えた高い位置の動画（pl.ball）では切り替えない: 初めての公開試合 6 本・83 区間で 58→60 と変わらず、見逃しは 9→14 に増えた
     list = (!pl.ball && rallySwitch(list)) || trimHeads(Detect.joinShort(list));
-    list = showEnds(trimIdle(list));
+    list = trimIdle(list);
+    // ラリーのモデルの区間に置き換わると 1st サーブのフォルトの印が消えるので、ここでもう一度見分ける（次のサーブが同じ側から）
+    if (!state.courtLow && state.courtPx) list = Detect.sideFaults(list, armsNow(), state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
+    list = showEnds(list);
     const clips = list.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
       // ファーストサーブのフォルトだけらしい区間は外しておく（一覧には残るので戻せる）
-      if (c.fault) return { start: a, end: b, at: c.core ? c.core[0] : c.serve, hits: n, on: false, fault: true, label: 'フォルト？', detail: n + ' 打（フォルトらしいので外しました）' };
+      if (c.fault) return { start: a, end: b, at: c.core ? c.core[0] : c.serve !== undefined ? c.serve : a, hits: n, on: false, fault: true, label: 'フォルト？', detail: n + ' 打（フォルトらしいので外しました）' };
       k++;
       return {
         start: a, end: b, at: c.core ? c.core[0] : c.serve === undefined ? a : c.serve, hits: n, rally: !!c.rally,
