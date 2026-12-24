@@ -737,8 +737,9 @@
     const src = near ? null : rallySrc();
     const done = src ? Detect.cutTails(cut, Object.assign(src, { extra: extraNow() }), RallyModel) : cut;
     // 選手がいなくなった・音も球も無いまま続く尻尾を切る
-    return Detect.endsWhenQuiet(done, { hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: sounds, fly: state.fly, move: nearNow().move,
+    const quiet = Detect.endsWhenQuiet(done, { hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: sounds, fly: state.fly, move: nearNow().move,
       court: state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }) });
+    return near && typeof RallyModel !== 'undefined' ? Detect.cutDead(quiet, rallySrc(), RallyModel) : quiet;
   }
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
   function playClips(pl, st) {

@@ -1779,6 +1779,22 @@
     });
   }
 
+  /* 高さ 1.5 m 未満の尻尾: 「ラリー中らしさ」が DEAD_Z 以下のまま小さい打球音も無く終わる所は、DEAD_KEEP 秒だけ残して切る。
+     調整用 96 ポイントで 7 区間が 0.5〜2.6 秒短くなり、正しく切れた数・早切れは同じ。残すのを 1.5 秒にしたり、聞く音を大きい音だけにすると、ポイントの終わりが映らない所が増えた */
+  const DEAD_Z = -1.5, DEAD_KEEP = 2;
+  function cutDead(clips, src, M) {
+    if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= RALLY_MIN)) return clips;
+    const z = rallyScores(rallyInput(courtFlights(src.fly, src.court), src, M), M);
+    return clips.map(function (c) {
+      if (c.fault) return c;
+      let i = Math.min(z.length, Math.ceil(c.end));
+      while (i - 1 > c.start && z[i - 1] <= DEAD_Z) i--;
+      (src.weak || []).forEach(function (t) { if (t >= c.start && t <= c.end) i = Math.max(i, t); });
+      const e = i + DEAD_KEEP;
+      return c.end - e >= 0.5 && e - c.start >= 3 ? Object.assign({}, c, { end: e }) : c;
+    });
+  }
+
   /* 切り出した区間のうち、ポイントが入っていないもの（歩き・ボール拾い・ボール出し）の印。区間ごとに true / false。
      打球音・飛んでいる球・手前の選手・「ラリー中らしさ」に、奥の選手のあたりの動き（Play の motion.far）を足して見る。
      奥の動きを足さないと、本物を失わずに外せる空の区間は 7 本 → 1 本に減る。 src.extra（体の形と音の強さ）は高さに関わらず要る */
@@ -1829,7 +1845,7 @@
     deadClips: deadClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, fillReturns: fillReturns, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

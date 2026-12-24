@@ -217,6 +217,13 @@ check('app adds lone serves only for a low camera', /lowCam\(\) \? Detect\.loneS
   const got = [n(1), n(0.1), n(-0.1), n(1, { low: true }), n(1, { spots: null }), n(1, { court: null }), n(1, { dur: 60 }), D.fillReturns([{ start: 9, end: 14 }], src(), M(1)).length].join(' ');
   check('high camera: a short return point is added only where play is likely', got === '1 1 0 0 0 0 0 1', got);
 }
+{ // 高さ 1.5 m 未満: らしさが低く音も無い尻尾を切る
+  const M = (z) => ({ w0: z, bias: 0, w: Array(55).fill(0), mu: Array(55).fill(0), sd: Array(55).fill(1) });
+  const src = (weak) => ({ low: true, fly: [], move: Array(240).fill(0.1), court: [[0.1, 0.9], [0.9, 0.9], [0.7, 0.15], [0.3, 0.15]], arms: [], hits: [], weak: weak, dur: 120 });
+  const go = (z, weak, c) => D.cutDead([Object.assign({ start: 10, end: 30 }, c)], src(weak), M(z))[0].end;
+  const got = [go(-3, [12, 20]), go(-3, [12, 29]), go(-1, [12, 20]), go(-3, [12, 20], { fault: true }), D.cutDead([{ start: 10, end: 30 }], null, M(-3))[0].end].join(' ');
+  check('low camera: a tail with no sound and little sign of play is cut', got === '22 30 30 30 30', got);
+}
 const sil = [undefined, true].map((q) => D.addReturns([], Array(40).fill(-1.2), [[11, 11.4]], rmv.map((x) => Math.min(x, 0.3)), rsp(1.2), q).length).join(' ');
 check('low camera: without sound, a return needs less evidence', sil === '0 1', sil);
 const shp = (j, z, f) => D.addReturns([], Array(40).fill(z), f, rmv.map((x) => (x === 0.4 ? j : x)), rsp(1.2)).length;
@@ -302,7 +309,7 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('quiet: a clip without any sound is kept', go({ hits: [], weak: [] }) === 30, '');
   check('quiet: a fault is left alone', go({}, { fault: true }) === 30, '');
   const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
-  check('app trims quiet tails', /return Detect\.endsWhenQuiet\(done,/.test(app), 'cut/app.js');
+  check('app trims quiet tails', /const quiet = Detect\.endsWhenQuiet\(done,[\s\S]{0,300}return near && [^\n]*Detect\.cutDead\(quiet, rallySrc\(\), RallyModel\) : quiet;/.test(app), 'cut/app.js');
   check('app looks for first-serve faults again after the rally model', /list = trimIdle\(fillReturns\(list\)\);[\s\S]{0,300}Detect\.sideFaults\(list, armsNow\(\)/.test(app), 'cut/app.js');
 }
 
