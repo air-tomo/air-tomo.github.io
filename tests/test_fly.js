@@ -140,6 +140,7 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
       const c1 = { start: 98, end: 125 };
       check('a long weak tail is cut 3 s after the play', ct(-5, c1) === 113, ct(-5, c1));
       check('the tail stays when the other model still sees play, for faults, short tails and without the extra values', ct(4, c1) === 125 && ct(-5, Object.assign({ fault: true }, c1)) === 125 && ct(-5, { start: 98, end: 112 }) === 112 && ct(-5, c1, null) === 125 && ct(-5, { start: 200, end: 220 }) === 220, 'そのまま');
+      check('app does not cut the tails below 1.5 m', /const src = near \? null : rallySrc\(\);\s+return src \? Detect\.cutTails/.test(app), 'cut/app.js');
       check('app cuts the long tails after showing the ends', /return src \? Detect\.cutTails\(cut, /.test(app), 'cut/app.js');
     }
     check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = showEnds\(trimIdle\(list\)\);/.test(app), 'cut/app.js');
@@ -304,4 +305,11 @@ check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[
   if (ls.join() !== '1,0,0,0,1') throw new Error('longServes ' + ls.join());
 }
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
+{
+  // サーブからたどった打球が、すぐ後ろの区間まで続いていたら 1 つにつなぐ（同じラリーを 2 回流さない）
+  const c = D.withServes([{ start: 106.2, end: 119.2, hits: 8 }], [101.5], [102.4, 106, 107.7, 109.7, 111.7, 113.9, 115.6], null);
+  check('a serve that runs into the next clip joins it', c.length === 1 && c[0].start === 100.5 && c[0].end === 119.2 && c[0].hits === 7, JSON.stringify(c));
+  const d = D.withServes([{ start: 130, end: 140, hits: 4 }], [101.5], [102.4, 104, 107], null);
+  check('a serve far from the next clip stays its own clip', d.length === 2 && d[0].end === 109, JSON.stringify(d));
+}
 process.exit(bad ? 1 : 0);

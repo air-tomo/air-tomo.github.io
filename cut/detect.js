@@ -651,7 +651,13 @@
         if (t >= nx - 0.5 || t - e > 4) break;
         e = t; n++;
       }
-      if (n >= 3) C.push({ start: Math.max(0, s - 1), end: e + 2, hits: n, serve: s, fromServe: true });
+      if (n < 3) return;
+      // たどった打球が次の区間まで続いていたら同じラリー。別々に足すと、同じ場面が 2 回流れる
+      const same = C.filter(function (c) { return c.start > s && c.start < e; }).sort(function (a, b) { return a.start - b.start; })[0];
+      if (same) {
+        same.hits = hits.filter(function (t) { return t >= s - 0.3 && t <= Math.max(same.end, e + 2); }).length;
+        same.start = Math.max(0, s - 1); same.end = Math.max(same.end, e + 2); same.serve = s;
+      } else C.push({ start: Math.max(0, s - 1), end: e + 2, hits: n, serve: s, fromServe: true });
     });
     C.sort(function (a, b) { return a.start - b.start; });
     return C;
