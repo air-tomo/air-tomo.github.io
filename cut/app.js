@@ -579,7 +579,7 @@
       if (lowCam()) list = Detect.startsAtMove(list, state.move, armsNow(), hits);   // 構えて待っている時間を切る
       if (lowCam()) list = Detect.endsAtRhythm(list, hits, weak, armsNow());   // 静かな動画: 長いラリーが途中で切れないように
       if (lowCam() && state.courtPx) list = Detect.endsAtNet(list, state.spots, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits);   // ネットへボールを取りに行く場面を切る
-      return list.map(function (c) {
+      return trimIdle(list).map(function (c) {
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
       });
     };
@@ -631,6 +631,10 @@
     const src = rallySrc();
     return src ? Detect.trimHeads(clips, src, RallyModel) : clips;
   }
+  function trimIdle(clips) {
+    const src = rallySrc();
+    return src ? Detect.trimIdle(clips, src, RallyModel) : clips;
+  }
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
   function playClips(pl, st) {
     const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times, dur = state.prep.duration;
@@ -651,6 +655,7 @@
     }
     // 試合全体の球を追えた高い位置の動画（pl.ball）では切り替えない: 初めての公開試合 6 本・83 区間で 58→60 と変わらず、見逃しは 9→14 に増えた
     list = (!pl.ball && rallySwitch(list)) || trimHeads(Detect.joinShort(list));
+    list = trimIdle(list);
     const clips = list.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;

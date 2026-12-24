@@ -116,6 +116,14 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
   const z = Array(600).fill(Array(9).fill(0));
   check('full weights are used only with the extra values', RM.full.w.length === 20 * (RM.full.shift.length + 1) && RM.full.mu.length === RM.full.w.length && RM.full.sd.every((v) => v > 0) &&
     JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { extra: null }), RM)) === JSON.stringify(D.rallyClips([], rsrc, RM)) && Array.isArray(D.rallyClips([], Object.assign({}, rsrc, { extra: z }), RM)), RM.full.w.length);
+  { // 前後のラリー中らしくない所を削る（重みは「手首の速さ」だけの見本）
+    const w = Array(20).fill(0), M1 = { full: { w0: -1, bias: 0, sw: 1.5, k: 20, shift: [], w: w.map((v, i) => i === 11 ? 2 : 0), mu: Array(20).fill(0), sd: Array(20).fill(1) } };
+    const ex2 = Array.from({ length: 600 }, (v, i) => Array(9).fill(0).map((q, j) => j === 0 && i >= 100 && i < 110 ? 1 : 0));
+    const go = (low, c, e) => D.trimIdle([c], Object.assign({}, rsrc, { low: low, extra: e === undefined ? ex2 : e }), M1)[0];
+    const L = go(true, { start: 92, end: 120 }), H = go(false, { start: 92, end: 120 }), V = go(true, { start: 92, end: 120, serve: 95 }), N = go(true, { start: 92, end: 120 }, null), F = go(true, { start: 92, end: 120, fault: true }), E = go(true, { start: 200, end: 210 });
+    check('idle seconds around a point are cut, the serve is kept, nothing without the extra values', L.start === 99 && L.end === 111 && H.start === 98 && H.end === 112 && V.start === 94 && N.start === 92 && N.end === 120 && F.end === 120 && E.start === 200 && E.end === 210, [L, H, V].map((c) => c.start + '-' + c.end).join(' '));
+    check('app cuts the idle seconds in both paths', /return trimIdle\(list\)\.map/.test(app) && /list = trimIdle\(list\);/.test(app), 'cut/app.js');
+  }
   check('app gives the extra values only from 1.5 m up', /extra: Overlay\.cameraHeight\(state\.courtPx\) >= 1\.5 \? extraNow\(\) : null/.test(app), 'cut/app.js');
 }
 check('app keeps its own clips when the whole match was ball-tracked', /list = \(!pl\.ball && rallySwitch\(list\)\) \|\| trimHeads\(Detect\.joinShort\(list\)\)/.test(app), 'cut/app.js');

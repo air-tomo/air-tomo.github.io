@@ -1463,10 +1463,31 @@
     });
   }
 
+  // 区間の前後の、ラリー中らしくない所を削る。体の形と音の強さの手がかり（src.extra）がある動画だけ
+  // 低い位置は点数 0 未満を削って前後 1 秒残す。高い位置は -0.5 未満を削って 2 秒残す（きつくすると本物のポイントが欠けた）
+  // 見つけたサーブ（c.serve）は残す
+  function trimIdle(clips, src, M) {
+    if (!M || !M.full || !src || !src.extra || !src.fly || !src.move || !src.court) return clips;
+    const F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full);
+    const th = src.low ? 0 : -0.5, pad = src.low ? 1 : 2;
+    return clips.map(function (c) {
+      if (c.fault) return c;
+      const a = Math.max(0, Math.floor(c.start)), b = Math.min(z.length, Math.ceil(c.end)) - 1;
+      let p = a, q = b;
+      while (p <= b && z[p] < th) p++;
+      while (q >= a && z[q] < th) q--;
+      if (p > q) return c;
+      let s = Math.max(c.start, p - pad);
+      if (c.serve !== undefined && c.serve >= c.start) s = Math.min(s, Math.max(c.start, c.serve - 1));
+      const e = Math.min(c.end, q + 1 + pad);
+      return e - s >= 3 && (s > c.start || e < c.end) ? Object.assign({}, c, { start: s, end: e }) : c;
+    });
+  }
+
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
