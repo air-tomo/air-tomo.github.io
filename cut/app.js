@@ -552,6 +552,7 @@
     state.unit = r.unit;
     applyEmpty();
     applyPractice();
+    applyDead();
     // 自動で出した区間を覚えておく（修正データの書き出しで、手で直した結果と並べる）
     state.auto = state.clips.map(function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2), c.on ? 1 : 0]; });
     renderClips();
@@ -729,6 +730,17 @@
       }
       i = Math.max(j, i + 1);
     }
+  }
+
+  // ポイントが入っていなさそうな区間（歩き・ボール拾い・ボール出し）は外しておく（Detect.deadClips）。一覧には残るので戻せる。
+  // 4 割以上が当てはまる動画は、カメラの位置などが想定と違うとみて使わない
+  function applyDead() {
+    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || !state.motion || !state.motion.far) return;
+    const src = rallySrc();
+    if (!src) return;
+    const dead = Detect.deadClips(state.clips, Object.assign(src, { extra: extraNow(), arms: state.arms }), state.motion, RallyModel);
+    if (dead.filter(Boolean).length > 0.4 * state.clips.length) return;
+    state.clips.forEach(function (c, i) { if (dead[i]) { c.on = false; c.dead = true; } });
   }
 
   // 試合前のラリー練習（ウォームアップ）: 45 秒以上つづく打ち合い。試合のポイントは公開の試合 322 本で最長 38 秒だった
@@ -1251,7 +1263,7 @@
     what.appendChild(el('b', '', isLongest ? c.label + '・最長ラリー' : c.label));
     const detail = el('small');
     const updateDetail = function () {
-      detail.textContent = (c.empty ? '人の動きなし（外しました）・' : '') + (c.practice ? (c.practiceKind || 'サーブ練習') + '（外しました）・' : '') + c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end) +
+      detail.textContent = (c.empty ? '人の動きなし（外しました）・' : c.dead ? 'ポイントではなさそう（外しました）・' : '') + (c.practice ? (c.practiceKind || 'サーブ練習') + '（外しました）・' : '') + c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end) +
         (c.trace ? (c.trace.track.length ? '・球筋あり' : '・球筋なし') : '') + formBadge(c);
     };
     updateDetail();

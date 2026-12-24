@@ -462,7 +462,9 @@
       const cb = markFaults(st1, mot1, segment(steps, pb, loud));
       return { p: pb, clips: cb, alt: alternation(st1, mot1, r1.map(function (r) { return r.hn; }), r1.map(function (r) { return r.hf; }), cb) };
     };
-    return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT, rescore: again, motion: { steps: steps.slice(), tot: mot.map(function (r) { return +r[24].toFixed(4); }), p: Array.from(p, function (x) { return +x.toFixed(3); }) } };
+    return { p: p, clips: clips, alt: alt, practice: alt < PRACTICE_ALT, rescore: again, motion: { steps: steps.slice(), tot: mot.map(function (r) { return +r[24].toFixed(4); }),
+      // 奥の選手のあたり（奥のコートの後ろ半分・ベースラインの後ろ）の動き。ポイントの入っていない区間を見分けるのに使う（Detect.deadClips）
+      far: [16, 20].map(function (k) { return mot.map(function (r) { return +(r[k] + r[k + 1] + r[k + 2] + r[k + 3]).toFixed(4); }); }), p: Array.from(p, function (x) { return +x.toFixed(3); }) } };
   }
 
   // ---- 動画から（ブラウザ: WebCodecs でキーフレームだけデコード） ----

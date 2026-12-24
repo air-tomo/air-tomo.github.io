@@ -230,6 +230,20 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   const same = rt.map((t) => ({ start: t - 1, end: t + 11 })), ex = Array.from({ length: 600 }, () => Array(9).fill(0));
   check('low camera with body data always uses the model', D.rallyClips(same, Object.assign({}, rsrc, { low: true }), RM) === null && Array.isArray(D.rallyClips(same, Object.assign({}, rsrc, { low: true, extra: ex }), RM)), 'モデル');
 }
+{ // ポイントが入っていない区間（奥の選手のあたりの動きも見る）
+  const RM = require('../cut/rally_model.js'), n = 200, all = (v) => Array.from({ length: n }, () => v), court = [[0.1, 0.95], [0.9, 0.95], [0.65, 0.4], [0.35, 0.4]];
+  const live = (t) => t >= 20 && t < 32, K = RM.dead;
+  const hits = [21, 22.4, 23.9, 25.2, 26.6, 28, 29.4], F = hits.map((t) => [t + 0.1, t + 1, 0.5, 0.7, 0.5, 0.45, 0.5, 0.45]);
+  const src = { low: true, court, fly: F, arms: [[20, 2, true]], move: Array.from({ length: n * 2 }, (_, i) => (live(i / 2) ? 0.4 : 0.1)), extra: Array.from({ length: n }, (_, i) => RM.full.mu.slice(11, 20).map((m, k) => m + (live(i) ? RM.full.sd[11 + k] * Math.sign(RM.full.w[11 + k]) : 0))), dur: n, hits, weak: hits };
+  const far = Array.from({ length: n }, (_, i) => (live(i) ? 0.2 : 0.01)), mo = { steps: Array.from({ length: n }, (_, i) => i), far: [far, far] };
+  const c = [{ start: 19, end: 32 }, { start: 100, end: 106 }, { start: 100, end: 106, fault: true }];
+  const z = D.deadScores(c, src, mo, RM), d = D.deadClips(c, src, mo, RM);
+  check('a clip without play scores lower than a rally', z[0] > z[1] + 2 && !d[0], z.map((x) => x.toFixed(2)).join(' '));
+  check('dead clip rule follows the threshold and never touches faults', d[1] === (z[1] < K.th) && d[2] === false, d.join(' '));
+  check('no far-player motion (old matches): nothing is dropped', !D.deadClips(c, src, { steps: mo.steps }, RM).some(Boolean) && !D.deadClips(c, Object.assign({}, src, { extra: null }), mo, RM).some(Boolean), 'ok');
+  check('model sizes', K.w.length === 29 && K.mu.length === 29 && K.sd.length === 29 && K.sd.every((x) => x > 0), K.w.length);
+  check('play keeps the far-player motion, app keeps dead clips in the list', /far: \[16, 20\]/.test(fs.readFileSync(path.join(__dirname, '../cut/play.js'), 'utf8')) && /c\.on = false; c\.dead = true/.test(app), 'cut/play.js, cut/app.js');
+}
 { // カメラの近くでボールをつく音
   const h = [3, 4.2, 5.6, 8, 8.4, 8.8, 9.2, 20, 20.4, 20.8, 21.2, 30, 31.2, 32.4, 33.6], c = [{ start: 2, end: 12 }, { start: 19.5, end: 24 }, { start: 29, end: 35 }];
   const g = JSON.stringify(D.fastTaps(h)) + ' ' + D.cutAtTaps(c, h, h).map((x) => x.start + '-' + x.end).join(' ');
