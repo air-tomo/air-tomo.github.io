@@ -123,7 +123,9 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
     check('mixed weights give the average score', got.every((v, i) => Math.abs(want[i]) > 4 || Math.abs(v - want[i]) < 1e-6), got[10].toFixed(3) + ' / ' + want[10].toFixed(3));
     const nc = Object.assign({}, rsrc, { court: null, extra: z }), r = D.noCourtClips(nc, RM);
     check('no court found: clips are made without the court', Array.isArray(r) && r.length >= 3 && r.every((c) => c.end > c.start), r && r.length);
-    check('no court and no body data: back to hit sounds', D.noCourtClips(Object.assign({}, nc, { extra: null }), RM) === null && D.noCourtClips(Object.assign({}, nc, { dur: 100 }), RM) === null, 'null');
+    check('no court and no body data: back to hit sounds', D.noCourtClips(Object.assign({}, nc, { extra: null }), RM) === null && D.noCourtClips(Object.assign({}, nc, { dur: 60 }), RM) === null, 'null');
+    const cut = 150, sh = Object.assign({}, nc, { dur: cut, fly: nc.fly.filter((f) => f[1] < cut), hits: nc.hits.filter((t) => t < cut), weak: nc.weak.filter((t) => t < cut), arms: nc.arms.filter((a) => a[1] < cut), move: nc.move.slice(0, 2 * cut), extra: nc.extra.slice(0, cut) }), rs = D.noCourtClips(sh, RM);
+    check('a video of two and a half minutes is cut the same way', Array.isArray(rs) && rs.length >= 2 && rs.every((c) => c.end <= cut), rs && rs.length);
   }
   { // 前後のラリー中らしくない所を削る（重みは「手首の速さ」だけの見本）
     const w = Array(20).fill(0), M1 = { full: { w0: -1, bias: 0, sw: 1.5, k: 20, shift: [], w: w.map((v, i) => i === 11 ? 2 : 0), mu: Array(20).fill(0), sd: Array(20).fill(1) } };

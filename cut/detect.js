@@ -1445,8 +1445,10 @@
   }
   const QUIET_HITS = 8, QUIET_BIAS = 1.5;
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
+  // これより短い動画は、動画内の割合が落ち着かないので使わない（秒）。動画を 2 分ずつに切っても、使う方が正しく切れた数が多かった（1 分では変わらない）
+  const RALLY_MIN = 90;
   function rallyClips(clips, src, M) {
-    if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
+    if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= RALLY_MIN)) return null;
     M = rallyModel(M, src);
     const F = courtFlights(src.fly, src.court);
     if (F.length < src.dur / 60 * 3) return null;     // 球がほとんど見えていない動画では当てにならない
