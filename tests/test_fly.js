@@ -133,7 +133,7 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
     const go = (low, c, e) => D.trimIdle([c], Object.assign({}, rsrc, { low: low, extra: e === undefined ? ex2 : e }), M1)[0];
     const L = go(true, { start: 92, end: 120 }), H = go(false, { start: 92, end: 120 }), V = go(true, { start: 92, end: 120, serve: 95 }), N = go(true, { start: 92, end: 120 }, null), F = go(true, { start: 92, end: 120, fault: true }), E = go(true, { start: 200, end: 210 });
     check('idle seconds around a point are cut, the serve is kept, nothing without the extra values', L.start === 99 && L.end === 111 && H.start === 98 && H.end === 112 && V.start === 94 && N.start === 92 && N.end === 120 && F.end === 120 && E.start === 200 && E.end === 210, [L, H, V].map((c) => c.start + '-' + c.end).join(' '));
-    check('app cuts the idle seconds in both paths', /return trimIdle\(list\)\.map/.test(app) && /list = trimIdle\(list\);/.test(app), 'cut/app.js');
+    check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = showEnds\(trimIdle\(list\)\);/.test(app), 'cut/app.js');
   }
   check('app gives the extra values only from 1.5 m up', /extra: Overlay\.cameraHeight\(state\.courtPx\) >= 1\.5 \? extraNow\(\) : null/.test(app), 'cut/app.js');
 }
@@ -222,6 +222,14 @@ check('low camera: the point ends when the player walks up to the net and stays,
 const nev = D.endsAtNet([{ start: 2, end: 14 }], ns((t) => t >= 9), nc, [3, 6, 10, 11, 12, 13, 13.8])[0].end;
 check('low camera: volleys at the net are not cut', nev === 14, nev);
 check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\.courtPx\) list = Detect\.endsAtNet\(/.test(app), 'cut/app.js');
+{ // 区間の終わりを、ポイントの終わりが映るところまで延ばす
+  const go = (snd, arms, c, dur) => D.showEnds(c || [{ start: 2, end: 10 }], snd, arms || [], 1, dur || 60).map((x) => x.end).join(' ');
+  const g = [go([]), go([9.8, 10.4]), go([11.2]), go([10.4], [[11, 11.3, 1]]), go([10.4], [], [{ start: 2, end: 10 }, { start: 11.2, end: 20 }]), go([], [], null, 10.3), go([10.4], [], [{ start: 2, end: 10, fault: true }])].join(' / ');
+  check('the end of a point is shown: a little longer, and past a hit right after the cut, but never into the next serve or clip', g === '11 / 11.9 / 11 / 11 / 11.2 21 / 10.3 / 10', g);
+  check('app shows the ends without a court too', /list = showEnds\(list\);/.test(app), 'cut/app.js');
+  const same = rt.map((t) => ({ start: t - 1, end: t + 11 })), ex = Array.from({ length: 600 }, () => Array(9).fill(0));
+  check('low camera with body data always uses the model', D.rallyClips(same, Object.assign({}, rsrc, { low: true }), RM) === null && Array.isArray(D.rallyClips(same, Object.assign({}, rsrc, { low: true, extra: ex }), RM)), 'モデル');
+}
 // 構えて待つ（7 秒まで）→ 動き出す
 const sm = (t, v) => Array.from({ length: 60 }, (_, k) => (k / 2 >= t ? 0.5 : v)), sc = [{ start: 1, end: 14 }];
 const smr = [D.startsAtMove(sc, sm(7, 0.05), [], [2, 6, 8]), D.startsAtMove(sc, sm(3, 0.05), []), D.startsAtMove(sc, sm(7, -1), []), D.startsAtMove(sc, sm(7, 0.05), [[2, 2.4, 1]])].map((c) => c[0].start + '/' + c[0].hits).join(' ');

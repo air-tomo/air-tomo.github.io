@@ -579,7 +579,7 @@
       if (lowCam()) list = Detect.startsAtMove(list, state.move, armsNow(), hits);   // 構えて待っている時間を切る
       if (lowCam()) list = Detect.endsAtRhythm(list, hits, weak, armsNow());   // 静かな動画: 長いラリーが途中で切れないように
       if (lowCam() && state.courtPx) list = Detect.endsAtNet(list, state.spots, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits);   // ネットへボールを取りに行く場面を切る
-      return trimIdle(list).map(function (c) {
+      return showEnds(trimIdle(list)).map(function (c) {
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
       });
     };
@@ -604,9 +604,10 @@
   // コートの白線を見つけられなかった動画: 打球音だけに頼らず、体の動きと飛んでいる球も使う（Detect.noCourtClips）
   function noCourtClips() {
     if (state.courtPx || !state.arms || !state.fly || !state.move || typeof RallyModel === 'undefined') return null;
-    const list = Detect.noCourtClips({ extra: extraNow(), fly: state.fly, arms: state.arms, move: state.move, spots: state.spots, dur: state.prep.duration,
+    let list = Detect.noCourtClips({ extra: extraNow(), fly: state.fly, arms: state.arms, move: state.move, spots: state.spots, dur: state.prep.duration,
       hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times }, RallyModel);
     if (!list) return null;
+    list = showEnds(list);
     const real = list.filter(function (c) { return !c.fault; });
     if (!real.length) return null;
     list.forEach(function (c) {
@@ -651,6 +652,11 @@
     const src = rallySrc();
     return src ? Detect.trimIdle(clips, src, RallyModel) : clips;
   }
+  // ポイントの終わりが映る前に切れないように延ばす。高さ 1.5 m 未満は球が見えにくく終わりが早めに出るので、長めに 1 秒
+  function showEnds(clips) {
+    const near = !!state.courtPx && Overlay.cameraHeight(state.courtPx) < 1.5;
+    return Detect.showEnds(clips, Detect.detectHits(state.prep, 10, 0.3).times, state.arms, near ? 1 : 0.5, state.prep.duration);
+  }
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
   function playClips(pl, st) {
     const hits = Detect.detectHits(state.prep, st.sensitivity, 0.3).times, dur = state.prep.duration;
@@ -671,7 +677,7 @@
     }
     // 試合全体の球を追えた高い位置の動画（pl.ball）では切り替えない: 初めての公開試合 6 本・83 区間で 58→60 と変わらず、見逃しは 9→14 に増えた
     list = (!pl.ball && rallySwitch(list)) || trimHeads(Detect.joinShort(list));
-    list = trimIdle(list);
+    list = showEnds(trimIdle(list));
     const clips = list.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
