@@ -309,7 +309,7 @@
     $('liveStats').hidden = !live;
     $('liveNote').hidden = !live;
     $('liveUnit').textContent = state.mode === 'tennis' ? 'ポイント' : 'スイング';
-    $('progFile').textContent = state.file ? state.file.name : '';
+    $('progFile').hidden = true;   // 動画の長さは、分かってから出す
     showLive(null);
     progBand = null; progMax = 0;
     setProgress(0, step);
@@ -332,7 +332,8 @@
       if (!state.info.video) throw new Error('映像が見つかりません。');
       if (!state.info.audio) throw new Error('音声がありません。打球音で検出するため、音声付きの動画を選んでください。');
       state.keyframeSec = measureKeyframes(state.info.video);
-      $('progFile').textContent = state.file.name + '・' + fmt(state.info.duration);
+      $('progDur').textContent = fmt(state.info.duration);
+      $('progFile').hidden = false;
 
       const tennisVideo = state.mode === 'tennis' && window.Play;
       const audioPart = tennisVideo ? 0.5 : 0.95;

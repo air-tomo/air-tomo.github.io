@@ -192,7 +192,9 @@
   #stepProgress { padding-top: 18px; }
   .prog-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; }
   .prog-top button { height: 44px; border: 0; background: transparent; color: var(--muted); font-size: 15px; font-weight: 700; padding: 0; cursor: pointer; }
-  .prog-top span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prog-top span { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+  .prog-top span[hidden] { display: none; }
+  .prog-top b { font-size: 20px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
   .pct { font-size: 96px; font-weight: 800; letter-spacing: -.04em; line-height: 1; margin-top: 6px; font-variant-numeric: tabular-nums; }
   .pct small { font-size: 40px; color: var(--muted); letter-spacing: 0; }
   progress { display: block; width: 100%; height: 6px; margin-top: 18px; -webkit-appearance: none; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
@@ -536,7 +538,7 @@
   <section id="stepProgress" hidden>
     <div class="prog-top">
       <button type="button" id="cancelBtn">キャンセル</button>
-      <span id="progFile"></span>
+      <span id="progFile" hidden>動画の長さ<b id="progDur"></b></span>
     </div>
     <div style="margin-top: 56px">
       <div class="label" id="step">準備中</div>
