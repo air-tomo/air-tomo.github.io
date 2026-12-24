@@ -3,6 +3,7 @@
 //   A: 画面全体だけ（今のアプリ。ServeScan.nearPlayer と同じ選び方）
 //   B: 見失ったら、直前にいた所のまわりを拡大して探し直し、それでも無ければ画面の下 6 割を左右に分けて探す
 //   C: いつも、直前にいた所のまわりを拡大したものを優先する
+//   D: C と同じ考えで、画面全体を見るのは 1 秒に 1 回と見失った時だけ（1 コマの検出は 1 回で済む）
 import Foundation
 import AVFoundation
 import Vision
@@ -62,14 +63,15 @@ let out = AVAssetReaderTrackOutput(track: vt, outputSettings: [
     kCVPixelBufferWidthKey as String: Int(W * scale), kCVPixelBufferHeightKey as String: Int(H * scale)])
 reader.add(out)
 reader.startReading()
-var A: [[Double]] = [], B: [[Double]] = [], C: [[Double]] = []
+var A: [[Double]] = [], B: [[Double]] = [], C: [[Double]] = [], D: [[Double]] = []
 var next = 0.0, last: Person? = nil, lastT = -9.0
+var lastD: Person? = nil, lastDT = -9.0
 while let sb = out.copyNextSampleBuffer() {
     let t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb))
     if t + 1e-6 < next { continue }
     next += 0.125
-    while next <= t { A.append([]); B.append([]); C.append([]); next += 0.125 }
-    guard let pb = CMSampleBufferGetImageBuffer(sb) else { A.append([]); B.append([]); C.append([]); continue }
+    while next <= t { A.append([]); B.append([]); C.append([]); D.append([]); next += 0.125 }
+    guard let pb = CMSampleBufferGetImageBuffer(sb) else { A.append([]); B.append([]); C.append([]); D.append([]); continue }
     autoreleasepool {
         let img = CIImage(cvPixelBuffer: pb), w = Double(img.extent.width), h = Double(img.extent.height)
         let a = find(img, nil)
@@ -78,15 +80,20 @@ while let sb = out.copyNextSampleBuffer() {
             let s = max(l.h * h * 2, 120), cy = h - (l.bottom - l.h / 2) * h
             c = find(img, CGRect(x: l.midX * w - s / 2, y: cy - s / 2, width: s, height: s))
         }
-        var b = a ?? c
-        if b == nil {
-            let l = find(img, CGRect(x: 0, y: 0, width: w * 0.55, height: h * 0.65))
-            let r = find(img, CGRect(x: w * 0.45, y: 0, width: w * 0.55, height: h * 0.65))
-            if let x = l, let y = r { b = x.h >= y.h ? x : y } else { b = l ?? r }
+        let b = a ?? c
+        var d: Person? = nil
+        if let l = lastD, t - lastDT < 2 {
+            let s = max(l.h * h * 2, 120), cy = h - (l.bottom - l.h / 2) * h
+            d = find(img, CGRect(x: l.midX * w - s / 2, y: cy - s / 2, width: s, height: s))
         }
+        // 1 秒に 1 回は全体も見て、もっと手前（大きい）の人がいれば乗り換える
+        if D.count % 8 == 0, let x = a, x.h > 1.25 * (d?.h ?? 0) { d = x }
+        if d == nil { d = a }
+        if let x = d { lastD = x; lastDT = t }
+        D.append(d?.k ?? [])
         if let x = b { last = x; lastT = t }
         A.append(a?.k ?? []); B.append(b?.k ?? []); C.append((c ?? b)?.k ?? [])
     }
 }
-let o: [String: Any] = ["A": A, "B": B, "C": C, "sec": Date().timeIntervalSince(t0)]
+let o: [String: Any] = ["A": A, "B": B, "C": C, "D": D, "sec": Date().timeIntervalSince(t0)]
 print(String(data: try JSONSerialization.data(withJSONObject: o), encoding: .utf8)!)
