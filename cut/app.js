@@ -323,7 +323,7 @@
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
       state.courtPx = null; state.courtLow = false;
-      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.far = null;
+      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.far = null;
       state.cutKind = 'points';
       if (tennisVideo) {
         band(0.3, 0.6);
@@ -488,14 +488,14 @@
   // iPhone アプリ: 手前の選手のサーブと飛んでいる球を探す（ServeScan.swift）。低い位置は打球音の区間を直し（Detect.withServes）、
   // いつもの方法が合っていない動画は、サーブと球の軌跡で区間を作り直す（Detect.byNearServes）
   async function scanServes(onProgress) {
-    state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.far = null;
+    state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.far = null;
     if (state.mode !== 'tennis' || !(lowCam() || state.courtPx) || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
     const sub = await NativeBall.addListener('progress', function (e) { onProgress(e.p, 'サーブを探しています'); });
     try {
       const t0 = Date.now();
       const r = await NativeBall.serves({ path: state.file.nativePath });
       state.serves = r.t || [];
-      state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null; state.arms = r.arms || null; state.move = r.move || null; state.spots = r.spots ? r.spots.map(function (p) { return p.length === 3 ? p : null; }) : null;
+      state.body = r.body || null; state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null; state.arms = r.arms || null; state.move = r.move || null; state.spots = r.spots ? r.spots.map(function (p) { return p.length === 3 ? p : null; }) : null;
       console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length, fly: (state.fly || []).length }));
       await scanFar();
     } catch (e) { console.warn('serves', e); }
@@ -611,9 +611,15 @@
   function armsNow() {
     return lowCam() || !state.courtPx ? state.arms : Detect.longServes(state.arms, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
   }
+  // 体の形と音の強さの手がかり。1 回だけ計算して、試合の記録にはこれを残す（元の体の形は大きいので残さない）
+  function extraNow() {
+    if (!state.extra && state.body && state.prep) state.extra = Detect.rallyExtra(state.prep, state.body, state.wsp, state.wspFps || 8, state.prep.duration);
+    return state.extra || null;
+  }
   function rallySrc() {
     if (!state.arms || !state.fly || !state.move || !state.courtPx || typeof RallyModel === 'undefined') return null;
-    return { low: lowCam(),
+    // 高さ 1.5 m 未満では、自分たちの試合 3 本で正しく切れた数が減ったので使わない
+    return { low: lowCam(), extra: Overlay.cameraHeight(state.courtPx) >= 1.5 ? extraNow() : null,
       fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: armsNow(), move: state.move, spots: state.spots, dur: state.prep.duration,
       hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times };
   }
@@ -841,7 +847,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
-        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null,
+        court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null, extra: extraNow(),
         play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
     }, 400);
@@ -1027,7 +1033,7 @@
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
-      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null;
+      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.extra = rec.extra || null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);

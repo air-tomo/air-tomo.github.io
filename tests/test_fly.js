@@ -105,6 +105,19 @@ check('high camera uses its own weights, low camera does not', RM.high.w.length 
 }
 check('clips that agree are kept', D.rallyClips(rt.map((t) => ({ start: t - 1, end: t + 11 })), rsrc, RM) === null, 'そのまま');
 check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, rsrc, { fly: rf.slice(0, 4) }), RM) === null && D.rallyClips([], Object.assign({}, rsrc, { court: null }), RM) === null, 'そのまま');
+{ // 体の形と音の強さも使う重み
+  const n = 100, prep = { prominence: new Float32Array(n * 100).fill(1), duration: n };
+  const body = [], wsp = [];
+  for (let i = 0; i < n * 8; i++) { const play = i >= 400; body.push(play ? [0.2, 0.3, 0.5, 0.4, 0.1, 0.3] : [0.1, 0.2, 0.2, 0.6, 0, 0.3]); wsp.push(play ? 0.5 : 0.05); }
+  body[3] = [-9, -9, -9, -9, -9, -9]; wsp[3] = -1;
+  const ex = D.rallyExtra(prep, body, wsp, 8, n);
+  check('body shape and loudness: 9 finite values per second, wrist speed rises in play', ex.length === n && ex.every((r) => r.length === 9 && r.every(Number.isFinite)) && ex[80][0] > ex[10][0], ex[80].map((v) => v.toFixed(2)).join(' '));
+  check('no body data: no extra values', D.rallyExtra(prep, [], wsp, 8, n) === null && D.rallyExtra(prep, null, wsp, 8, n) === null, 'ok');
+  const z = Array(600).fill(Array(9).fill(0));
+  check('full weights are used only with the extra values', RM.full.w.length === 20 * (RM.full.shift.length + 1) && RM.full.mu.length === RM.full.w.length && RM.full.sd.every((v) => v > 0) &&
+    JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { extra: null }), RM)) === JSON.stringify(D.rallyClips([], rsrc, RM)) && Array.isArray(D.rallyClips([], Object.assign({}, rsrc, { extra: z }), RM)), RM.full.w.length);
+  check('app gives the extra values only from 1.5 m up', /extra: Overlay\.cameraHeight\(state\.courtPx\) >= 1\.5 \? extraNow\(\) : null/.test(app), 'cut/app.js');
+}
 check('app keeps its own clips when the whole match was ball-tracked', /list = \(!pl\.ball && rallySwitch\(list\)\) \|\| trimHeads\(Detect\.joinShort\(list\)\)/.test(app), 'cut/app.js');
 const sh = D.startsByHits([{ start: 20, end: 26 }, { start: 40, end: 50 }, { start: 53, end: 60 }], [15.5, 17, 18.4, 19.8, 21, 30, 36, 40.5, 42, 51, 52.2, 53.5]);
 check('low camera: a late start goes back over hits that keep coming, not into the clip before', Math.abs(sh[0].start - 14.7) < 1e-9 && sh[1].start === 39.7 && Math.abs(sh[2].start - 50.2) < 1e-9, sh.map((c) => c.start.toFixed(1)).join(' '));

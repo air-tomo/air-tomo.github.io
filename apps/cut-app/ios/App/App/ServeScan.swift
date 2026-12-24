@@ -10,7 +10,7 @@ import CoreVideo
 /// をサーブとする。3 秒以内に続いたものは 1 回にまとめる。
 /// 公開の試合 1 本と自分たちの試合 4 本で、同じ決まり（別の姿勢推定モデル）がポイントの始まりの 41 本中 40 本を捉えた
 final class ServeScan {
-    struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool; let wrists: [(Double, Double)?]; let midX: Double; let bottom: Double }
+    struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool; let wrists: [(Double, Double)?]; let midX: Double; let bottom: Double; let shape: [Double] }
     var cancelled = false
     let fps: Double = 8
 
@@ -26,6 +26,9 @@ final class ServeScan {
     var move: [Double] = []
     /// 0.5 秒ごとの、手前の選手の [体の真ん中の x, 一番下の y, 体の高さ]。どれも画面の高さに対する割合。見えない所は空。cut/detect.js addReturns がリターンの構えを見分けるのに使う
     var spots: [[Double]] = []
+
+    /// 1 コマごとの手前の選手の体の形 [両手の間, 肩の幅, 足の幅, 腰の低さ, 手の高さ, 体の高さ]（-9 は不明）。cut/detect.js rallyExtra が使う
+    var body: [[Double]] = []
 
     func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
         let asset = AVURLAsset(url: url)
@@ -67,13 +70,14 @@ final class ServeScan {
             next += 1 / fps
             while next <= t { frames.append(nil); next += 1 / fps }
             guard let pb = CMSampleBufferGetImageBuffer(sb) else { frames.append(nil); continue }
-            frames.append(autoreleasepool { ServeScan.nearPlayer(pb, orient: orient, t: t) })
+            frames.append(autoreleasepool { ServeScan.nearPlayer(pb, orient: orient, t: t, aspect: Double(W / max(H, 1))) })
             if dur > 0 && frames.count % 40 == 0 { progress?(min(1, t / dur)) }
         }
         if let f = fly { flights = ServeScan.collect(f, flip: orient == .down) }
         arms = ServeScan.armsUp(frames, fps: fps, aspect: Double(W / max(H, 1)))
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
         move = ServeScan.bodyMove(frames, aspect: Double(W / max(H, 1)))
+        body = frames.map { $0?.shape ?? [-9, -9, -9, -9, -9, -9] }
         spots = ServeScan.bodySpots(frames, aspect: Double(W / max(H, 1)))
         return ServeScan.serves(frames, fps: fps, aspect: Double(W / max(H, 1)))
     }
@@ -96,7 +100,7 @@ final class ServeScan {
     }
 
     /// 画面下側（足が画面の 46% より下）にいる一番大きい人の、手首・頭・足
-    static func nearPlayer(_ pb: CVPixelBuffer, orient: CGImagePropertyOrientation, t: Double) -> Frame? {
+    static func nearPlayer(_ pb: CVPixelBuffer, orient: CGImagePropertyOrientation, t: Double, aspect: Double) -> Frame? {
         let req = VNDetectHumanBodyPoseRequest()
         let h = VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:])
         do { try h.perform([req]) } catch { return nil }
@@ -126,9 +130,33 @@ final class ServeScan {
             let fy = ay.isEmpty ? .nan : ay.reduce(0, +) / Double(ay.count)
             let wr: [(Double, Double)?] = [VNHumanBodyPoseObservation.JointName.leftWrist, .rightWrist].map { k in
                 if let a = x(k), let b = y(k) { return (a, b) } else { return nil } }
-            if best == nil || height > best!.h { best = Frame(t: t, h: height, footX: fx, footY: fy, up: up, wrists: wr, midX: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, bottom: bottom) }
+            let shape = ServeScan.bodyShape(x, y, height: height, aspect: aspect)
+            if best == nil || height > best!.h { best = Frame(t: t, h: height, footX: fx, footY: fy, up: up, wrists: wr, midX: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, bottom: bottom, shape: shape) }
         }
         return best
+    }
+
+    /// 体の形（長さは体の高さに対する割合。x は横÷縦を掛けて高さにそろえる）
+    static func bodyShape(_ x: (VNHumanBodyPoseObservation.JointName) -> Double?, _ y: (VNHumanBodyPoseObservation.JointName) -> Double?, height: Double, aspect: Double) -> [Double] {
+        func r(_ v: Double) -> Double { return (v * 1000).rounded() / 1000 }
+        func mean(_ a: [Double]) -> Double { return a.reduce(0, +) / Double(a.count) }
+        var o: [Double] = [-9, -9, -9, -9, -9, r(height)]
+        if let ax = x(.leftWrist), let ay = y(.leftWrist), let bx = x(.rightWrist), let by = y(.rightWrist) {
+            let dx: Double = (ax - bx) * aspect, dy: Double = ay - by
+            o[0] = r((dx * dx + dy * dy).squareRoot() / height)
+        }
+        if let a = x(.leftShoulder), let b = x(.rightShoulder) { o[1] = r(abs(a - b) * aspect / height) }
+        if let a = x(.leftAnkle), let b = x(.rightAnkle) { o[2] = r(abs(a - b) * aspect / height) }
+        let hip: [Double] = [y(.leftHip), y(.rightHip)].compactMap { $0 }
+        let sho: [Double] = [y(.leftShoulder), y(.rightShoulder)].compactMap { $0 }
+        let ank: [Double] = [y(.leftAnkle), y(.rightAnkle)].compactMap { $0 }
+        let wri: [Double] = [y(.leftWrist), y(.rightWrist)].compactMap { $0 }
+        if let low = ank.max(), !hip.isEmpty, !sho.isEmpty {
+            let torso: Double = max(low - mean(sho), height * 0.02)
+            o[3] = r((low - mean(hip)) / torso)
+            if let top = wri.min() { o[4] = r((mean(hip) - top) / torso) }
+        }
+        return o
     }
 
     static func serves(_ F: [Frame?], fps: Double, aspect: Double) -> [Double] {

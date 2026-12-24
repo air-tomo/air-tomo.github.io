@@ -1164,10 +1164,52 @@
     }
     return X;
   }
+  // 体の形と音の強さの手がかり（1 秒ごとに 9 個）。撮り方や体の検出の癖で値の大きさが変わるので、体の 7 個は動画ごとに真ん中と幅をそろえる
+  // body: 1 秒 fps コマの [両手の間, 肩の幅, 足の幅, 腰の低さ, 手の高さ, 体の高さ]（BODY_NONE は不明）。wsp: 手首の速さ（-1 は不明）
+  const BODY_NONE = -9;
+  function rallyExtra(prep, body, wsp, fps, dur) {
+    if (!prep || !body || !body.length || !wsp) return null;
+    const at = function (a, q) { if (!a.length) return 0; const i = q * (a.length - 1), k = Math.floor(i); return a[k] + (a[Math.min(k + 1, a.length - 1)] - a[k]) * (i - k); };
+    const up = function (a) { return a.sort(function (x, y) { return x - y; }); };
+    const hm = at(up(body.map(function (b) { return b[5]; }).filter(function (h) { return h > 0; })), 0.5) || 1;
+    const n = Math.ceil(dur), cols = [[], [], [], [], [], [], []];
+    for (let s = 0; s < n; s++) {
+      const a = Math.round(s * fps), b = Math.round((s + 1) * fps);
+      const w = wsp.slice(a, b).filter(function (x) { return x >= 0; });
+      cols[0].push(w.length ? Math.min(2, Math.max.apply(null, w)) : null);
+      for (let j = 0; j < 6; j++) {
+        let q = 0, k = 0;
+        for (let i = a; i < b && i < body.length; i++) {
+          const x = body[i][j];
+          if (x === undefined || x === BODY_NONE || (j === 5 && !(x > 0))) continue;
+          q += j === 5 ? Math.log(x / hm) : x; k++;
+        }
+        cols[j + 1].push(k ? q / k : null);
+      }
+    }
+    const norm = cols.map(function (c) {
+      const g = up(c.filter(function (x) { return x !== null; })), m = at(g, 0.5);
+      const f = up(c.map(function (x) { return x === null ? m : x; }).slice()), d = Math.max(1e-3, at(f, 0.75) - at(f, 0.25)), mid = at(f, 0.5);
+      return c.map(function (x) { return Math.max(-3, Math.min(3, ((x === null ? m : x) - mid) / d)); });
+    });
+    const P = prep.prominence, hop = prep.duration / P.length, loud = [];
+    for (let s = 0; s < n; s++) {
+      const w = Array.from(P.subarray(Math.floor(s / hop), Math.floor((s + 1) / hop))).sort(function (x, y) { return y - x; }), k = Math.min(5, w.length);
+      loud.push(k ? [w[0], w.slice(0, 5).reduce(function (x, y) { return x + y; }, 0) / k] : [0, 0]);
+    }
+    const top = Math.max(1, at(up(loud.map(function (x) { return x[0]; })), 0.9));
+    return loud.map(function (x, s) { return norm.map(function (c) { return c[s]; }).concat([Math.max(-1, x[0] / top), Math.max(-1, x[1] / top)]); });
+  }
+  // 使う重み: 体の形と音の強さもある時は全部使うもの、無ければカメラが高い時だけ、いろいろな会場で学習したもの
+  function rallyModel(M, src) { return (src.extra && M.full) || (!src.low && M.high) || M; }
+  function rallyInput(F, src, M) {
+    const X = rallyFeatures(F, src.hits, src.weak, src.arms || [], src.move, src.dur);
+    return M.k > 11 ? X.map(function (x, i) { return x.concat(src.extra[Math.min(i, src.extra.length - 1)]); }) : X;
+  }
   // 手がかり → ラリーの区間 [始まり, 終わり]。M = { w0, w: [55 個], mu, sd, bias, sw }
   // 1 秒ごとの「ラリー中らしさ」（対数オッズ）
   function rallyScores(X, M) {
-    const K = X[0] ? X[0].length : 0;
+    const K = M.k || 11;
     return X.map(function (_, i) {
       let z = M.w0 + M.bias;
       [0].concat(M.shift || RALLY_SHIFT).forEach(function (d, j) {
@@ -1374,7 +1416,7 @@
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
   function rallyClips(clips, src, M) {
     if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
-    if (!src.low && M.high) M = M.high;   // カメラが高い時は、いろいろな会場で学習した重み
+    M = rallyModel(M, src);
     const F = courtFlights(src.fly, src.court);
     if (F.length < src.dur / 60 * 3) return null;     // 球がほとんど見えていない動画では当てにならない
     // 音がほとんど入っていない動画の、まれな音は雑音。無いものとして扱う（リターンを足す基準も下げる）
@@ -1382,7 +1424,7 @@
     if (silent) src = Object.assign({}, src, { hits: [], weak: [] });
     // 打球音が少ししか入っていない動画（1 分に 2〜8 回）は、音の手がかりが無い分だけ「らしさ」が全体に低く出る。その分を足す
     else if (src.low && src.hits.length < src.dur / 60 * QUIET_HITS) M = Object.assign({}, M, { bias: M.bias + QUIET_BIAS });
-    const X = rallyFeatures(F, src.hits, src.weak, src.arms || [], src.move, src.dur), S = rallySegments(X, M);
+    const X = rallyInput(F, src, M), S = rallySegments(X, M);
     if (S.length < 3) return null;
     let both = 0, any = 0;
     for (let t = 0.5; t < src.dur; t++) {
@@ -1410,7 +1452,8 @@
     if (!M || !M.high || !src || src.low || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return clips;
     const F = courtFlights(src.fly, src.court);
     if (F.length < src.dur / 60 * 3) return clips;
-    const z = rallyScores(rallyFeatures(F, src.hits, src.weak, src.arms || [], src.move, src.dur), M.high);
+    M = rallyModel(M, src);
+    const z = rallyScores(rallyInput(F, src, M), M);
     return clips.map(function (c) {
       if (c.fault) return c;
       const q = Math.min(z.length, Math.ceil(c.end)) - 1;
@@ -1423,7 +1466,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
