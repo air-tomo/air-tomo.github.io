@@ -14,7 +14,7 @@ permissions:
 jobs:
   serves:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Select newest Xcode
@@ -31,9 +31,10 @@ jobs:
           A=apps/cut-app/ios/App/App
           clang -O2 -c $A/FlyScan.c -o "$RUNNER_TEMP/fly.o"
           swiftc -O -import-objc-header $A/App-Bridging-Header.h $A/ServeScan.swift tests/native/serves/main.swift "$RUNNER_TEMP/fly.o" -o "$RUNNER_TEMP/serves"
+          swiftc -O tests/native/pose/main.swift -o "$RUNNER_TEMP/pose"
       - name: Scan
         run: |
-          "$RUNNER_TEMP/serves" "$RUNNER_TEMP/w.mp4" > serves.json; head -c 600 serves.json
-          python3 -c "import json;d=json.load(open('serves.json'));print('times (original video):',' '.join('%.2f'%(t+${{ inputs.t0 }}) for t in d['t']))"
+          "$RUNNER_TEMP/pose" "$RUNNER_TEMP/w.mp4" > serves.json; head -c 300 serves.json
+          python3 -c "import json;d=json.load(open('serves.json'));print(d['sec'],{k:sum(1 for f in d[k] if f)/len(d[k]) for k in 'ABC'})"
       - uses: actions/upload-artifact@v4
         with: { name: serves, path: serves.json }
