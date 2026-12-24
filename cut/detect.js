@@ -993,6 +993,39 @@
       return 23.77 * (0.5 - v / w);
     };
   }
+  /* カメラの近くでボールをつく音: 0.2〜0.5 秒おきに、そろった間隔で 4 回以上続く大きな音。[最初, 最後] の並びを返す。
+     ラリーの打球がこの速さで続くことは無い（自分たちの試合 7 本ではポイント中 0 回・外 10 回以上） */
+  function fastTaps(hits) {
+    const out = [], h = hits || [];
+    for (let k = 0; k + 1 < h.length;) {
+      let a = h[k + 1] - h[k], b = a, m = k + 1;
+      if (a < 0.2 || a > 0.5) { k++; continue; }
+      while (m + 1 < h.length) {
+        const x = h[m + 1] - h[m];
+        if (x < 0.2 || x > 0.5 || Math.max(b, x) / Math.min(a, x) > 1.5) break;
+        a = Math.min(a, x); b = Math.max(b, x); m++;
+      }
+      if (m - k >= 3) { out.push([h[k], h[m]]); k = m; } else k++;
+    }
+    return out;
+  }
+  function inTaps(taps, t) { return taps.some(function (q) { return t >= q[0] - 0.05 && t <= q[1] + 0.05; }); }
+  // 打球のあとでボールをつき始めたら、そこで区間を終える（そのあとに打球らしい音が 3 回以上あれば切らない）。ボールつきだけの区間は外す
+  function cutAtTaps(clips, hits, sounds) {
+    const taps = fastTaps(hits);
+    if (!clips || !taps.length) return clips;
+    const rest = (sounds || hits).filter(function (t) { return !inTaps(taps, t); });
+    const n = function (a, b) { return rest.filter(function (t) { return t >= a && t <= b; }).length; };
+    return clips.map(function (c) {
+      if (c.fault) return c;
+      const q = taps.find(function (q) { return q[0] > c.start + 2 && q[0] < c.end; });
+      if (!q || n(q[1], c.end) > 2 || !hits.some(function (t) { return t >= c.start && t < q[0] - 0.1; }) || c.end <= q[0] + 0.3) return c;
+      return Object.assign({}, c, { end: q[0] + 0.3 });
+    }).filter(function (c) {
+      return c.fault || !taps.some(function (q) { return q[0] >= c.start - 1 && q[0] < c.end; }) || n(c.start, c.end) > 1;
+    });
+  }
+
   /* ポイントの終わり（アウトやネットになった所）が映る前に切れないよう、区間の終わりを pad 秒延ばす。
      切れた直後 0.7 秒以内に打球（小さい音も含む）があれば、まだ続いているので、その 1.5 秒後まで映す。次のサーブの前では延ばさない。
      高さ約 1m の自分たちの試合で、終わりが 0.5 秒以上映らないポイントは 27 → 7（pad 1）、
@@ -1471,7 +1504,7 @@
     }
     return out.sort(function (a, b) { return a.start - b.start; });
   }
-  const QUIET_HITS = 8, QUIET_BIAS = 1.5;
+  const QUIET_HITS = 7, QUIET_FEW = 4, QUIET_BIAS = 1.5;
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
   // これより短い動画は、動画内の割合が落ち着かないので使わない（秒）。動画を 2 分ずつに切っても、使う方が正しく切れた数が多かった（1 分では変わらない）
   const RALLY_MIN = 90;
@@ -1483,8 +1516,15 @@
     // 音がほとんど入っていない動画の、まれな音は雑音。無いものとして扱う（リターンを足す基準も下げる）
     const silent = !!src.low && isSilent(src.hits, src.dur);
     if (silent) src = Object.assign({}, src, { hits: [], weak: [] });
-    // 打球音が少ししか入っていない動画（1 分に 2〜8 回）は、音の手がかりが無い分だけ「らしさ」が全体に低く出る。その分を足す
-    else if (src.low && src.hits.length < src.dur / 60 * QUIET_HITS) M = Object.assign({}, M, { bias: M.bias + QUIET_BIAS });
+    else if (src.low) {
+      // 打球音が少ししか入っていない動画は、音の手がかりが無い分だけ「らしさ」が全体に低く出る。その分を足す（1 分に 7 回から効き始め、4 回以下で全部）。
+      // 前は 8 回を境に一度に足していて、8.4 回・8.7 回の試合が少し静かになるだけで、いらない場面が 1.4 倍に増えるところだった
+      const few = Math.min(1, (QUIET_HITS - src.hits.length / (src.dur / 60)) / (QUIET_HITS - QUIET_FEW));
+      if (few > 0) M = Object.assign({}, M, { bias: M.bias + QUIET_BIAS * few });
+      // カメラの近くでボールをつく音は打球に数えない
+      const taps = fastTaps(src.hits), real = function (t) { return !inTaps(taps, t); };
+      if (taps.length) src = Object.assign({}, src, { hits: src.hits.filter(real), weak: (src.weak || []).filter(real) });
+    }
     const X = rallyInput(F, src, M), S = rallySegments(X, M);
     if (S.length < 3) return null;
     let both = 0, any = 0;
@@ -1549,7 +1589,7 @@
   const Detect = {
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, showEnds: showEnds, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, showEnds: showEnds, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

@@ -230,6 +230,14 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   const same = rt.map((t) => ({ start: t - 1, end: t + 11 })), ex = Array.from({ length: 600 }, () => Array(9).fill(0));
   check('low camera with body data always uses the model', D.rallyClips(same, Object.assign({}, rsrc, { low: true }), RM) === null && Array.isArray(D.rallyClips(same, Object.assign({}, rsrc, { low: true, extra: ex }), RM)), 'モデル');
 }
+{ // カメラの近くでボールをつく音
+  const h = [3, 4.2, 5.6, 8, 8.4, 8.8, 9.2, 20, 20.4, 20.8, 21.2, 30, 31.2, 32.4, 33.6], c = [{ start: 2, end: 12 }, { start: 19.5, end: 24 }, { start: 29, end: 35 }];
+  const g = JSON.stringify(D.fastTaps(h)) + ' ' + D.cutAtTaps(c, h, h).map((x) => x.start + '-' + x.end).join(' ');
+  check('fast even taps are ball bouncing: the clip ends there, taps alone are no point, a rally is kept', g === '[[8,9.2],[20,21.2]] 2-8.3 29-35', g);
+  const go = D.cutAtTaps([{ start: 2, end: 15 }], h.slice(0, 7).concat([11, 12.2, 13.4]), null)[0].end;
+  check('taps in the middle of play do not cut the rest', go === 15, go);
+  check('app ends the clips at the taps', /!lowCam\(\) \? list : Detect\.cutAtTaps\(list/.test(app), 'cut/app.js');
+}
 // 構えて待つ（7 秒まで）→ 動き出す
 const sm = (t, v) => Array.from({ length: 60 }, (_, k) => (k / 2 >= t ? 0.5 : v)), sc = [{ start: 1, end: 14 }];
 const smr = [D.startsAtMove(sc, sm(7, 0.05), [], [2, 6, 8]), D.startsAtMove(sc, sm(3, 0.05), []), D.startsAtMove(sc, sm(7, -1), []), D.startsAtMove(sc, sm(7, 0.05), [[2, 2.4, 1]])].map((c) => c[0].start + '/' + c[0].hits).join(' ');
