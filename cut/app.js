@@ -6,7 +6,7 @@
 
   const TEXT = {
     golf: { title: 'スイングを切り抜く', lead: '練習動画から打球音でスイングを見つけ、1本の動画にまとめます。', load: 'スイングを検出する' },
-    tennis: { title: '試合を追加', lead: '試合動画から、ポイントだけを自動でつないだ動画を作ります。', load: 'ポイントを検出する' },
+    tennis: { title: '試合を追加', lead: '試合の動画から、ポイントだけをつなぎます。', load: 'ポイントを検出する' },
   };
   const SETTINGS = {
     golf: [
@@ -856,9 +856,8 @@
     }
     const kn = $('keyNote');
     kn.hidden = !(state.keyframeSec > 0.6);
-    kn.textContent = '画質を保つため再エンコードしません。各区間の始まりと終わりは、動画のキーフレーム（約 ' +
-      state.keyframeSec.toFixed(1) + ' 秒ごと）に合わせて少し広がります。';
-    $('exportBtn').textContent = tennis ? 'ハイライトを書き出す（' + on.length + ' 本）' : '書き出す（' + on.length + ' 本・' + fmt(total) + '）';
+    kn.textContent = '画質も画角も元のまま書き出します。区間の前後は、動画の区切り（約 ' + state.keyframeSec.toFixed(1) + ' 秒ごと）に合わせて少し広がります。';
+    $('exportBtn').textContent = tennis ? '書き出す（' + on.length + ' 本）' : '書き出す（' + on.length + ' 本・' + fmt(total) + '）';
     $('exportBtn').disabled = !on.length;
     $('theadName').textContent = tennis ? 'ポイント' : 'スイング';
     if (tennis) saveMatch(total);
@@ -944,17 +943,15 @@
     if (x.thumb) { const img = el('img'); img.alt = ''; img.src = x.thumb; box.appendChild(img); }
     else box.innerHTML = COURT_SVG;
   }
-  // ホーム。記録があれば 直近の試合 → 今週 → ラリーの伸び → これまでの試合。なければ紹介（homeHero・homeIntro）
+  // ホーム。記録があれば 直近の試合 → 今週 → ラリーの伸び → これまでの試合。なければ紹介（homeHero）
   function renderHome() {
     const list = history();
-    const now = new Date();
-    $('homeDate').textContent = matchDate(now.getTime()) + '（' + '日月火水木金土'[now.getDay()] + '）';
     const has = !!list.length;
-    $('homeHero').hidden = has; $('homeIntro').hidden = has; $('homeRecords').hidden = !has;
+    $('homeHero').hidden = has; $('homeRecords').hidden = !has;
     $('homeLatest').hidden = !has; $('homeLog').hidden = !has;
     $('homeLatest').innerHTML = ''; $('feed').innerHTML = '';
     const more = $('feedMore'); if (more) more.remove();
-    if (!has) return;
+    if (!has) { typeHero(); return; }
     renderLatest(list[0]);
     renderWeek(list);
     renderTrend(list);
@@ -969,19 +966,43 @@
       $('homePast').appendChild(b);
     }
   }
+  // 記録がないときの見出しを 1 文字ずつ打つ（開いて最初の 1 回だけ）。文字の場所は先に取っておくので、下のボタンは動かない
+  let heroTyped = false;
+  function typeHero() {
+    if (heroTyped) return;
+    heroTyped = true;
+    const h = $('heroTitle');
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    h.setAttribute('aria-label', h.textContent);
+    const chars = [];
+    Array.from(h.childNodes).forEach(function (n) {
+      if (n.nodeType !== 3) return;
+      Array.from(n.textContent).forEach(function (c) { const i = el('i', 'wait', c); chars.push(i); h.insertBefore(i, n); });
+      n.remove();
+    });
+    const caret = el('span', 'caret');
+    h.insertBefore(caret, chars[0]);
+    let k = 0;
+    const next = function () {
+      const c = chars[k++];
+      c.className = '';
+      c.after(caret);
+      if (k < chars.length) setTimeout(next, /[、。]/.test(c.textContent) ? 380 : 90 + Math.random() * 60);
+    };
+    setTimeout(next, 350);
+  }
   function renderLatest(x) {
     const card = el('div', 'latest');
     const pic = el('button', 'latest-pic');
     pic.type = 'button';
     pic.setAttribute('aria-label', x.title + 'を開く');
     fillPic(pic, x);
-    pic.appendChild(el('span', 'tag', '直近の試合'));
     const play = el('span', 'play');
     play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>';
     pic.appendChild(play);
     const t = el('span', 'ttl');
     t.appendChild(el('b', '', x.title));
-    t.appendChild(el('span', '', matchDate(x.date, true) + '・' + fmt(x.duration || 0) + ' → ' + fmt(x.highlight || 0) + ' に'));
+    t.appendChild(el('span', '', matchDate(x.date, true)));
     pic.appendChild(t);
     pic.addEventListener('click', function () { openMatch(x); });
     card.appendChild(pic);
@@ -997,8 +1018,8 @@
       card.appendChild(b);
     }
     const foot = el('div', 'latest-foot');
-    foot.appendChild(el('span', '', 'サーブのみ ' + (x.serveOnly || 0) + ' ポイント'));
-    const sh = el('button', '', '共有画像を作る');
+    foot.appendChild(el('span', '', fmt(x.duration || 0) + ' → ' + fmt(x.highlight || 0)));
+    const sh = el('button', '', '共有画像');
     sh.type = 'button';
     sh.addEventListener('click', function () { openShare(x); });
     foot.appendChild(sh);
@@ -1280,7 +1301,7 @@
     what.appendChild(el('b', '', isLongest ? c.label + '・最長ラリー' : c.label));
     const detail = el('small');
     const updateDetail = function () {
-      detail.textContent = (c.empty ? '人の動きなし（外しました）・' : c.dead ? 'ポイントではなさそう（外しました）・' : '') + (c.practice ? (c.practiceKind || 'サーブ練習') + '（外しました）・' : '') + c.detail + '・' + fmt(c.start) + '〜' + fmt(c.end) +
+      detail.textContent = (c.empty ? '人の動きなし（外しました）・' : c.dead ? 'ポイントではなさそう（外しました）・' : '') + (c.practice ? (c.practiceKind || 'サーブ練習') + '（外しました）・' : '') + (state.mode === 'tennis' && c.detail === c.hits + ' 打' ? '' : c.detail + '・') + fmt(c.start) + '〜' + fmt(c.end) +
         (c.trace ? (c.trace.track.length ? '・球筋あり' : '・球筋なし') : '') + formBadge(c);
     };
     updateDetail();
