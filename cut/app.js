@@ -701,8 +701,8 @@
   }
   function rallySrc() {
     if (!state.arms || !state.fly || !state.move || !state.courtPx || typeof RallyModel === 'undefined') return null;
-    // 高さ 1.5 m 未満では、自分たちの試合 3 本で正しく切れた数が減ったので使わない
-    return { low: lowCam(), extra: Overlay.cameraHeight(state.courtPx) >= 1.5 ? extraNow() : null,
+    // 高さ 1.5 m 未満は、低い動画に合わせて学習したモデルといつものモデルの平均を使う（near）
+    return { low: lowCam(), near: lowCam() && Overlay.cameraHeight(state.courtPx) < 1.5, extra: extraNow(),
       fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: armsNow(), move: nearNow().move, spots: nearNow().spots, dur: state.prep.duration,
       hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times };
   }

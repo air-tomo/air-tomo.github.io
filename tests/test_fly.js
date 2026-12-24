@@ -125,6 +125,14 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
     const mean = (a, b) => a.map((v, i) => (v + b[i]) / 2), raw = (m, x) => D.rallyScores(x, Object.assign({}, m, { bias: 0 }));
     const got = raw(D.mixRally(RM, RM.full), X), want = mean(raw(RM, A), raw(RM.full, X));
     check('mixed weights give the average score', got.every((v, i) => Math.abs(want[i]) > 4 || Math.abs(v - want[i]) < 1e-6), got[10].toFixed(3) + ' / ' + want[10].toFixed(3));
+    { // カメラの高さ 1.5 m 未満: いつもの重みと低い動画向けの重みの平均。体の形が無ければいつもの重みのまま
+      const N = RM.near, nr = Object.assign({}, rsrc, { low: true, near: true, extra: z }), c0 = [{ start: 92, end: 120 }];
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), only = Object.assign({}, RM, D.mixRally(RM, N), { full: RM.full, near: null, nearMix: null });
+      check('near weights: sizes are right', N.w.length === 20 * (N.shift.length + 1) && N.mu.length === N.w.length && N.sd.length === N.w.length && N.sd.every((v) => v > 0), N.w.length);
+      check('a camera below 1.5 m uses the average of the two models', same(D.rallyClips([], nr, RM), D.rallyClips([], Object.assign({}, nr, { near: false }), Object.assign({}, only, { full: D.mixRally(RM, N) }))), 'ok');
+      check('below 1.5 m the idle trim is off, and without body data nothing changes', D.trimIdle(c0, nr, RM) === c0 && same(D.rallyClips([], Object.assign({}, nr, { extra: null }), RM), D.rallyClips([], Object.assign({}, rsrc, { low: true }), RM)), 'ok');
+      check('app marks low videos below 1.5 m', /near: lowCam\(\) && Overlay\.cameraHeight\(state\.courtPx\) < 1\.5, extra: extraNow\(\)/.test(fs.readFileSync(path.join(__dirname, '../cut/app.js'), 'utf8')), 'cut/app.js');
+    }
     const nc = Object.assign({}, rsrc, { court: null, extra: z }), r = D.noCourtClips(nc, RM);
     check('no court found: clips are made without the court', Array.isArray(r) && r.length >= 3 && r.every((c) => c.end > c.start), r && r.length);
     check('no court and no body data: back to hit sounds', D.noCourtClips(Object.assign({}, nc, { extra: null }), RM) === null && D.noCourtClips(Object.assign({}, nc, { dur: 60 }), RM) === null, 'null');
@@ -149,7 +157,6 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
     }
     check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = trimIdle\(fillReturns\(list\)\);[\s\S]{0,400}list = showEnds\(list\);/.test(app), 'cut/app.js');
   }
-  check('app gives the extra values only from 1.5 m up', /extra: Overlay\.cameraHeight\(state\.courtPx\) >= 1\.5 \? extraNow\(\) : null/.test(app), 'cut/app.js');
 }
 check('app keeps its own clips when the whole match was ball-tracked', /list = \(!pl\.ball && rallySwitch\(list\)\) \|\| trimHeads\(Detect\.joinShort\(list\)\)/.test(app), 'cut/app.js');
 const sh = D.startsByHits([{ start: 20, end: 26 }, { start: 40, end: 50 }, { start: 53, end: 60 }], [15.5, 17, 18.4, 19.8, 21, 30, 36, 40.5, 42, 51, 52.2, 53.5]);

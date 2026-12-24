@@ -1432,6 +1432,7 @@
   }
   function rallyModel(M, src) {
     if (src.nocourt) return M.any || (M.any = mixRally(M, M.full));
+    if (src.near) return src.extra && M.near ? M.nearMix || (M.nearMix = mixRally(M, M.near)) : M;   // 高さ 1.5 m 未満
     return (src.extra && M.full) || (!src.low && M.high) || M;
   }
   // コートが見つからない動画の区間。体の動き・飛んでいる球・打球音からラリー中を見分ける。作れなければ null（打球音だけの方法に戻る）
@@ -1706,7 +1707,7 @@
       if (a && b) both++;
       if (a || b) any++;
     }
-    // 低い位置で体の形と音の強さも使える動画（高さ 1.5 m 以上）は、重なっていても必ずモデルの区間にする（当たりかたがいつもの方法より良い）
+    // 低い位置で体の形と音の強さも使える動画は、重なっていても必ずモデルの区間にする（当たりかたがいつもの方法より良い）
     if (any && both / any >= (src.low ? RALLY_AGREE_LOW : RALLY_AGREE) && !(src.low && src.extra)) return null;
     const R = S.map(function (c) { return { start: c[0], end: Math.min(src.dur, c[1]) }; });
     if (src.low) endsAtSilence(startsAtServe(startsWhileHidden(startsByHits(R, src.hits), src.hits, F, src.move), src.arms), src.hits, F, rallyScores(X, M));
@@ -1739,10 +1740,11 @@
   }
 
   // 区間の前後の、ラリー中らしくない所を削る。体の形と音の強さの手がかり（src.extra）がある動画だけ
+  // 高さ 1.5 m 未満（src.near）では、本物の端まで削れることがあるので使わない
   // 低い位置は点数 0 未満を削って前後 1 秒残す。高い位置は -0.5 未満を削って 2 秒残す（きつくすると本物のポイントが欠けた）
   // 見つけたサーブ（c.serve）は残す
   function trimIdle(clips, src, M) {
-    if (!M || !M.full || !src || !src.extra || !src.fly || !src.move || !src.court) return clips;
+    if (!M || !M.full || !src || src.near || !src.extra || !src.fly || !src.move || !src.court) return clips;
     const F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full);
     const th = src.low ? 0 : -0.5, pad = src.low ? 1 : 2;
     return clips.map(function (c) {
