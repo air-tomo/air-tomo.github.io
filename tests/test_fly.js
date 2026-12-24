@@ -218,9 +218,16 @@ check('net distance on the court plane', Math.abs(nd(0.5, 0.9) - 11.885) < 1e-6 
 const ns = (a) => Array.from({ length: 40 }, (_, k) => [0.9, a(k / 2) ? ny + 0.01 : 0.9, 0.3]);
 const ne = (a) => D.endsAtNet([{ start: 2, end: 14 }], ns(a), nc, [3, 6, 12]).map((c) => c.end + '/' + c.hits).join(' ');
 const ner = [ne((t) => t >= 9), ne((t) => t >= 6 && t < 9), ne(() => true), ne(() => false)].join(' ');
-check('low camera: the point ends when the player walks up to the net and stays, not when coming back or starting there', ner === '9.5/2 14/undefined 14/undefined 14/undefined', ner);
-const nev = D.endsAtNet([{ start: 2, end: 14 }], ns((t) => t >= 9), nc, [3, 6, 10, 11, 12, 13, 13.8])[0].end;
+check('low camera: the point ends when the player walks up to the net and stays, not when coming back or starting there', ner === '11.5/2 14/undefined 14/undefined 14/undefined', ner);
+const nev = D.endsAtNet([{ start: 2, end: 14 }], ns((t) => t >= 9), nc, [3, 6, 10, 11, 12, 12.2, 12.6, 13, 13.4, 13.8])[0].end;
 check('low camera: volleys at the net are not cut', nev === 14, nev);
+{ // 奥の選手を手前の選手と取り違えたコマは「見えない」。ネット際の手前の選手（誤差で少し奥に見える）は残す
+  const far = ny - 0.05, edge = nd(0.5, ny - 0.012), sp = [0.9, far, far, ny - 0.012, 0.9].map((y) => [0.9, y, 0.3]);
+  const src = { spots: sp, move: [0.1, 0.2, 0.3, 0.4, 0.5], body: Array.from({ length: 20 }, () => [1, 1, 1, 1, 1, 1]), wsp: Array(20).fill(0.5) }, o = D.nearOnly(nc, src, 8);
+  const got = [o.spots.map((p) => (p ? 1 : 0)).join(''), o.move.join(' '), o.body.map((b) => (b[0] === -9 ? 0 : 1)).join(''), o.wsp.filter((x) => x < 0).length].join(' | ');
+  check('low camera: frames where the far player was taken for the near one are dropped', edge < 0 && edge > -4 && nd(0.5, far) < -4 && got === '10011 | -1 -1 -1 0.4 0.5 | 11000000001111111111 | 8' && src.move[1] === 0.2 && D.nearOnly(null, src, 8) === src, edge.toFixed(1) + ' ' + got);
+}
+check('app drops far-player frames only for a low camera', /Detect\.nearOnly\(k\[0\] && state\.courtPx/.test(app) && /const k = \[lowCam\(\),/.test(app), 'cut/app.js');
 check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\.courtPx\) list = Detect\.endsAtNet\(/.test(app), 'cut/app.js');
 { // 区間の終わりを、ポイントの終わりが映るところまで延ばす
   const go = (snd, arms, c, dur) => D.showEnds(c || [{ start: 2, end: 10 }], snd, arms || [], 1, dur || 60).map((x) => x.end).join(' ');
