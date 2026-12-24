@@ -160,6 +160,11 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const r = O.betterCourt([img, img, img], W, Hh, a && a.corners ? a : null);
   const err = r && r.corners ? Math.max(...r.corners.map((c, i) => Math.hypot(c[0] - truth[i][0], c[1] - truth[i][1]))) : Infinity;
   check('court filmed through a chain-link fence', err < 60, r ? 'err ' + err.toFixed(0) + 'px' : 'null');
+  // 同じ金網ごしでも、白線がほとんど写っていない場面で、よそのコートを渡されたら使わない
+  const bare = new Uint8ClampedArray(img);
+  for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (bare[i] > 200) { bare[i] = 140; bare[i + 1] = 160; bare[i + 2] = 140; } }
+  const bad = { corners: [[-40, 700], [1149, 692], [1219, 492], [734, 489]], score: 1 };
+  check('a wrong court behind a fence is dropped', O.betterCourt([bare, bare, bare], W, Hh, bad) === null, 'null');
 }
 console.log('test_overlay:', fails.length ? 'NG ' + fails.join(', ') : 'OK');
 process.exit(fails.length ? 1 : 0);

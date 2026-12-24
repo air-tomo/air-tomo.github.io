@@ -898,7 +898,9 @@
       const s = fit(r.corners);
       if (!top || s > top.score) top = { score: s, corners: r.corners, low: O.isLow(r.corners, false), oblique: true };
     }
-    return top && top.score >= min && top.score >= now + OBLIQUE_GAIN ? top : best;
+    if (top && top.score >= min && top.score >= now + OBLIQUE_GAIN) return top;
+    // 金網ごしは網の目を線と間違えやすい。白線に合っていないコートは使わない（正しい 4 本は 0.76 以上、間違いは 0.35）
+    return mesh && now < OBLIQUE_NEW ? null : best;
   }
   function obliqueScore(H, m, w, h) {
     let total = 0, wt = 0;

@@ -1306,19 +1306,30 @@
   /* 低い位置: 打球音も飛ぶ球も QUIET_GAP 秒途切れたら、ポイントはそこで終わり。最後の音・球のあとは QUIET_TAIL 秒まで。
      ただし、ふだんから音も球も少ししか拾えない動画（区間の中で毎秒 QUIET_RATE 個未満）では、途切れても終わったとは言えないので何もしない */
   const QUIET_GAP = 3.5, QUIET_TAIL = 2, QUIET_RATE = 1.5;
-  function endsAtSilence(R, hits, F) {
+  const NEXT_HITS = 3, NEXT_SEC = 5, NEXT_SCORE = 1;
+  function endsAtSilence(R, hits, F, z) {
     const all = hits.concat.apply(hits, F.map(function (f) { return [f[0], f[1]]; })).sort(function (a, b) { return a - b; });
-    const E = R.map(function (c) { return all.filter(function (t) { return t >= c.start && t <= c.end; }); });
+    const within = function (s, t) { return all.filter(function (q) { return q >= s && q <= t; }); };
     let n = 0, len = 0;
-    R.forEach(function (c, i) { n += E[i].length; len += c.end - c.start; });
+    R.forEach(function (c) { n += within(c.start, c.end).length; len += c.end - c.start; });
     if (!len || n / len < QUIET_RATE) return R;
-    R.forEach(function (c, k) {
-      const e = E[k];
+    const next = [];
+    const cut = function (c) {
+      const e = within(c.start, c.end), end = c.end;
       if (e.length < 2) return;
       let i = 0;
       while (i + 1 < e.length && !(e[i + 1] - e[i] > QUIET_GAP && e[i] - c.start > 2)) i++;
       c.end = Math.min(c.end, e[i] + QUIET_TAIL);
-    });
+      // 途切れた後ろに、らしさの高い所が続いていれば次のポイント。一緒に捨てずに別の区間として残す
+      if (!z || e.length - i - 1 < NEXT_HITS) return;
+      const s = Math.max(c.end, e[i + 1] - 1), w = z.slice(Math.floor(s), Math.ceil(end));
+      if (end - s < NEXT_SEC || w.reduce(function (p, q) { return p + q; }, 0) < NEXT_SCORE * w.length) return;
+      const more = { start: s, end: end };
+      next.push(more); cut(more);
+    };
+    R.forEach(cut);
+    next.forEach(function (c) { R.push(c); });
+    R.sort(function (a, b) { return a.start - b.start; });
     return R;
   }
   /* 低い位置: 手前の選手が画面の外にいる間は、ラリーの前半が抜けやすい。打球音か飛ぶ球が 3.2 秒以内に続いている限り、最大 8 秒さかのぼる。
@@ -1467,7 +1478,7 @@
     }
     if (any && both / any >= (src.low ? RALLY_AGREE_LOW : RALLY_AGREE)) return null;
     const R = S.map(function (c) { return { start: c[0], end: Math.min(src.dur, c[1]) }; });
-    if (src.low) endsAtSilence(startsAtServe(startsWhileHidden(startsByHits(R, src.hits), src.hits, F, src.move), src.arms), src.hits, F);
+    if (src.low) endsAtSilence(startsAtServe(startsWhileHidden(startsByHits(R, src.hits), src.hits, F, src.move), src.arms), src.hits, F, rallyScores(X, M));
     if (src.low) hiddenRallies(src.hits, src.move, src.dur).forEach(function (c) { if (!R.some(function (r) { return r.end > c.start && r.start < c.end; })) R.push(c); });
     // モデルが取りこぼした短いポイント: 手前のサーブのすぐ後に球が飛んでいて、次のサーブがすぐ来ない所を足す（初めての公開試合 10 本・140 区間で 97→99）
     const more = addNearServes(R, (src.arms || []).map(function (a) { return a.slice(0, 3); }), src.fly, src.court)

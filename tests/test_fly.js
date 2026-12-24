@@ -157,6 +157,13 @@ const beat = (a, b) => { const o = []; for (let t = a; t <= b; t += 0.5) o.push(
 const qe = (h) => D.endsAtSilence([{ start: 10, end: 30 }, { start: 50, end: 60 }], h, []).map((c) => c.end).join(' ');
 check('low camera: the point ends where hits and ball both stop', qe(beat(10, 20).concat(beat(26, 29), beat(50, 60))) === '22 60', qe(beat(10, 20).concat(beat(26, 29), beat(50, 60))));
 check('silence means nothing when little is heard anyway', qe([11, 14, 20, 26, 51, 55]) === '30 60', qe([11, 14, 20, 26, 51, 55]));
+// 途切れた後ろに、らしさの高い所が 5 秒以上続いていれば、捨てずに別の区間として残す
+{
+  const h = beat(10, 14).concat(beat(20, 28), beat(50, 60)), on = (v) => new Array(70).fill(v);
+  const go = (z) => D.endsAtSilence([{ start: 9, end: 30 }, { start: 50, end: 60 }], h, [], z).map((c) => c.start + '-' + c.end).join(' ');
+  check('a second point after a silent gap is kept', go(on(3)) === '9-16 19-30 50-60', go(on(3)));
+  check('a quiet tail with a low score is still dropped', go(on(0)) === '9-16 50-60', go(on(0)));
+}
 const run = (n, d) => Array.from({ length: n }, (_, i) => 10 + i * d), hid = Array(80).fill(-1), seen = Array(80).fill(0.1);
 const hr = [[run(9, 1.4), hid], [run(9, 1.4), seen], [run(9, 0.95), hid], [run(5, 1.4), hid]].map((q) => D.hiddenRallies(q[0], q[1], 40).length).join(' ');
 check('low camera: steady hits while the player is out of the picture are a rally', hr === '1 0 0 0', hr);
