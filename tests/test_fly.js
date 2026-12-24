@@ -98,12 +98,17 @@ check('no clips at all: the model makes them', rc.length === rt.length && rc.eve
 const ra = D.rallyClips([], Object.assign({}, rsrc, { fly: rf.concat([fl(20.5), fl(21.7)]), arms: rsrc.arms.concat([[20, 20.4, 1]]) }), RM) || [];
 check('a short point missed by the model is added from the serve', ra.length === rt.length + 1 && ra[0].start <= 20, ra.length);
 check('high camera uses its own weights, low camera does not', RM.high.w.length === 11 * (RM.high.shift.length + 1) && JSON.stringify(D.rallyClips([], rsrc, RM)) === JSON.stringify(D.rallyClips([], rsrc, RM.high)) && JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { low: true }), RM)) === JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { low: true }), Object.assign({}, RM, { high: null }))), 'high ' + RM.high.w.length);
+{
+  const r0 = D.rallySegments(D.rallyFeatures(D.courtFlights(rf, court), rsrc.hits, rsrc.weak, rsrc.arms, rsrc.move, rsrc.dur), RM.high)[1];
+  const c = { start: r0[0] - 12, end: r0[1] }, hi = D.trimHeads([c], rsrc, RM)[0], lo = D.trimHeads([c], Object.assign({}, rsrc, { low: true }), RM)[0];
+  check('high camera: waiting before the serve is cut, low camera is left alone', hi.start > c.start + 5 && hi.start < r0[0] + 1 && hi.end === c.end && lo.start === c.start, c.start + ' → ' + hi.start);
+}
 check('clips that agree are kept', D.rallyClips(rt.map((t) => ({ start: t - 1, end: t + 11 })), rsrc, RM) === null, 'そのまま');
 check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, rsrc, { fly: rf.slice(0, 4) }), RM) === null && D.rallyClips([], Object.assign({}, rsrc, { court: null }), RM) === null, 'そのまま');
-check('app keeps its own clips when the whole match was ball-tracked', /list = \(!pl\.ball && rallySwitch\(list\)\) \|\| Detect\.joinShort\(list\)/.test(app), 'cut/app.js');
+check('app keeps its own clips when the whole match was ball-tracked', /list = \(!pl\.ball && rallySwitch\(list\)\) \|\| trimHeads\(Detect\.joinShort\(list\)\)/.test(app), 'cut/app.js');
 const sh = D.startsByHits([{ start: 20, end: 26 }, { start: 40, end: 50 }, { start: 53, end: 60 }], [15.5, 17, 18.4, 19.8, 21, 30, 36, 40.5, 42, 51, 52.2, 53.5]);
 check('low camera: a late start goes back over hits that keep coming, not into the clip before', Math.abs(sh[0].start - 14.7) < 1e-9 && sh[1].start === 39.7 && Math.abs(sh[2].start - 50.2) < 1e-9, sh.map((c) => c.start.toFixed(1)).join(' '));
-check('app says when the camera is low', /Detect\.rallyClips\(clips, \{ low: lowCam\(\)/.test(app), 'cut/app.js');
+check('app says when the camera is low', /return \{ low: lowCam\(\),/.test(app), 'cut/app.js');
 const ft = [[10, .6], [40, .2], [70, .6], [82, .61], [110, .2], [140, .6]].map((a) => [a[0], a[0] + 0.4, 1, a[1], 0.8]), fc = ft.map((a) => ({ start: a[0] - 1, end: a[0] + 5 }));
 const ff = D.footFaults(fc, ft).map((c) => (c.fault ? 'F' : '-')).join('');
 check('low camera: serving again from the same spot means the first was a fault', ff === '--F---', ff);

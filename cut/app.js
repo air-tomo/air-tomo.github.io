@@ -611,11 +611,19 @@
   function armsNow() {
     return lowCam() || !state.courtPx ? state.arms : Detect.longServes(state.arms, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
   }
-  function rallySwitch(clips) {
+  function rallySrc() {
     if (!state.arms || !state.fly || !state.move || !state.courtPx || typeof RallyModel === 'undefined') return null;
-    return Detect.rallyClips(clips, { low: lowCam(),
+    return { low: lowCam(),
       fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: armsNow(), move: state.move, spots: state.spots, dur: state.prep.duration,
-      hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times }, RallyModel);
+      hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times };
+  }
+  function rallySwitch(clips) {
+    const src = rallySrc();
+    return src && Detect.rallyClips(clips, src, RallyModel);
+  }
+  function trimHeads(clips) {
+    const src = rallySrc();
+    return src ? Detect.trimHeads(clips, src, RallyModel) : clips;
   }
   // 映像で決めた区間（cut/play.js）を一覧の形にする。打数は区間の中の打球音の数
   function playClips(pl, st) {
@@ -636,7 +644,7 @@
         .sort(function (a, b) { return a.start - b.start; });
     }
     // 試合全体の球を追えた高い位置の動画（pl.ball）では切り替えない: 初めての公開試合 6 本・83 区間で 58→60 と変わらず、見逃しは 9→14 に増えた
-    list = (!pl.ball && rallySwitch(list)) || Detect.joinShort(list);
+    list = (!pl.ball && rallySwitch(list)) || trimHeads(Detect.joinShort(list));
     const clips = list.map(function (c) {
       const a = Math.max(0, c.start), b = Math.min(dur, c.end);
       const n = hits.filter(function (t) { return t >= a && t <= b; }).length;
