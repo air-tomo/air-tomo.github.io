@@ -568,18 +568,18 @@
     const weak = Detect.detectHits(state.prep, Math.min(10, st.sensitivity + 3), 0.3).times;
     let clips = Detect.withServes(r.clips, state.serves, hits, weak);
     // ボールつき・ボールを持って歩く場面を外す（手首の速さは ServeScan.swift が出す）
-    if (state.wsp && Detect.dropTaps) clips = Detect.dropTaps(clips, weak, state.wsp, state.wspFps || 8, 0.15);
+    if (state.wsp && Detect.dropTaps) clips = Detect.dropTaps(clips, weak, nearNow().wsp, state.wspFps || 8, 0.15);
     // 飛んでいるボールで始まりと終わりを直し、球が飛んでいない短い区間を外す（軌跡は FlyScan.c が出す）
     // コートの 4 隅は 1920×1080 の座標
     if (state.fly) clips = Detect.withFlights(clips, state.fly, state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
     clips = nearServeClips(clips, hits, true) || clips;
     const faults = function (list) {   // 次のサーブが同じ足の位置から: 1st サーブのフォルト。外して一覧に残す（押せば戻せる）
       list = Detect.footFaults(list, armsNow(), lowCam());
-      if (lowCam()) list = Detect.returnFaults(list, armsNow(), state.move, state.spots);
+      if (lowCam()) list = Detect.returnFaults(list, armsNow(), nearNow().move, nearNow().spots);
       if (lowCam()) list = Detect.startsAtFarServe(list, state.far, hits, armsNow());   // 相手のサーブに始まりを合わせる
-      if (lowCam()) list = Detect.startsAtMove(list, state.move, armsNow(), hits);   // 構えて待っている時間を切る
+      if (lowCam()) list = Detect.startsAtMove(list, nearNow().move, armsNow(), hits);   // 構えて待っている時間を切る
       if (lowCam()) list = Detect.endsAtRhythm(list, hits, weak, armsNow());   // 静かな動画: 長いラリーが途中で切れないように
-      if (lowCam() && state.courtPx) list = Detect.endsAtNet(list, state.spots, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits);   // ネットへボールを取りに行く場面を切る
+      if (lowCam() && state.courtPx) list = Detect.endsAtNet(list, nearNow().spots, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), hits);   // ネットへボールを取りに行く場面を切る
       return showEnds(trimIdle(list)).map(function (c) {
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
       });
@@ -631,14 +631,28 @@
   }
   // 体の形と音の強さの手がかり。1 回だけ計算して、試合の記録にはこれを残す（元の体の形は大きいので残さない）
   function extraNow() {
-    if (!state.extra && state.body && state.prep) state.extra = Detect.rallyExtra(state.prep, state.body, state.wsp, state.wspFps || 8, state.prep.duration);
+    if (state.body && state.prep) {   // コートの位置を直したら計算し直す（記録から開いた試合は、残してある値のまま）
+      const n = nearNow();
+      if (!state.extra || state.extraOf !== n) { state.extra = Detect.rallyExtra(state.prep, n.body, n.wsp, state.wspFps || 8, state.prep.duration); state.extraOf = n; }
+    }
     return state.extra || null;
+  }
+  // 手前の選手の動き・位置・体の形。低い位置では、奥の選手と取り違えたコマを除く（Detect.nearOnly）。コートの位置が変わるまで使い回す。
+  // 高い位置では効果が無く、テスト専用の動画で本物のポイントを 1 つ失ったので、そのまま使う
+  let nearMemo = null;
+  function nearNow() {
+    const k = [lowCam(), state.courtPx, state.move, state.spots, state.body, state.wsp];
+    if (!nearMemo || nearMemo.k.some(function (x, i) { return x !== k[i]; })) {
+      nearMemo = { k: k, v: Detect.nearOnly(k[0] && state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }),
+        { move: state.move, spots: state.spots, body: state.body, wsp: state.wsp }, state.wspFps || 8) };
+    }
+    return nearMemo.v;
   }
   function rallySrc() {
     if (!state.arms || !state.fly || !state.move || !state.courtPx || typeof RallyModel === 'undefined') return null;
     // 高さ 1.5 m 未満では、自分たちの試合 3 本で正しく切れた数が減ったので使わない
     return { low: lowCam(), extra: Overlay.cameraHeight(state.courtPx) >= 1.5 ? extraNow() : null,
-      fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: armsNow(), move: state.move, spots: state.spots, dur: state.prep.duration,
+      fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: armsNow(), move: nearNow().move, spots: nearNow().spots, dur: state.prep.duration,
       hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times };
   }
   function rallySwitch(clips) {

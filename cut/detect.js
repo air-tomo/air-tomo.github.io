@@ -993,6 +993,25 @@
       return 23.77 * (0.5 - v / w);
     };
   }
+  /* 手前の選手が画面の外にいる間は、奥の選手を手前の選手と取り違えることがある（低い位置の動画で 4〜18% の時間）。
+     足もとがネットより FAR_SIDE m 以上奥にあるコマを「見えない」にした { move, spots, body, wsp } を返す（元の値は変えない）。
+     境目を 0 にすると、ネット際で足が隠れた手前の選手まで消える */
+  const FAR_SIDE = 4;
+  function nearOnly(court, t, fps) {
+    if (!court || !t || !t.spots || !t.move) return t;
+    const dist = netDistance(court), r = fps / 2, o = { spots: t.spots.slice(), move: t.move.slice(), body: t.body && t.body.slice(), wsp: t.wsp && t.wsp.slice() };
+    t.spots.forEach(function (p, k) {
+      if (!p || !(p[2] > 0) || !(dist(p[0] * 9 / 16, p[1]) <= -FAR_SIDE)) return;
+      o.spots[k] = null;
+      if (k < o.move.length) o.move[k] = -1;
+      if (k) o.move[k - 1] = -1;
+      for (let i = Math.max(0, Math.round((k - 0.5) * r)); i < Math.round((k + 0.5) * r); i++) {
+        if (o.body && i < o.body.length) o.body[i] = o.body[i].map(function () { return BODY_NONE; });
+        if (o.wsp && i < o.wsp.length) o.wsp[i] = -1;
+      }
+    });
+    return o;
+  }
   /* カメラの近くでボールをつく音: 0.2〜0.5 秒おきに、そろった間隔で 4 回以上続く大きな音。[最初, 最後] の並びを返す。
      ラリーの打球がこの速さで続くことは無い（自分たちの試合 7 本ではポイント中 0 回・外 10 回以上） */
   function fastTaps(hits) {
@@ -1044,8 +1063,9 @@
   }
 
   /* 低い位置: 後ろにいた手前の選手がネット際（3m 以内）まで来て 1 秒いて、そのまま区間の終わりまで後ろ（8m より遠く）へ戻らなければ、
-     ポイントは終わっていて、ボールを取りに行っている。ネット際に着いた 0.5 秒後で切る。
-     低い位置 12 本で、いらない場面 -21 秒（夜の試合 -12 秒）、プレー -2 秒、拾えたポイントは減らない */
+     ポイントは終わっていて、ボールを取りに行っている。ネット際に着いた NET_STAY 秒後で切る。
+     0.5 秒後だと、ネットに詰めて打ち合う本物のポイントを 2 つ途中で切っていた（自分たちの試合 95 ポイント中 84 → 82） */
+  const NET_STAY = 2.5;
   function endsAtNet(clips, spots, court, hits) {
     if (!clips || !spots || !court) return clips;
     const dist = netDistance(court);
@@ -1060,7 +1080,7 @@
         if (x > 8) far = true;
         n = x > -4 && x < 3 ? n + 1 : 0;
         if (n !== 2 || !far || i < 4 || X.slice(i).some(function (q) { return q !== null && q > 8; })) continue;
-        const end = Math.min(c.end, (s0 + i - 1) / 2 + 0.5), o = Object.assign({}, c, { end: end });
+        const end = Math.min(c.end, (s0 + i - 1) / 2 + NET_STAY), o = Object.assign({}, c, { end: end });
         // 着いたあとも打球音が続く（5 回以上・1 秒に 0.8 回以上）なら、ネット際でボレーをしている
         const v = (hits || []).filter(function (t) { return t > end && t <= c.end; }).length;
         if (v >= 5 && v >= 0.8 * (c.end - end)) return c;
@@ -1636,7 +1656,7 @@
     deadClips: deadClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, endsAtNet: endsAtNet, showEnds: showEnds, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
