@@ -262,6 +262,27 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('app starts clips at the second serve', /clips = Detect\.fromSecondServe\(clips, armsNow\(\)/.test(app), 'cut/app.js');
 }
 
+{ // 相手の 1st サーブのフォルト: 次の区間でも手前の選手が同じ所でレシーブしている
+  const ct = [[0.1, 0.9], [0.9, 0.9], [0.7, 0.4], [0.3, 0.4]], T = [10, 22, 45, 68, 91, 114];
+  // 区間ごとの立ち位置（x は 540 で割った値）。既定は 1・2 本目だけ同じで、あとは左右が替わる
+  const go = (xs, o) => {
+    o = o || {};
+    const spots = [], move = [];
+    T.forEach((t, i) => { for (let k = (t - 2) * 2; k <= (t + 8) * 2; k++) { spots[k] = [xs[i], (o.y || {})[i] || 0.92, 0.2]; move[k] = o.move === undefined ? 0.05 : o.move; } });
+    if (o.run) for (let k = 27; k < 30; k++) spots[k] = [xs[0], 0.5, 0.1];
+    for (let k = 0; k < 260; k++) { spots[k] = spots[k] || null; move[k] = move[k] === undefined ? -1 : move[k]; }
+    return D.sameSpotFaults(T.map((t, i) => ({ start: t, end: t + (i === 0 && o.long ? 11 : 6), hits: 2 })), o.arms || [], spots, o.court === undefined ? ct : o.court, move).map((c) => (c.fault ? 1 : 0)).join('');
+  };
+  const R = 1.4, L = 0.4, turn = [R, R, L, R, L, R];
+  check('same spot: the first of two receives is a fault', go(turn) === '100000', go(turn));
+  check('same spot: a player who never changes sides is practising', go([R, R, R, R, R, R]) === '000000', '');
+  check('same spot: a long rally, a run to the net and a near serve are kept', go(turn, { long: true }) === '000000' && go(turn, { run: true }) === '000000' && go(turn, { arms: [[11, 12, 1, 0.8, 0.92]] }) === '000000', '');
+  check('same spot: the next clip near the net or a walking player proves nothing', go(turn, { y: { 1: 0.6 } }) === '000000' && go(turn, { move: 0.5 }) === '000000', '');
+  check('same spot: without the court nothing changes', go(turn, { court: null }) === '000000', '');
+  const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
+  check('app drops the far first-serve faults before showing the ends', /clips = Detect\.sameSpotFaults\(clips, armsNow\(\), nearNow\(\)\.spots,[\s\S]{0,200}Detect\.fromSecondServe/.test(app), 'cut/app.js');
+}
+
 { // 終わった後に選手も音も球も無い尻尾を切る
   const mv = (from) => Array.from({ length: 80 }, (_, i) => i / 2 >= from ? -1 : 0.3), F = (t) => [[t, t + 0.5, 9, [0.1, 0.5, 0.5, 0.3, 0.9, 0.5]]];
   const go = (src, c) => D.endsWhenQuiet([Object.assign({ start: 10, end: 30, hits: 4 }, c)], Object.assign({ hits: [12, 20], weak: [12, 20], fly: [], move: mv(99), court: null }, src))[0].end;

@@ -722,6 +722,8 @@
   function showEnds(clips) {
     const near = !!state.courtPx && Overlay.cameraHeight(state.courtPx) < 1.5;
     const sounds = Detect.detectHits(state.prep, 10, 0.3).times;
+    // 相手の 1st サーブのフォルト: 次の区間でも同じ所でレシーブしている
+    clips = Detect.sameSpotFaults(clips, armsNow(), nearNow().spots, state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), nearNow().move);
     // 1st サーブのフォルトが頭に付いた区間は、2nd サーブから始める
     clips = Detect.fromSecondServe(clips, armsNow(), state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), Detect.detectHits(state.prep, 7, 0.3).times);
     const list = Detect.showEnds(clips, sounds, state.arms, near ? 1 : 0.5, state.prep.duration);

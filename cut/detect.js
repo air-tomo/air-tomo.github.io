@@ -1013,6 +1013,48 @@
     });
   }
 
+  /* 区間の始まりに手前の選手がいた所と、次の区間（25 秒以内）の始まりにいた所がほぼ同じなら、相手の 1st サーブのフォルト。
+     ポイントの後は構える側が左右で替わる。returnFaults と違い、完全に止まっていなくてもよい。
+     距離は体の高さを 1 とする。調整用の動画で、フォルトなど要らない区間は 1.3 以下、本物のポイントは 2.2 以上に分かれた。
+     いつも同じ所で打つ動画（練習など）で外さないよう、続く 2 区間で離れて構えたのが SPOT_TURNS 回以上ある動画だけで使う。
+     - どちらもネットから SPOT_BACK m 以上離れていること。次の区間がポイントの後に歩いているだけの所だと、たまたま近くて本物を 2 本外した
+     - 区間の途中で手前の選手がネットから SPOT_IN m（サービスライン付近）より前へ出ていたら、ラリーをしているので外さない
+     - 次が手前のサーブなら SPOT_GAME 秒以内だけ。ゲームの最後のポイントと次のゲームの最初は、同じ側になることがある */
+  const SPOT_SAME = 1.5, SPOT_APART = 2, SPOT_LONG = 10, SPOT_TURNS = 3, SPOT_BACK = 9, SPOT_GAME = 15, SPOT_STILL = 0.25, SPOT_IN = 7;
+  function sameSpotFaults(clips, arms, spots, court, move) {
+    if (!clips || !spots || !court || !move) return clips;
+    const dist = netDistance(court), back = function (p) { return dist(p[0] * 9 / 16, p[1]) >= SPOT_BACK; };
+    const serve = function (a, b) { return (arms || []).some(function (q) { return q[2] && q[0] > a && q[0] < b; }); };
+    const mid = function (a) { a.sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+    // 始まりの 1 秒前から 4 秒後までで、いちばん足が止まっている 1.5 秒の [x, y, 体の高さ]。歩いて移動している所の位置を使わない
+    const at = function (t) {
+      let best = null, low = SPOT_STILL;
+      for (let k = Math.max(0, Math.ceil((t - 1) * 2)); k + 2 <= (t + 4) * 2; k++) {
+        const w = move.slice(k, k + 3), P = spots.slice(k, k + 3);
+        if (w.length < 3 || w.some(function (x) { return !(x >= 0); }) || P.some(function (p) { return !p || !(p[2] > 0); })) continue;
+        const m = (w[0] + w[1] + w[2]) / 3;
+        if (m < low) { low = m; best = P; }
+      }
+      return best && [0, 1, 2].map(function (i) { return mid(best.map(function (p) { return p[i]; })); });
+    };
+    const real = clips.filter(function (c) { return !c.fault; }).sort(function (a, b) { return a.start - b.start; });
+    const pos = real.map(function (c) { return at(c.start); });
+    const far = real.map(function (c, i) {
+      const p = pos[i], q = pos[i + 1];
+      return p && q && real[i + 1].start - c.start < SIDE_SEC ? Math.hypot(q[0] - p[0], q[1] - p[1]) / ((p[2] + q[2]) / 2) : null;
+    });
+    if (far.filter(function (d) { return d !== null && d > SPOT_APART; }).length < SPOT_TURNS) return clips;
+    return clips.map(function (c) {
+      const i = real.indexOf(c);
+      if (i < 0 || far[i] === null || far[i] >= SPOT_SAME || c.end - c.start > SPOT_LONG || !back(pos[i]) || !back(pos[i + 1])) return c;
+      if (serve(c.start - 1, c.end)) return c;   // 手前のサーブは footFaults / sideFaults で見る
+      for (let k = Math.ceil(c.start * 2); k <= c.end * 2; k++) if (spots[k] && spots[k][2] > 0 && dist(spots[k][0] * 9 / 16, spots[k][1]) < SPOT_IN) return c;
+      const n = real[i + 1].start;
+      if (n - c.start > SPOT_GAME && serve(n - 1, n + 4)) return c;
+      return Object.assign({}, c, { fault: true });
+    });
+  }
+
   // コートの 4 隅 [手前左, 手前右, 奥右, 奥左]（画面に対する割合）→ 点 (x, y) のネットまでの距離（m。手前が正、奥が負）を返す関数
   function netDistance(court) {
     const a = court[0], b = court[1], c = court[2], d = court[3];
@@ -1775,7 +1817,7 @@
     deadClips: deadClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
