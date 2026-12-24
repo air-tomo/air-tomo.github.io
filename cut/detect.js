@@ -1370,6 +1370,7 @@
     }
     return out.sort(function (a, b) { return a.start - b.start; });
   }
+  const QUIET_HITS = 8, QUIET_BIAS = 1.5;
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
   function rallyClips(clips, src, M) {
     if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return null;   // 短い動画は動画内の割合が落ち着かない
@@ -1378,6 +1379,8 @@
     // 音がほとんど入っていない動画の、まれな音は雑音。無いものとして扱う（リターンを足す基準も下げる）
     const silent = !!src.low && isSilent(src.hits, src.dur);
     if (silent) src = Object.assign({}, src, { hits: [], weak: [] });
+    // 打球音が少ししか入っていない動画（1 分に 2〜8 回）は、音の手がかりが無い分だけ「らしさ」が全体に低く出る。その分を足す
+    else if (src.low && src.hits.length < src.dur / 60 * QUIET_HITS) M = Object.assign({}, M, { bias: M.bias + QUIET_BIAS });
     const X = rallyFeatures(F, src.hits, src.weak, src.arms || [], src.move, src.dur), S = rallySegments(X, M);
     if (S.length < 3) return null;
     let both = 0, any = 0;

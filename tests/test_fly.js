@@ -156,6 +156,16 @@ const shp = (j, z, f) => D.addReturns([], Array(40).fill(z), f, rmv.map((x) => (
 const shr = [shp(0.5, -1.2, [[11, 11.4]]), shp(0.3, -1.2, [[11, 11.4]]), shp(4, -1.2, [[11, 11.4]]), shp(0.5, -1.2, []), shp(0.5, -1.5, [[11, 11.4]])].join(' ');
 check('low camera: a sharp move after a long wait needs less evidence, but not a tracking jump or no ball', shr === '1 0 0 0 0', shr);
 const quietSrc = (h) => JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { low: true, hits: h, weak: h }), RM));
+// 打球音が 1 分に 2〜8 回しか入っていない低い動画は「らしさ」に 1.5 足す（高い位置では足さない）
+{
+  const few = []; for (let i = 0; i < 40; i++) few.push(i * 15 + 3);
+  const S = (bias) => D.rallySegments(D.rallyFeatures(D.courtFlights(rf, court), few, few, rsrc.arms, rsrc.move, 600), Object.assign({}, RM, { bias: RM.bias + bias }));
+  const sum = (a) => a.reduce((q, c) => q + c[1] - c[0], 0), want = sum(S(1.5)), plain = sum(S(0));
+  const got = (D.rallyClips([], Object.assign({}, rsrc, { hits: few, weak: few }), RM) || []).reduce((q, c) => q + c.end - c.start, 0);
+  const low = (D.rallyClips([], Object.assign({}, rsrc, { low: true, hits: few, weak: few }), RM) || []);
+  const covered = S(1.5).filter((c) => low.some((l) => l.start < c[0] + 3 && l.end > c[1] - 3)).length;
+  check('few hit sounds: more lenient (low camera only)', want > plain && got < want && covered === S(1.5).length && sum(low.map((c) => [c.start, c.end])) > plain, plain.toFixed(0) + ' → ' + want.toFixed(0) + ' 秒');
+}
 check('low camera: a few stray sounds in a silent video change nothing', quietSrc([33, 101]) === quietSrc([]), 'そのまま');
 // 手前 y=0.9・奥 y=0.5 のコート。ネット（中央）は対角線の交点
 const nc = [[0.1, 0.9], [0.9, 0.9], [0.65, 0.5], [0.35, 0.5]], nd = D.netDistance(nc), ny = 0.9 - 0.4 * 0.8 / 1.1;
