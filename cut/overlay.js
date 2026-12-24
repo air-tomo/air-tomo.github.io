@@ -806,17 +806,88 @@
   // コートがまったく見つかっていないときの合格点。初めて見る公開試合では 0.6 以上ならほぼ白線に重なり、0.55〜0.6 には怪しいものが混じった
   const OBLIQUE_NEW = 0.6;
   /*
+   * 金網ごしに撮った動画: 網の目の間が細かい白い模様に見えて、柵の横棒などをコートと取り違える。
+   * 暗くて細い網だけを埋める（色ごとに、半径 2 画素の最大 → 最小）。白線は明るいので残る
+   */
+  function closeMesh(d, w, h) {
+    const R = 2, n = w * h, out = new Uint8ClampedArray(n * 4).fill(255);
+    const a = new Uint8Array(n), b = new Uint8Array(n);
+    const run = function (src, dst, max, dx, dy) {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let v = src[y * w + x];
+        for (let k = -R; k <= R; k++) {
+          const u = src[Math.min(h - 1, Math.max(0, y + k * dy)) * w + Math.min(w - 1, Math.max(0, x + k * dx))];
+          if (max ? u > v : u < v) v = u;
+        }
+        dst[y * w + x] = v;
+      }
+    };
+    for (let c = 0; c < 3; c++) {
+      for (let i = 0; i < n; i++) a[i] = d[i * 4 + c];
+      run(a, b, true, 1, 0); run(b, a, true, 0, 1); run(a, b, false, 1, 0); run(b, a, false, 0, 1);
+      for (let i = 0; i < n; i++) out[i * 4 + c] = a[i];
+    }
+    return out;
+  }
+  // 網らしさ: 15 画素の升のうち、暗くて細いものが適度に入っている升の割合。公開試合などの 164 本で、金網ごしの 4 本は 0.70 以上、ほかは 0.57 以下
+  const MESH = 0.65;
+  function meshRatio(d, c, w, h) {
+    const B = 15, low = function (q, p) { return Math.min(q[p], q[p + 1], q[p + 2]); };
+    let k = 0, n = 0;
+    for (let y = 0; y + B <= h; y += B) for (let x = 0; x + B <= w; x += B) {
+      let q = 0;
+      for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) { const p = ((y + j) * w + x + i) * 4; if (low(c, p) - low(d, p) > 25) q++; }
+      n++; if (q > 0.1 * B * B && q < 0.75 * B * B) k++;
+    }
+    return k / n;
+  }
+  /*
    * autoCourt の結果 best（無ければ null）を、同じ場面 frames（RGBA）で見直す。斜め用の探し方で見つけたコートが、
    * 場面の中央値で OBLIQUE_MIN 以上白線に合い、今のコートよりはっきり良いときだけ差し替える
    */
   function betterCourt(frames, w, h, best) {
     const mid = function (a) { a.sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
-    const F = frames.filter(function (d) { return d; }).map(function (d) { return shadeMask(d, w, h); });
-    if (!F.length) return best;
+    const refine = function (c) {
+      let v = fit(c);
+      for (let st = 32; st >= 4; st /= 2) for (let go = true, n = 0; go && n < 12; n++) {
+        go = false;
+        for (let i = 0; i < 8; i++) for (let sg = -1; sg <= 1; sg += 2) {
+          const t = c.map(function (p) { return p.slice(); });
+          t[i >> 1][i & 1] += sg * st * (i & 1 ? 0.25 : 1);
+          const u = fit(t);
+          if (u > v + 1e-6) { c = t; v = u; go = true; }
+        }
+      }
+      return { c: c, v: v };
+    };
+    let raw = frames.filter(function (d) { return d; });
+    if (!raw.length) return best;
+    const shut = raw.map(function (d) { return closeMesh(d, w, h); });
+    const mesh = mid(raw.map(function (d, i) { return meshRatio(d, shut[i], w, h); })) >= MESH;
+    if (mesh) raw = shut;
+    const F = raw.map(function (d) { return mesh ? whiteMask(d, w, h, 12) : shadeMask(d, w, h); });
     const fit = function (corners) {
       const H = O.homography(O.CORNERS, corners.map(function (p) { return [p[0] * w / 1920, p[1] * w / 1920]; }));
       return H ? mid(F.map(function (m) { return obliqueScore(H, m, w, h); })) : 0;
     };
+    if (mesh) {   // 網を埋めた絵で探し直し、白線により良く合う方を採る
+      raw.forEach(function (d) {
+        const r = autoCourt(d, w, h);
+        if (r && r.corners) { r.fit = fit(r.corners); if (!best || !best.corners || r.fit > (best.fit === undefined ? fit(best.corners) : best.fit)) best = r; }
+      });
+    }
+    // 低い位置用の探し方は「カメラが左右に傾いていない」と決めているので、4 隅を少しずつ動かして白線に合わせる。
+    // ダブルスとシングルスのサイドラインの取り違えもあるので、左右それぞれ 1 本ずらした所からも始める
+    if (mesh && best && best.corners) {
+      const H0 = O.homography(O.CORNERS, best.corners), X = [D, S, 2 * D - S];
+      let v = fit(best.corners);
+      X.forEach(function (l) {
+        X.forEach(function (r) {
+          let c = [[-l, 0], [r, 0], [r, L], [-l, L]].map(function (p) { return O.apply(H0, p[0], p[1]); }), u = refine(c);
+          if (u.v > v + 0.01) { v = u.v; best = Object.assign({}, best, { corners: u.c, low: O.isLow(u.c, best.low) }); }
+        });
+      });
+    }
     const now = best && best.corners ? fit(best.corners) : 0;
     if (now > 1 - OBLIQUE_GAIN) return best;
     const min = best && best.corners ? OBLIQUE_MIN : OBLIQUE_NEW;
@@ -858,4 +929,5 @@
   O.autoCourt = autoCourt;
   O.obliqueCourt = obliqueCourt;
   O.betterCourt = betterCourt;
+  O.closeMesh = closeMesh;
 })(typeof self !== 'undefined' ? self : this);

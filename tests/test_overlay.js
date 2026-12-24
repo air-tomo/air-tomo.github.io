@@ -144,5 +144,22 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const plain = new Uint8ClampedArray(W * Hh * 4).fill(90);
   check('no court in the picture: none', O.betterCourt([plain], W, Hh, null) === null, 'null');
 }
+// 金網ごしに低い位置（1.4 m）から撮った動画: 網と柵の横棒があっても、網を埋めて正しいコートを見つける
+{
+  const W = 480, Hh = 270, k = 1920 / W, truth = [[-196, 536], [1892, 540], [1092, 352], [520, 340]];
+  const Hc = O.homography(O.CORNERS, truth.map((p) => [p[0] / k, p[1] / k])), img = new Uint8ClampedArray(W * Hh * 4);
+  const set = (x, y, r, g, b) => { if (x >= 0 && y >= 0 && x < W && y < Hh) { const i = (y * W + x) * 4; img[i] = r; img[i + 1] = g; img[i + 2] = b; img[i + 3] = 255; } };
+  for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) set(x, y, 140, 160, 140);
+  const L = 23.77, D = 5.485, S = 4.115, SV = 6.40;
+  for (const l of [[-D, 0, D, 0], [-D, L, D, L], [-D, 0, -D, L], [D, 0, D, L], [-S, 0, -S, L], [S, 0, S, L], [-S, L / 2 - SV, S, L / 2 - SV], [-S, L / 2 + SV, S, L / 2 + SV], [0, L / 2 - SV, 0, L / 2 + SV]]) for (let j = 0; j <= 2000; j++) {
+    const p = O.apply(Hc, l[0] + (l[2] - l[0]) * j / 2000, l[1] + (l[3] - l[1]) * j / 2000);
+    set(Math.round(p[0]), Math.round(p[1]), 235, 235, 235);
+  }
+  for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) if ((x + y) % 16 < 2 || (x - y + 480) % 16 < 2 || (y > 240 && y < 252)) set(x, y, 30, 30, 35);
+  let a = O.autoCourt(img, W, Hh);
+  const r = O.betterCourt([img, img, img], W, Hh, a && a.corners ? a : null);
+  const err = r && r.corners ? Math.max(...r.corners.map((c, i) => Math.hypot(c[0] - truth[i][0], c[1] - truth[i][1]))) : Infinity;
+  check('court filmed through a chain-link fence', err < 60, r ? 'err ' + err.toFixed(0) + 'px' : 'null');
+}
 console.log('test_overlay:', fails.length ? 'NG ' + fails.join(', ') : 'OK');
 process.exit(fails.length ? 1 : 0);
