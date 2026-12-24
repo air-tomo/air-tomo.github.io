@@ -1630,7 +1630,7 @@
      リターンとみる。近くで球が飛び、らしさが 0.3 以上（5 秒以上構えていたら -0.5 以上）で、まだ区間が無い所を足す。
      レシーブする側はポイントごとに左右が替わるので、16 秒以内に同じ所で構え直したら 1st サーブのフォルト。足さない。
      spots は 0.5 秒ごとの手前の選手の [真ん中の x, 一番下の y, 体の高さ]（どれも画面の高さに対する割合。見えない所は null） */
-  function addReturns(clips, z, F, move, spots, silent) {
+  function addReturns(clips, z, F, move, spots, silent, floor) {
     const out = clips.slice(), STILL = 0.1, seen = function (x) { return x >= 0; };
     const mid = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
     const at = function (a, b) {
@@ -1652,6 +1652,7 @@
       // 4.5 秒以上構えてから急に動いたら、らしさは -1.3 まででよい（動きが大きすぎるのは、別の人に移っただけ）
       const jump = Math.max.apply(null, b), sharp = r >= 9 && jump >= 0.4 && jump < 3;
       if (z[p] < Math.min(sharp ? -1.3 : 9, (r >= 10 ? -0.5 : 0.3) - (silent ? 1 : 0))) continue;
+      if (floor !== undefined && z[p] < floor) continue;
       const p0 = at(k - 5, k);
       if (!p0) continue;
       let again = false;
@@ -1664,6 +1665,17 @@
       if (!again) out.push({ start: Math.max(0, t - 2), end: Math.max(t + 3, p + 2) });
     }
     return out.sort(function (a, b) { return a.start - b.start; });
+  }
+  /* 高い位置でも、リターンだけで終わる短いポイントを足す。いつもの区間もモデルの区間も、サーブとリターンの 2 打だけだと短すぎて出ない。
+     見分け方は低い位置と同じで、らしさ（2 つのモデルの平均）が 0 以上の所だけ。
+     調整用 74 ポイントで 67 → 68・余計な区間は増えず。正解の無い公開試合も含めた 27 本で 17 か所を足し、
+     映像で見ると 13 か所が本物らしく、余計が 2、見分けられないのが 2。0 未満の 4 か所は本物 1・余計 2・不明 1 だったので足さない */
+  function fillReturns(clips, src, M) {
+    if (!M || !src || src.low || !src.fly || !src.move || !src.spots || !src.court || !(src.dur >= RALLY_MIN)) return clips;
+    const F = courtFlights(src.fly, src.court);
+    if (F.length < src.dur / 60 * 3) return clips;
+    const a = rallyScores(rallyInput(F, src, M), M), b = M.full && src.extra ? rallyScores(rallyInput(F, src, M.full), M.full) : a;
+    return addReturns(clips, a.map(function (x, i) { return (x + (b[i] === undefined ? x : b[i])) / 2; }), F, src.move, src.spots, false, 0);
   }
   const QUIET_HITS = 7, QUIET_FEW = 4, QUIET_BIAS = 1.5;
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
@@ -1817,7 +1829,7 @@
     deadClips: deadClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, fillReturns: fillReturns, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

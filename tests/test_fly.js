@@ -147,7 +147,7 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
       check('app does not cut the tails below 1.5 m', /const src = near \? null : rallySrc\(\);\s+const done = src \? Detect\.cutTails/.test(app), 'cut/app.js');
       check('app cuts the long tails after showing the ends', /const done = src \? Detect\.cutTails\(cut, /.test(app), 'cut/app.js');
     }
-    check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = trimIdle\(list\);[\s\S]{0,400}list = showEnds\(list\);/.test(app), 'cut/app.js');
+    check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = trimIdle\(fillReturns\(list\)\);[\s\S]{0,400}list = showEnds\(list\);/.test(app), 'cut/app.js');
   }
   check('app gives the extra values only from 1.5 m up', /extra: Overlay\.cameraHeight\(state\.courtPx\) >= 1\.5 \? extraNow\(\) : null/.test(app), 'cut/app.js');
 }
@@ -209,6 +209,14 @@ const lsh = [10.4, 12, 50.3, 58.3, 60, 130.3, 160.3];
 const lsr = D.loneServes([{ start: 159, end: 166 }], ls, lsh, 200).map((c) => c.start + '-' + c.end + '/' + c.hits).join(' ');
 check('low camera: a serve without a clip is added (second serve after a fault, not a neighbour court)', lsr === '8.5-14/2 56.5-62/2 159-166/undefined', lsr);
 check('app adds lone serves only for a low camera', /lowCam\(\) \? Detect\.loneServes\(/.test(app), 'cut/app.js');
+{ // 高い位置でも、リターンだけの短いポイントを足す
+  const M = (z) => ({ w0: z, bias: 0, w: Array(55).fill(0), mu: Array(55).fill(0), sd: Array(55).fill(1) });
+  const mv = Array.from({ length: 240 }, (_, k) => rmv[k] === undefined ? 0.02 : rmv[k]), sp = mv.map((_, k) => rsp(1.2)[Math.min(k, 79)]);
+  const src = (o) => Object.assign({ low: false, fly: [fl(11), fl(60), fl(80), fl(100), fl(110), fl(115)], move: mv, spots: sp, court: [[0.1, 0.9], [0.9, 0.9], [0.7, 0.15], [0.3, 0.15]], arms: [], hits: [], weak: [], dur: 120 }, o);
+  const n = (z, o) => D.fillReturns([], src(o), M(z)).length;
+  const got = [n(1), n(0.1), n(-0.1), n(1, { low: true }), n(1, { spots: null }), n(1, { court: null }), n(1, { dur: 60 }), D.fillReturns([{ start: 9, end: 14 }], src(), M(1)).length].join(' ');
+  check('high camera: a short return point is added only where play is likely', got === '1 1 0 0 0 0 0 1', got);
+}
 const sil = [undefined, true].map((q) => D.addReturns([], Array(40).fill(-1.2), [[11, 11.4]], rmv.map((x) => Math.min(x, 0.3)), rsp(1.2), q).length).join(' ');
 check('low camera: without sound, a return needs less evidence', sil === '0 1', sil);
 const shp = (j, z, f) => D.addReturns([], Array(40).fill(z), f, rmv.map((x) => (x === 0.4 ? j : x)), rsp(1.2)).length;
@@ -295,7 +303,7 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('quiet: a fault is left alone', go({}, { fault: true }) === 30, '');
   const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
   check('app trims quiet tails', /return Detect\.endsWhenQuiet\(done,/.test(app), 'cut/app.js');
-  check('app looks for first-serve faults again after the rally model', /list = trimIdle\(list\);[\s\S]{0,300}Detect\.sideFaults\(list, armsNow\(\)/.test(app), 'cut/app.js');
+  check('app looks for first-serve faults again after the rally model', /list = trimIdle\(fillReturns\(list\)\);[\s\S]{0,300}Detect\.sideFaults\(list, armsNow\(\)/.test(app), 'cut/app.js');
 }
 
 { // 区間の終わりを、ポイントの終わりが映るところまで延ばす

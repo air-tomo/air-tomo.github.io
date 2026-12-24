@@ -714,6 +714,10 @@
     const src = rallySrc();
     return src ? Detect.trimHeads(clips, src, RallyModel) : clips;
   }
+  function fillReturns(clips) {
+    const src = rallySrc();
+    return src ? Detect.fillReturns(clips, src, RallyModel) : clips;
+  }
   function trimIdle(clips) {
     const src = rallySrc();
     return src ? Detect.trimIdle(clips, src, RallyModel) : clips;
@@ -756,7 +760,7 @@
     }
     // 試合全体の球を追えた高い位置の動画（pl.ball）では切り替えない: 初めての公開試合 6 本・83 区間で 58→60 と変わらず、見逃しは 9→14 に増えた
     list = (!pl.ball && rallySwitch(list)) || trimHeads(Detect.joinShort(list));
-    list = trimIdle(list);
+    list = trimIdle(fillReturns(list));
     // ラリーのモデルの区間に置き換わると 1st サーブのフォルトの印が消えるので、ここでもう一度見分ける（次のサーブが同じ側から）
     if (!state.courtLow && state.courtPx) list = Detect.sideFaults(list, armsNow(), state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
     list = showEnds(list);
