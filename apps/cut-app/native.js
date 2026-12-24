@@ -103,12 +103,15 @@
     window.CutApp.setFile(window.MP4.urlFile(C.convertFileSrc(uri), size, 'match.mp4', 'video/mp4'));
     await new Promise((r) => setTimeout(r, 300));
     $('loadBtn').click();
-    if (step === 'done') { await until(() => !$('stepReview').hidden); await new Promise((r) => setTimeout(r, 500)); $('exportBtn').click(); }
+    if (step === 'review') { await until(() => !$('stepDone').hidden || !$('stepReview').hidden); await new Promise((r) => setTimeout(r, 500)); if (!$('stepDone').hidden) $('fixBtn').click(); }
   })();
 
-  // 大きな動画でもメモリを使いすぎないよう、4MB ずつ書く
-  window.NativeSave = async function (file, onProgress) {
+  // 端末のキャッシュに書き、場所を返す。大きな動画でもメモリを使いすぎないよう、4MB ずつ。同じ動画なら書き直さない
+  let staged = null;
+  async function stage(file, onProgress) {
+    if (staged && staged.file === file) return staged.uri;
     const path = 'export/' + file.name, CH = 4 * 1024 * 1024;
+    staged = null;
     try { await Filesystem.deleteFile({ path: path, directory: 'CACHE' }); } catch (e) { /* なければよい */ }
     for (let off = 0; off < file.size; off += CH) {
       const bytes = new Uint8Array(await file.slice(off, off + CH).arrayBuffer());
@@ -118,7 +121,17 @@
       if (onProgress) onProgress(Math.min(1, (off + CH) / file.size));
     }
     const uri = (await Filesystem.getUri({ path: path, directory: 'CACHE' })).uri;
+    staged = { file: file, uri: uri };
+    return uri;
+  }
+  window.NativeSave = async function (file, onProgress) {
+    const uri = await stage(file, onProgress);
     try { await Share.share({ title: file.name, files: [uri] }); } catch (e) { /* キャンセル */ }
     return true;
   };
+  // iPhone: 共有画面を通さず、写真アプリに直接保存する（SceneDelegate.swift の saveVideo）
+  if (C.getPlatform && C.getPlatform() === 'ios') {
+    const Photos = C.registerPlugin('VideoPicker');
+    window.NativePhotos = async function (file, onProgress) { await Photos.saveVideo({ path: await stage(file, onProgress) }); };
+  }
 })();

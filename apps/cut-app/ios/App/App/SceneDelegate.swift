@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import Photos
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -41,9 +42,27 @@ public class VideoPickerPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
     public let identifier = "VideoPickerPlugin"
     public let jsName = "VideoPicker"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveVideo", returnType: CAPPluginReturnPromise)
     ]
     private var pending: CAPPluginCall?
+
+    /// 作った動画を写真アプリに足す（足すだけの許可。写真の中身は見ない）
+    @objc func saveVideo(_ call: CAPPluginCall) {
+        guard let path = call.getString("path") else { call.reject("path がありません"); return }
+        let url = path.hasPrefix("file:") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                call.reject("写真への保存が許可されていません。設定 → アプリ → Tennis Replay → 写真 で許可するか、「共有」から保存してください。")
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
+            }, completionHandler: { ok, error in
+                if ok { call.resolve() } else { call.reject("写真に保存できませんでした: \(error?.localizedDescription ?? "")") }
+            })
+        }
+    }
 
     @objc func pick(_ call: CAPPluginCall) {
         pending = call

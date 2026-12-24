@@ -130,8 +130,16 @@
   .native-app .web-only, .native-app #downloadLink, .native-app #shareDl { display: none; }
   body:not(.mode-tennis) .tennis-only { display: none; }
   body.mode-tennis .golf-only { display: none; }
-  /* テニスは落下点・IN/OUT つきを先に。そのままの書き出しは控えめに */
-  body.mode-tennis #exportBtn { background: transparent; color: var(--text); line-height: 49px; border: 1.5px solid var(--off); }
+  /* 切り出し方（動画を選んだ直後） */
+  .kind-pick { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
+  .kind-pick legend { font-size: 17px; font-weight: 900; padding: 0; margin-bottom: 4px; }
+  .kind-pick label { display: flex; align-items: center; gap: 14px; min-height: 68px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .kind-pick input { appearance: none; -webkit-appearance: none; flex: none; width: 24px; height: 24px; margin: 0; border-radius: 12px; border: 2px solid var(--dim); }
+  .kind-pick input:checked { border: 7px solid var(--accent); }
+  .kind-pick input:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  .kind-pick b { display: block; font-size: 17px; font-weight: 800; color: var(--soft); }
+  .kind-pick input:checked + span b { color: var(--accent); }
+  .kind-pick small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
   .pick { padding: 4px 0 18px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
   button.file-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 64px; border: 0; border-radius: 32px; background: var(--accent); color: var(--accent-text); font-size: 1.05rem; font-weight: 900; padding: 10px 20px; cursor: pointer; word-break: break-all; }
   button.file-btn::before { content: "＋"; font-weight: 900; }
@@ -252,15 +260,21 @@
   .row input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--accent); }
   .bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; background: rgba(10,10,10,.95); border-top: 1px solid var(--line); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
   .bottom .inner { max-width: 600px; margin: 0 auto; }
-  body.mode-tennis .bottom .inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 10px; }
-  body.mode-tennis .bottom .primary { height: 52px; line-height: 52px; padding: 0 6px; font-size: 14.5px; }
-  @media (max-width: 360px) { body.mode-tennis .bottom .primary { font-size: 12px; padding: 0 2px; } }
 
   /* 完成 */
   #stepDone { padding-top: 18px; }
   .done-title { font-size: 28px; font-weight: 900; margin: 0 0 12px; }
   #outVideo { width: 100%; border-radius: 14px; background: #000; display: block; margin-bottom: 14px; }
   #doneSummary { padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+
+  .save-row.two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 10px; }
+  .save-row .secondary { margin-top: 0; }
+  .more { margin-top: 30px; }
+  .more h2 { font-size: 17px; font-weight: 900; margin: 0 0 4px; }
+  .more button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 60px; padding: 0; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); text-align: left; cursor: pointer; }
+  .more button b { flex: 1; min-width: 0; font-size: 16px; font-weight: 800; }
+  .more button small { font-size: 13px; color: var(--muted); }
+  .more button::after { content: ""; flex: none; width: 8px; height: 8px; border: solid var(--dim); border-width: 2px 2px 0 0; transform: rotate(45deg); margin-right: 4px; }
 
   /* 共有画像 */
   .share-sheet { position: fixed; inset: 0; z-index: 12; background: var(--bg); display: flex; flex-direction: column; padding: calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
@@ -293,6 +307,7 @@
   .stat b { font-size: 34px; font-weight: 800; line-height: 1.05; }
   .stat b small { font-family: inherit; font-size: 15px; color: var(--muted); }
   .stats.two .stat b { font-size: 44px; }
+  #doneSummary .stat b { font-size: 28px; }   /* 「123.4 MB」が 3 列に収まる大きさ */
   .stat span { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
   .pct { font-size: 128px; font-weight: 800; letter-spacing: 0; color: var(--accent); }
   .pct small { font-size: 44px; }
@@ -460,14 +475,20 @@
       <button type="button" data-mode="tennis">テニス試合</button>
     </div>
     <div class="pick">
-      <button type="button" class="file-btn" id="fileLabel">試合動画を選ぶ</button>
+      <button type="button" class="file-btn" id="fileLabel">動画を選ぶ</button>
       <!-- QuickTime を明示すると、iPhone が選んだ動画を変換せずに渡しやすい -->
       <input type="file" id="file" accept="video/quicktime,video/mp4,video/x-m4v,video/*,.mov,.mp4,.m4v">
       <button type="button" class="link tennis-only" id="guideLink">撮り方を見る</button>
       <p class="hint">動画は端末の外に送りません。</p>
       <p class="hint web-only">長い動画は、先に「"ファイル"に保存」してから選ぶと早く始まります。</p>
     </div>
-    <button type="button" class="primary" id="loadBtn" disabled>ポイントを検出する</button>
+    <fieldset class="kind-pick tennis-only" id="kindPick" hidden>
+      <legend>何を作りますか？</legend>
+      <label><input type="radio" name="pickKind" value="points" checked><span><b>試合のハイライト</b><small>ポイントだけをつなぐ</small></span></label>
+      <label><input type="radio" name="pickKind" value="serves"><span><b>サーブ集</b><small>サーブだけを 1 本ずつ集める</small></span></label>
+      <label><input type="radio" name="pickKind" value="strokes"><span><b>ストローク集</b><small>手前の人が打った球を 1 打ずつ集める</small></span></label>
+    </fieldset>
+    <button type="button" class="primary" id="loadBtn" disabled>ハイライトを作る</button>
   </section>
 
 <!-- 撮り方ガイド（テニス・動画を選ぶ前） -->
@@ -562,15 +583,8 @@
       <div class="section-title">ラリーの長さ</div>
       <div class="bars chart" id="rallyChart" role="img"></div>
     </div>
-    <div class="kinds tennis-only" id="kindChips">
-      <button type="button" class="chip on" data-kind="points">ポイント</button>
-      <button type="button" class="chip" data-kind="serves">サーブ集</button>
-      <button type="button" class="chip" data-kind="strokes">ストローク集</button>
-    </div>
     <div class="chips picks">
       <button type="button" class="chip tennis-only" id="allOnBtn">すべて</button>
-      <button type="button" class="chip tennis-only" id="pickTop3">トップ 3</button>
-      <button type="button" class="chip tennis-only" id="pickLongest">最長</button>
       <button type="button" class="chip golf-only" id="allOnBtn2">すべて選択</button>
       <button type="button" class="chip" id="allOffBtn">すべて外す</button>
     </div>
@@ -590,6 +604,11 @@
     </div>
     <details class="panel settings" id="settingsBox">
       <summary>検出の設定</summary>
+      <div class="kinds tennis-only" id="kindChips">
+        <button type="button" class="chip on" data-kind="points">ポイント</button>
+        <button type="button" class="chip" data-kind="serves">サーブ集</button>
+        <button type="button" class="chip" data-kind="strokes">ストローク集</button>
+      </div>
       <p class="hint" id="keyNote" hidden></p>
       <div id="settings"></div>
       <p class="hint">変えるとすぐに検出し直します。手で直した所は元に戻ります。</p>
@@ -602,22 +621,31 @@
     <div class="bottom">
       <div class="inner">
         <button type="button" class="primary" id="exportBtn">書き出す</button>
-        <button type="button" class="primary tennis-only" id="trackBtn">落下点つきで書き出す</button>
       </div>
     </div>
   </section>
 
   <!-- 3. 完成 -->
   <section id="stepDone" hidden>
-    <div class="head"><button type="button" class="icon-btn" id="backBtn" aria-label="調整に戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
+    <div class="head" id="doneHead"><button type="button" class="icon-btn" id="backBtn" aria-label="調整に戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
     <p class="done-title" id="doneTitle">ハイライト動画</p>
     <video id="outVideo" playsinline controls preload="metadata"></video>
     <div class="stats" id="doneSummary"></div>
     <canvas id="matchMap" class="matchmap" width="420" height="800" aria-label="この動画の落下点" hidden></canvas>
-    <button type="button" class="primary" id="shareBtn">写真に保存・共有</button>
+    <div class="save-row">
+      <button type="button" class="primary" id="saveBtn" hidden>写真に保存</button>
+      <button type="button" class="primary" id="shareBtn">写真に保存・共有</button>
+    </div>
     <a class="secondary" id="downloadLink" href="#" download>ファイルとしてダウンロード</a>
-    <button type="button" class="secondary tennis-only" id="doneShareImg">共有画像を作る</button>
     <p class="hint web-only">「写真に保存・共有」→「ビデオを保存」で写真アプリに保存できます。</p>
+    <div class="more tennis-only">
+      <h2>もっと作る</h2>
+      <button type="button" id="moreTop3"><b>ベスト3ラリー</b><small>打数の多い 3 本</small></button>
+      <button type="button" id="moreLongest"><b>最長ラリー</b><small id="moreLongestNote"></small></button>
+      <button type="button" id="trackBtn"><b>落下点・IN/OUT つき</b><small>試作</small></button>
+      <button type="button" id="doneShareImg"><b>共有画像</b><small>試合の数字を 1 枚に</small></button>
+      <button type="button" id="fixBtn"><b>切り出した場面を直す</b><small>外す・足す・長さを変える</small></button>
+    </div>
     <button type="button" class="secondary golf-only" id="newBtn">別の動画を処理する</button>
   </section>
 </main>
@@ -648,9 +676,10 @@
     <h2 id="trackTitle">落下点・IN/OUT つき動画</h2>
     <p class="hint">球の軌道と、落ちた所の IN／OUT を映像に描きます。判定は試作の段階で、間違うことがあります。</p>
     <p class="hint warn" id="trackLowNote" hidden>低い位置から撮った動画なので、落下点は一部しか取れず、IN／OUT もずれやすくなります。</p>
-    <ul class="track-pick">
-      <li><label><input type="radio" name="trackScope" value="top"> 長いラリー 上位 3 本</label></li>
-      <li><label><input type="radio" name="trackScope" value="all" checked> 選んだポイント全部（時間がかかります）</label></li>
+    <ul class="track-pick" id="trackPick">
+      <li><label><input type="radio" name="trackScope" value="top" checked> ベスト3ラリー</label></li>
+      <li><label><input type="radio" name="trackScope" value="one"> 最長ラリー</label></li>
+      <li><label><input type="radio" name="trackScope" value="all"> <span id="trackAllLabel">すべてのポイント（時間がかかります）</span></label></li>
     </ul>
     <button type="button" class="primary" id="trackGo">作る</button>
     <button type="button" class="link" id="trackClose">閉じる</button>

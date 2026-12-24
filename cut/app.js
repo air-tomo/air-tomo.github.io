@@ -6,7 +6,13 @@
 
   const TEXT = {
     golf: { title: 'スイングを切り抜く', lead: '練習動画から打球音でスイングを見つけ、1本の動画にまとめます。', load: 'スイングを検出する' },
-    tennis: { title: '試合を追加', lead: '試合の動画から、ポイントだけをつなぎます。', load: 'ポイントを検出する' },
+    tennis: { title: '動画を追加', lead: '試合も練習も、見たいところだけをつなぎます。', load: 'ハイライトを作る' },
+  };
+  // 切り出し方。動画を選んだ直後に決めてもらう（試合か練習かは動画だけでは分からない）
+  const KINDS = {
+    points: { name: 'ハイライト', load: 'ハイライトを作る', busy: 'ポイントを切り取っています' },
+    serves: { name: 'サーブ集', load: 'サーブ集を作る', busy: 'サーブを集めています' },
+    strokes: { name: 'ストローク集', load: 'ストローク集を作る', busy: 'ストロークを集めています' },
   };
   const SETTINGS = {
     golf: [
@@ -35,6 +41,7 @@
     settings: { golf: Object.assign({}, Detect.GOLF), tennis: Object.assign({ skipServePractice: true, doubles: false }, Detect.TENNIS) },
     clips: [], points: null, count: 0, unit: '', srcUrl: null, outUrl: null, outFile: null, wake: null, queue: null, stopAt: null,
     matchId: null, matchThumb: null, cancelled: false, screen: null,
+    pickKind: 'points', cutKind: 'points', mainOut: null,   // mainOut: 最初に作った動画（ベスト3 などを作った後に戻れるように取っておく）
   };
 
   // ---- 端末に覚えておく設定（使えなくても動くように） ----
@@ -82,6 +89,7 @@
     $('tabFriends').classList.toggle('active', id === 'stepFriends');
     if (id === 'stepHome') renderHome();
     if (id === 'stepRecords') renderRecords();
+    if (id !== 'stepDone') $('outVideo').pause();
     window.scrollTo(0, 0);
   }
   // テニスは「記録」が入口、ゴルフ（ページ版）は動画を選ぶ画面が入口
@@ -89,13 +97,13 @@
 
   function setProgress(ratio, step) {
     // テニスの検出中は、裏の段階（音・映像・球・サーブ）をまとめて 0〜100% の 1 本にする。表示は 1 つの文言だけ
-    if (progBand) { ratio = progBand[0] + Math.min(1, Math.max(0, ratio)) * (progBand[1] - progBand[0]); step = CUT_LABEL; }
+    if (progBand) { ratio = progBand[0] + Math.min(1, Math.max(0, ratio)) * (progBand[1] - progBand[0]); step = cutLabel(); }
     ratio = Math.max(ratio, progMax); progMax = ratio;    // 途中で戻らない
     $('bar').value = ratio * 100;
     $('ringPct').textContent = Math.floor(ratio * 100);
     if (step) $('step').textContent = step;
   }
-  const CUT_LABEL = 'ポイントを切り取っています';
+  function cutLabel() { return KINDS[state.cutKind || 'points'].busy; }
   let progBand = null, progMax = 0;
   function band(a, b) { progBand = [a, b]; }
 
@@ -125,7 +133,7 @@
     save('cut.mode', mode);
     $('title').textContent = TEXT[mode].title;
     $('lead').textContent = TEXT[mode].lead;
-    $('loadBtn').textContent = TEXT[mode].load;
+    $('loadBtn').textContent = mode === 'tennis' ? KINDS[state.pickKind].load : TEXT[mode].load;
     document.title = mode === 'tennis' ? 'Tennis Replay' : 'Golf Replay';
     document.querySelectorAll('.modes button').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-mode') === mode);
@@ -139,6 +147,15 @@
   });
 
   // ---- 1. 動画を選んで解析 ----
+
+  function setPickKind(kind) {
+    state.pickKind = kind;
+    document.querySelectorAll('input[name="pickKind"]').forEach(function (r) { r.checked = r.value === kind; });
+    if (state.mode === 'tennis') $('loadBtn').textContent = KINDS[kind].load;
+  }
+  document.querySelectorAll('input[name="pickKind"]').forEach(function (r) {
+    r.addEventListener('change', function () { if (r.checked) setPickKind(r.value); });
+  });
 
   // 動画を選ぶ: テニスでは最初に撮り方ガイドを出す（「次からは表示しない」まで）。
   // アプリ（apps/cut-app/native.js）は NativePick で写真ライブラリから変換なしで受け取る
@@ -167,7 +184,7 @@
   // 下の「＋」: 動画を選ぶ画面に移って、そのまま選択を始める
   $('heroStart').addEventListener('click', function () { $('addBtn').click(); });
   $('heroGuide').addEventListener('click', function () { showGuide(false); });
-  $('addBtn').addEventListener('click', function () { state.reopen = null; show('stepSelect'); startPick(); });
+  $('addBtn').addEventListener('click', function () { state.reopen = null; setPickKind('points'); show('stepSelect'); startPick(); });
   $('tabHome').addEventListener('click', function () { show('stepHome'); });
   $('tabFriends').addEventListener('click', function () { show('stepFriends'); });
   $('homeRecords').addEventListener('click', function () { show('stepRecords'); });
@@ -190,9 +207,10 @@
       alert('別の動画のようです。この動画は新しい試合として解析します。');
     }
     state.file = f || null;
-    $('fileLabel').textContent = f ? f.name + '（' + formatSize(f.size) + '）' : (state.mode === 'tennis' ? '試合動画を選ぶ' : 'タップして動画を選択');
+    $('fileLabel').textContent = f ? f.name + '（' + formatSize(f.size) + '）' : (state.mode === 'tennis' ? '動画を選ぶ' : 'タップして動画を選択');
     $('fileLabel').classList.toggle('selected', !!f);
     $('loadBtn').disabled = !f;
+    $('kindPick').hidden = !f;
   }
 
   function formatSize(bytes) {
@@ -286,9 +304,10 @@
     show('stepProgress');
     $('error').hidden = true;
     $('retryBtn').hidden = true;
+    const live = detecting && (state.mode !== 'tennis' || (state.cutKind || 'points') === 'points');
     $('cancelBtn').hidden = !detecting;
-    $('liveStats').hidden = !detecting;
-    $('liveNote').hidden = !detecting;
+    $('liveStats').hidden = !live;
+    $('liveNote').hidden = !live;
     $('liveUnit').textContent = state.mode === 'tennis' ? 'ポイント' : 'スイング';
     $('progFile').textContent = state.file ? state.file.name : '';
     showLive(null);
@@ -299,8 +318,10 @@
 
   $('loadBtn').addEventListener('click', async function () {
     state.cancelled = false;
+    state.cutKind = state.mode === 'tennis' ? state.pickKind : 'points';
+    state.prep = null; state.mainOut = null;
     liveNext = Date.now() + 1500;
-    startProgress(state.mode === 'tennis' ? CUT_LABEL : '動画を読み込んでいます', true);
+    startProgress(state.mode === 'tennis' ? cutLabel() : '動画を読み込んでいます', true);
     try {
       state.reader = MP4.fileReader(state.file);
       try {
@@ -324,7 +345,6 @@
       state.emptyCache = {};
       state.courtPx = null; state.courtLow = false;
       state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.far = null;
-      state.cutKind = 'points';
       if (tennisVideo) {
         band(0.3, 0.6);
         await analyzeVideo(function (r) { setProgress(r); }, null);
@@ -332,11 +352,10 @@
         band(0.6, 0.85);
         if (!await rescoreByBall(function (r) { setProgress(r); }) && !state.cancelled) await refineEndsByBall(function (r) { setProgress(r); });
         if (state.cancelled) throw new Error('cancelled');
-        band(0.85, 1);
+        band(0.85, 0.95);
         await scanServes(function (r) { setProgress(r); });
         if (state.cancelled) throw new Error('cancelled');
         setProgress(1);
-        progBand = null;
       }
 
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
@@ -344,11 +363,26 @@
       $('srcVideo').src = state.srcUrl;
       state.matchId = Date.now();
       state.matchThumb = null;
-      releaseWake();
-      state.autoPlay = state.mode === 'tennis';
       redetect();
+      // テニス: 確認画面をはさまず、そのまま動画を作って保存・共有の画面へ。1 本も見つからないときだけ、設定を変えられる確認画面を出す
+      if (tennisVideo) {
+        band(0.95, 1);
+        await state.emptyJob;      // 人の動きのない区間を外してから
+        if (state.cancelled) throw new Error('cancelled');
+        const on = state.clips.filter(function (c) { return c.on; });
+        if (on.length) {
+          const out = await cutVideo(on, '_cut');
+          if (state.cancelled) throw new Error('cancelled');
+          progBand = null; releaseWake();
+          showDone(out.file, Object.assign({ main: true, count: on.length }, out.stats));
+          return;
+        }
+        progBand = null;
+      }
+      releaseWake();
       show('stepReview');
     } catch (e) {
+      progBand = null;
       if (state.cancelled) { releaseWake(); show('stepSelect'); return; }
       console.error(e);
       showError(e.message || String(e));
@@ -356,7 +390,7 @@
   });
   $('cancelBtn').addEventListener('click', function () { state.cancelled = true; $('step').textContent = 'キャンセルしています'; });
 
-  $('retryBtn').addEventListener('click', function () { show(state.prep ? 'stepReview' : 'stepSelect'); });
+  $('retryBtn').addEventListener('click', function () { show(!state.prep ? 'stepSelect' : state.mode === 'tennis' && state.mainOut ? 'stepDone' : 'stepReview'); });
 
   // ---- 2. 試合の詳細（確認・調整） ----
 
@@ -519,7 +553,7 @@
     const c = await askCorners(dur * 0.3);
     if (!c) return;
     state.courtPx = c;
-    startProgress(CUT_LABEL, false);
+    startProgress(cutLabel(), false);
     band(0, 0.5);
     await analyzeVideo(function (r) { setProgress(r); }, c);
     band(0.5, 0.8);
@@ -556,8 +590,7 @@
     // 自動で出した区間を覚えておく（修正データの書き出しで、手で直した結果と並べる）
     state.auto = state.clips.map(function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2), c.on ? 1 : 0]; });
     renderClips();
-    checkEmpty();
-    if (state.autoPlay) { state.autoPlay = false; setTimeout(playHighlights, 300); }
+    state.emptyJob = checkEmpty();
   }
 
   // 低い位置から撮った動画: 打球音の区間を、見つけたサーブで直す（始まりをサーブに合わせ、打球音の区間から漏れたポイントを足す）
@@ -857,7 +890,7 @@
     const kn = $('keyNote');
     kn.hidden = !(state.keyframeSec > 0.6);
     kn.textContent = '画質も画角も元のまま書き出します。区間の前後は、動画の区切り（約 ' + state.keyframeSec.toFixed(1) + ' 秒ごと）に合わせて少し広がります。';
-    $('exportBtn').textContent = tennis ? '書き出す（' + on.length + ' 本）' : '書き出す（' + on.length + ' 本・' + fmt(total) + '）';
+    $('exportBtn').textContent = tennis ? (state.mainOut ? 'この内容で作り直す' : KINDS[state.cutKind || 'points'].load) + '（' + on.length + ' 本）' : '書き出す（' + on.length + ' 本・' + fmt(total) + '）';
     $('exportBtn').disabled = !on.length;
     $('theadName').textContent = tennis ? 'ポイント' : 'スイング';
     if (tennis) saveMatch(total);
@@ -894,12 +927,15 @@
       return await new Promise(function (res) { const q = db.transaction('m').objectStore('m').get(id); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; });
     } catch (e) { return null; }
   }
-  let analysisTimer = null;
+  // その試合の最初の 1 回はすぐ、あとは操作が落ち着いてから。アプリを離れるときは待たずに残す
+  let analysisTimer = null, analysisJob = null, analysisId = null;
+  function flushAnalysis() { clearTimeout(analysisTimer); const j = analysisJob; analysisJob = null; if (j) j(); }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) flushAnalysis(); });
   function saveAnalysis() {
     if (!state.matchId || !state.env) return;
     const id = state.matchId, f = state.file;
     clearTimeout(analysisTimer);
-    analysisTimer = setTimeout(function () {
+    analysisJob = function () {
       idbPut(id, {
         env: state.env, emptyCache: state.emptyCache || {},
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
@@ -908,7 +944,8 @@
         court: state.courtPx || null, courtLow: !!state.courtLow, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null, extra: extraNow(),
         play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
-    }, 400);
+    };
+    if (analysisId !== id) { analysisId = id; flushAnalysis(); } else analysisTimer = setTimeout(flushAnalysis, 400);
   }
   function saveMatch(total) {
     if (!state.matchId || !state.points) return;
@@ -1084,7 +1121,7 @@
   // 保存した試合を開く。解析結果は IndexedDB から戻すので解析し直さない。動画は端末に残っていればそのまま、
   // なければ同じ動画を選び直してもらう（大きさで同じ動画か確かめる）
   async function openMatch(x) {
-    if (x.id === state.matchId && state.prep) { show('stepReview'); return; }
+    if (x.id === state.matchId && state.prep) { if (state.mainOut) showDone(state.mainOut.file, state.mainOut.stats); else show('stepReview'); return; }
     const rec = await idbGet(x.id);
     if (!rec || !rec.env) {
       alert('この試合は前のバージョンで保存したため、開けません。もう一度動画を選んで解析してください。');
@@ -1112,6 +1149,7 @@
       state.env = rec.env;
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
+      state.cutKind = 'points'; state.mainOut = null;
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow;
       state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.extra = rec.extra || null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
@@ -1457,29 +1495,21 @@
   $('allOnBtn').addEventListener('click', function () { selectAll(true); });
   $('allOnBtn2').addEventListener('click', function () { selectAll(true); });
   $('allOffBtn').addEventListener('click', function () { selectAll(false); });
-  // ベストラリー: 打数の多い区間だけを選ぶ（書き出しは同じ仕組み・再エンコードなし）
-  function selectTop(n) {
-    const order = state.clips.map(function (c, i) { return i; })
-      .sort(function (a, b) { return (state.clips[b].hits || 0) - (state.clips[a].hits || 0) || a - b; });
-    const keep = {};
-    order.slice(0, n).forEach(function (i) { keep[i] = true; });
-    state.clips.forEach(function (c, i) { c.on = !!keep[i]; });
-    renderClips();
-  }
-  $('pickLongest').addEventListener('click', function () { selectTop(1); });
-  $('pickTop3').addEventListener('click', function () { selectTop(3); });
-  $('reviewBack').addEventListener('click', function () { stopPreview(); $('srcVideo').pause(); home(); });
+  $('reviewBack').addEventListener('click', function () {
+    stopPreview(); $('srcVideo').pause();
+    if (state.mode === 'tennis' && state.mainOut) show('stepDone'); else home();
+  });
 
   // ---- 3. 書き出し ----
 
-  function outputName() {
+  function outputName(suffix) {
     const base = state.file.name.replace(/\.[^.]+$/, '');
     const ftyp = state.info.ftyp;
     const quicktime = !ftyp || String.fromCharCode(ftyp[8], ftyp[9], ftyp[10], ftyp[11]) === 'qt  ';
-    return { name: base + '_cut' + (quicktime ? '.mov' : '.mp4'), type: quicktime ? 'video/quicktime' : 'video/mp4' };
+    return { name: base + (suffix || '_cut') + (quicktime ? '.mov' : '.mp4'), type: quicktime ? 'video/quicktime' : 'video/mp4' };
   }
 
-  function exportInWorker(segments, name) {
+  function exportInWorker(segments, name, keep) {
     return new Promise(function (resolve, reject) {
       const worker = new Worker('worker.js');
       worker.onmessage = function (e) {
@@ -1490,7 +1520,7 @@
         else if (m.type === 'error') { worker.terminate(); reject(new Error(m.message)); }
       };
       worker.onerror = function (e) { worker.terminate(); reject(new Error(e.message || '書き出しに失敗しました')); };
-      worker.postMessage({ file: state.file.remote ? state.file.toMessage() : state.file, segments: segments, name: name });
+      worker.postMessage({ file: state.file.remote ? state.file.toMessage() : state.file, segments: segments, name: name, keep: !!keep });
     });
   }
 
@@ -1511,28 +1541,45 @@
     return { parts: parts, stats: stats };
   }
 
-  $('exportBtn').addEventListener('click', async function () {
+  // 選んだ区間をつないだ動画を作る（再エンコードなし）。keep: 前に作った動画を残す
+  async function cutVideo(clips, suffix, keep) {
+    const segments = clips.map(function (c) { return [c.start, c.end]; }), out = outputName(suffix);
+    let result = await exportInWorker(segments, out.name, keep);
+    if (result) return { file: new File([result.file], out.name, { type: out.type }), stats: result.stats };
+    result = await exportInMemory(segments);
+    return { file: new File(result.parts, out.name, { type: out.type }), stats: result.stats };
+  }
+  async function makeCut(clips, suffix, opt) {
     stopPreview();
     $('srcVideo').pause();
-    const segments = state.clips.filter(function (c) { return c.on; }).map(function (c) { return [c.start, c.end]; });
-    if (!segments.length) return;
+    if (!clips.length) return;
     startProgress('書き出しています', false);
-    const out = outputName();
     try {
-      let result = await exportInWorker(segments, out.name);
-      let file;
-      if (result) file = new File([result.file], out.name, { type: out.type });
-      else {
-        result = await exportInMemory(segments);
-        file = new File(result.parts, out.name, { type: out.type });
-      }
+      const out = await cutVideo(clips, suffix, !opt.main);
       releaseWake();
-      showDone(file, result.stats);
+      showDone(out.file, Object.assign({ count: clips.length }, opt, out.stats));
     } catch (e) {
       console.error(e);
       showError('書き出しに失敗しました: ' + (e.message || e));
     }
-  });
+  }
+  function onClips() { return state.clips.filter(function (c) { return c.on; }); }
+  $('exportBtn').addEventListener('click', function () { makeCut(onClips(), '_cut', { main: true }); });
+  // 完成したあとに作れるもの: ベスト3・最長ラリー（打数の多い順。動画の中では試合の順に並べる）
+  function topClips(n) {
+    return onClips().sort(function (a, b) { return (b.hits || 0) - (a.hits || 0) || (b.end - b.start) - (a.end - a.start); })
+      .slice(0, n).sort(function (a, b) { return a.start - b.start; });
+  }
+  $('moreTop3').addEventListener('click', function () { makeCut(topClips(3), '_best3', { title: 'ベスト3ラリー' }); });
+  $('moreLongest').addEventListener('click', function () { makeCut(topClips(1), '_longest', { title: '最長ラリー' }); });
+  function renderMore() {
+    const on = onClips(), points = (state.cutKind || 'points') === 'points', top = topClips(1)[0];
+    $('moreTop3').hidden = !points || on.length < 4;
+    $('moreLongest').hidden = !points || on.length < 2;
+    $('moreLongestNote').textContent = top && top.hits ? top.hits + ' 打' : '';
+    $('trackPick').hidden = !points;
+    $('trackAllLabel').textContent = points ? 'すべてのポイント（' + on.length + ' 本・時間がかかります）' : '';
+  }
 
   // ---- 球の軌道・落下点・IN/OUT つき（β、cut/overlay.js） ----
   const IN_APP = document.documentElement.classList.contains('native-app');
@@ -1691,14 +1738,12 @@
   }
 
   function trackClips() {
-    const on = state.clips.filter(function (c) { return c.on; });
-    const scope = document.querySelector('input[name="trackScope"]:checked');
-    if (scope && scope.value === 'all') return on;
-    return on.slice().sort(function (a, b) { return (b.hits || 0) - (a.hits || 0) || (b.end - b.start) - (a.end - a.start); })
-      .slice(0, 3).sort(function (a, b) { return a.start - b.start; });
+    const scope = document.querySelector('input[name="trackScope"]:checked').value;
+    if (scope === 'all' || (state.cutKind || 'points') !== 'points') return onClips();
+    return topClips(scope === 'one' ? 1 : 3);
   }
   $('trackBtn').addEventListener('click', function () {
-    stopPreview(); $('srcVideo').pause();
+    $('outVideo').pause();
     $('trackLowNote').hidden = !state.courtLow;    // 地面近くからの動画は、自分の試合で落下点を 20 個中 3 個しか取れなかった（2026-12-10）
     $('trackSheet').hidden = false;
   });
@@ -1758,6 +1803,7 @@
 
   function showDone(file, stats) {
     state.outFile = file;
+    if (stats.main) state.mainOut = { file: file, stats: stats };
     if (state.outUrl) URL.revokeObjectURL(state.outUrl);
     state.outUrl = URL.createObjectURL(file);
     $('outVideo').src = state.outUrl;
@@ -1766,7 +1812,7 @@
     const on = state.clips.filter(function (c) { return c.on; }).length;
     // 見出し: 何ができたか（試合名があれば「〇〇のハイライト」）
     const mt = state.mode === 'tennis' && $('matchTitle') ? $('matchTitle').textContent.trim() : '';
-    $('doneTitle').textContent = (mt ? mt + 'の' : '') + (stats.ball ? (state.mode === 'tennis' ? '球の軌道つきハイライト' : '球筋つきスイング集') : state.mode !== 'tennis' ? 'スイング集' : state.cutKind === 'serves' ? 'サーブ集' : state.cutKind === 'strokes' ? 'ストローク集' : 'ハイライト');
+    $('doneTitle').textContent = stats.title || (mt && (state.cutKind || 'points') === 'points' ? mt + 'の' : '') + (stats.ball ? (state.mode === 'tennis' ? '落下点・IN/OUT' : '球筋つきスイング集') : state.mode !== 'tennis' ? 'スイング集' : state.cutKind === 'serves' ? 'サーブ集' : state.cutKind === 'strokes' ? 'ストローク集' : 'ハイライト');
     const box = $('doneSummary');
     box.innerHTML = '';
     box.appendChild(stat(state.unit, String(stats.count || on), '本', true));
@@ -1778,6 +1824,10 @@
     mm.hidden = !stats.bounces;
     if (stats.bounces) { const g = mm.getContext('2d'); g.clearRect(0, 0, mm.width, mm.height); Overlay.drawMap(g, stats.bounces, Infinity, 0, 0, 2); }
     box.setAttribute('aria-label', '完成: ' + fmt(stats.duration) + '・' + formatSize(file.size) + '（元 ' + fmt(state.info.duration) + '）');
+    const tennis = state.mode === 'tennis';
+    $('doneHead').hidden = tennis && !!stats.main;      // 最初に作った動画の画面からは、下のタブかボタンで移る
+    $('backBtn').setAttribute('aria-label', tennis ? KINDS[state.cutKind || 'points'].name + 'に戻る' : '調整に戻る');
+    if (tennis) { renderMore(); renderSummary(); }
     show('stepDone');
   }
 
@@ -1834,7 +1884,25 @@
     }
   }
   $('shareBtn').addEventListener('click', function () { shareFile(state.outFile, $('shareBtn'), $('downloadLink')); });
-  $('backBtn').addEventListener('click', function () { show('stepReview'); });
+  // 写真に直接保存（iPhone アプリ）。使えないときは「共有」から保存してもらう
+  if (window.NativePhotos) {
+    $('saveBtn').hidden = false; $('shareBtn').className = 'secondary'; $('shareBtn').textContent = '共有';
+    $('saveBtn').parentNode.classList.add('two');
+    $('saveBtn').addEventListener('click', async function () {
+      const b = $('saveBtn'), f = state.outFile, label = '写真に保存';
+      b.disabled = true;
+      try {
+        await window.NativePhotos(f, function (r) { b.textContent = '保存中 ' + Math.round(r * 100) + '%'; });
+        b.textContent = '保存しました';
+        setTimeout(function () { if (b.textContent === '保存しました') b.textContent = label; }, 2500);
+      } catch (e) { b.textContent = label; alert(e.message || '写真に保存できませんでした。「共有」から保存できます。'); }
+      b.disabled = false;
+    });
+  }
+  $('backBtn').addEventListener('click', function () {
+    if (state.mode === 'tennis' && state.mainOut) showDone(state.mainOut.file, state.mainOut.stats); else show('stepReview');
+  });
+  $('fixBtn').addEventListener('click', function () { show('stepReview'); });
   $('newBtn').addEventListener('click', function () {
     state.prep = null;
     state.clips = [];

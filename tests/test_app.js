@@ -48,18 +48,14 @@ async function run(page, pick) {
   await page.reload();
   await page.click('button[data-mode="tennis"] >> nth=0');
   await pick(page);
+  const asked = await page.isVisible('#kindPick');
   await page.click('#loadBtn');
-  await page.waitForSelector('#stepReview:not([hidden]), #error:not([hidden])', { timeout: 120000 });
-  await page.waitForTimeout(2500);   // 人の動きのない区間の判定（cut/motion.js）が終わるのを待つ
-  const review = await page.isVisible('#stepReview');
-  const label = review ? await page.textContent('#exportBtn') : await page.textContent('#error');
-  let done = '-';
-  if (review) {
-    await page.click('#exportBtn');
-    await page.waitForSelector('#stepDone:not([hidden]), #error:not([hidden])', { timeout: 120000 });
-    done = (await page.isVisible('#stepDone')) ? await page.getAttribute('#doneSummary', 'aria-label') : 'error: ' + await page.textContent('#error');
-  }
-  return { review, label, done, errors };
+  // 確認画面をはさまず、保存・共有の画面まで自動で進む
+  await page.waitForSelector('#stepDone:not([hidden]), #stepReview:not([hidden]), #error:not([hidden])', { timeout: 120000 });
+  const review = await page.isVisible('#stepDone');
+  const done = review ? await page.getAttribute('#doneSummary', 'aria-label') : 'error: ' + await page.textContent('#error');
+  const label = review ? await page.textContent('#exportBtn') : done;
+  return { review, label, done, asked, errors };
 }
 
 (async () => {
@@ -78,6 +74,26 @@ async function run(page, pick) {
     const n = r.review ? +(/（(\d+) 本/.exec(r.label) || [0, 0])[1] : 0;
     check('detect (file input)', n === 3, r.label.trim());
     check('export (file input)', /^完成/.test(r.done), r.done.trim());
+    check('asks what to make after picking', r.asked, r.asked ? '試合・サーブ集・ストローク集を選べる' : '出なかった');
+    // 完成のあと: 最長ラリーだけの動画を作り、元のハイライトに戻れる。3 本しかないのでベスト3 は出さない
+    const secs = () => page.evaluate(() => new Promise((res) => { const v = document.getElementById('outVideo'); const f = () => res(v.duration); if (v.readyState >= 1) f(); else v.onloadedmetadata = f; }));
+    const full = await secs(), top3 = await page.isVisible('#moreTop3');
+    await page.click('#moreLongest');
+    await page.waitForFunction(() => !document.getElementById('stepDone').hidden && document.getElementById('doneTitle').textContent === '最長ラリー', null, { timeout: 60000 });
+    const one = await secs();
+    await page.click('#backBtn');
+    const back = await secs(), t1 = await page.textContent('#doneTitle');
+    check('longest rally, then back to the highlight', !top3 && one > 5 && one < full * 0.6 && Math.abs(back - full) < 0.1 && /ハイライト/.test(t1), [full, one, back].map((x) => x.toFixed(1)).join(' → ') + ' 秒・' + t1);
+    // 直して作り直す
+    await page.click('#fixBtn');
+    await page.locator('#clips li.clip input.tick').first().uncheck();
+    const again = await page.textContent('#exportBtn');
+    await page.click('#exportBtn');
+    await page.waitForSelector('#stepDone:not([hidden]), #error:not([hidden])', { timeout: 60000 });
+    const less = await secs();
+    check('fix and make again', /作り直す（2 本/.test(again) && less < full - 5, again.trim() + '・' + less.toFixed(1) + ' 秒');
+    await page.click('#fixBtn'); await page.click('#allOnBtn'); await page.click('#exportBtn');
+    await page.waitForSelector('#stepDone:not([hidden]), #error:not([hidden])', { timeout: 60000 });
     // 記録（試合のまとめ）・ホーム・成績・共有画像
     const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('cut.history.v1') || '[]'));
     const h0 = hist[0] || {};
@@ -117,6 +133,17 @@ async function run(page, pick) {
     check('add point + export corrections', nAdd === 4 && fix.kind === 'tennis-replay-corrections' && fix.auto.length === 3 && fix.final.length === 4 &&
       fix.final.filter((x) => !x[2]).length === 1 && fix.hits.length >= 15 && fix.env.length > 1000,
       'clips ' + nAdd + '・auto ' + fix.auto.length + '・final ' + fix.final.length + '・hits ' + fix.hits.length + '・env ' + fix.env.length);
+    await page.close();
+
+    // サーブ集: 選んだ切り出し方で作り、試合の記録には入れない
+    page = await b.newPage({ viewport: { width: 390, height: 844 } });
+    r = await run(page, async (p) => {
+      await p.evaluate((size) => window.CutApp.setFile(MP4.urlFile('/_test_match.mp4', size, 'match.mp4', 'video/mp4')), fs.statSync(video).size);
+      await p.click('#kindPick label:has(input[value="serves"])');
+      check('button follows the choice', /サーブ集/.test(await p.textContent('#loadBtn')), await p.textContent('#loadBtn'));
+    });
+    const st = await page.textContent('#doneTitle'), nh = await page.evaluate(() => JSON.parse(localStorage.getItem('cut.history.v1') || '[]').length);
+    check('serve collection', /サーブ集/.test(st) && /（3 本/.test(r.label) && nh === 0 && !(await page.isVisible('#moreLongest')) && !r.errors.length, st + '・' + r.label.trim() + '・記録 ' + nh + '・' + r.errors.join());
     await page.close();
 
     // 2) iOS アプリと同じ URL 読み（MP4.urlFile、Range で少しずつ）
