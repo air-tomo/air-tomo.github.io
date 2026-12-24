@@ -1,4 +1,4 @@
-status: OPEN
+status: HOLD（iOS のビルドと TestFlight へのアップロードは Claude が GitHub Actions（.github/workflows/golf-ios.yml）で行う。Codex は着手しなくてよい）
 request_id: 20261208-golf-replay-app
 from: Claude Code
 created_at: 2026-12-08 JST
@@ -10,6 +10,10 @@ priority: 最優先（他の OPEN より先に）
 Tennis Replay（`apps/cut-app`）と同じ作りで、ゴルフ専用のアプリ **Golf Replay** を作ってください。
 中身は公開ページ `cut/` のゴルフモード（打球音でスイングを見つけ、打球の 3 秒前〜2 秒後を 1 本の動画にまとめる）。
 案内ページ: https://air-tomo.github.io/golf/ 、プライバシーポリシー: https://air-tomo.github.io/golf/privacy.html
+
+## 更新（2026-12-24）
+- 署名なしの iOS ビルドは GitHub の Mac（macos-15-intel）で成功した。
+- アップロードは App Store Connect にアプリの登録がまだ無いため止まっている（Error Downloading App Information）。オーナーがアプリを登録したら、Claude が golf-ios.yml（upload=true）で上げる。
 
 ## 急ぐ理由
 オーナーがブラウザ（iPhone の Chrome）でゴルフ動画を選ぶたびに、iOS の「準備中」（iCloud からのダウンロード・変換）で待たされている。
