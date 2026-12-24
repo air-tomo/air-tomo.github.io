@@ -117,7 +117,18 @@ async function run(page, pick) {
     await page.click('button[data-mode="tennis"] >> nth=0', { timeout: 2000 }).catch(() => {});
     await page.evaluate(() => document.getElementById('tabHome').click());
     await page.waitForSelector('#homeLatest .latest');
-    const [ch2] = await Promise.all([page.waitForEvent('filechooser'), page.click('#homeLatest .latest-pic')]);
+    // 写真のボタンでない所を触っても何も起きない。丸いボタン → 元の動画が無いわけ → 「同じ動画を選ぶ」で初めて動画選びが開く
+    let early = 0; const onCh = () => { early++; };
+    page.on('filechooser', onCh);
+    await page.click('#homeLatest .latest-pic', { position: { x: 12, y: 12 } });
+    await page.waitForTimeout(500);
+    const still = await page.isVisible('#stepHome') && !(await page.isVisible('#reopenSheet'));
+    await page.click('#homeLatest .play');
+    await page.waitForSelector('#reopenSheet:not([hidden])');
+    await page.waitForTimeout(300);
+    check('home: only buttons open a match, no picker before asking', still && !early, still + ' / ' + early + ' 回');
+    page.off('filechooser', onCh);
+    const [ch2] = await Promise.all([page.waitForEvent('filechooser'), page.click('#reopenPick')]);
     await ch2.setFiles(video);
     await page.waitForSelector('#stepReview:not([hidden]), #error:not([hidden])', { timeout: 60000 });
     const lab2 = (await page.isVisible('#stepReview')) ? await page.textContent('#exportBtn') : await page.textContent('#error');
@@ -160,7 +171,7 @@ async function run(page, pick) {
     await page.click('button[data-mode="tennis"] >> nth=0', { timeout: 2000 }).catch(() => {});
     await page.evaluate(() => document.getElementById('tabHome').click());
     await page.waitForSelector('#homeLatest .latest');
-    await page.click('#homeLatest .latest-pic');
+    await page.click('#homeLatest .play');
     await page.waitForSelector('#stepReview:not([hidden]), #error:not([hidden])', { timeout: 60000 });
     const lab3 = (await page.isVisible('#stepReview')) ? await page.textContent('#exportBtn') : await page.textContent('#error');
     check('reopen saved match (video still on device)', /（3 本/.test(lab3), lab3.trim());

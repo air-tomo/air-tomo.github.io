@@ -389,7 +389,9 @@
       showError(e.message || String(e));
     }
   });
-  $('cancelBtn').addEventListener('click', function () { state.cancelled = true; $('step').textContent = 'キャンセルしています'; });
+  $('cancelBtn').addEventListener('click', function () { state.cancelled = true; $('step').textContent = 'キャンセルしています';
+    if (useNativeBall() && NativeBall.cancel) NativeBall.cancel().catch(function () { /* 動いていなければ何もしない */ });   // iPhone 側の解析もすぐ止める（止めないと終わるまで数分待たされる）
+  });
 
   $('retryBtn').addEventListener('click', function () { show(!state.prep ? 'stepSelect' : state.mode === 'tennis' && state.mainOut ? 'stepDone' : 'stepReview'); });
 
@@ -1043,18 +1045,19 @@
   }
   function renderLatest(x) {
     const card = el('div', 'latest');
-    const pic = el('button', 'latest-pic');
-    pic.type = 'button';
-    pic.setAttribute('aria-label', x.title + 'を開く');
+    // 押せるのは丸いボタンだけ（写真のどこを触っても開くと、触っただけで動画選びが始まることがあった）
+    const pic = el('div', 'latest-pic');
     fillPic(pic, x);
-    const play = el('span', 'play');
+    const play = el('button', 'play');
+    play.type = 'button';
+    play.setAttribute('aria-label', x.title + 'を開く');
     play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>';
     pic.appendChild(play);
     const t = el('span', 'ttl');
     t.appendChild(el('b', '', x.title));
     t.appendChild(el('span', '', matchDate(x.date, true)));
     pic.appendChild(t);
-    pic.addEventListener('click', function () { openMatch(x); });
+    play.addEventListener('click', function () { openMatch(x); });
     card.appendChild(pic);
     const st = el('div', 'stats');
     st.appendChild(stat('ポイント', String(x.points || 0)));
@@ -1114,10 +1117,6 @@
   }
   function matchRow(x) {
     const li = el('li', 'match');
-    li.tabIndex = 0;
-    li.setAttribute('role', 'button');
-    li.addEventListener('click', function (e) { if (!e.target.closest('button')) openMatch(x); });
-    li.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target === li) openMatch(x); });
     const pic = el('div', 'pic'); fillPic(pic, x); li.appendChild(pic);
     const t = el('div', 't');
     t.appendChild(el('b', '', x.title));
@@ -1127,6 +1126,9 @@
     t.appendChild(s); li.appendChild(t);
     const sh = el('button', 'share'); sh.type = 'button'; sh.innerHTML = SHARE_SVG; sh.setAttribute('aria-label', x.title + 'の共有画像を作る');
     sh.addEventListener('click', function () { openShare(x); });
+    const op = el('button', 'open', '開く'); op.type = 'button'; op.setAttribute('aria-label', x.title + 'を開く');
+    op.addEventListener('click', function () { openMatch(x); });
+    li.appendChild(op);
     li.appendChild(sh);
     return li;
   }
@@ -1146,11 +1148,19 @@
         if (r.ok) { await restoreMatch(x, rec, MP4.urlFile(rec.file.url, rec.file.size, rec.file.name, rec.file.type)); return; }
       } catch (e) { /* 残っていない */ }
     }
-    state.reopen = { x: x, rec: rec };
-    show('stepSelect');
-    $('fileLabel').textContent = 'この試合の元の動画（' + fmt(x.duration || 0) + '）を選んでください';
-    pickVideo();
+    // 元の動画が無い。いきなり動画選びを開かず、わけを出して、ボタンを押したときだけ選んでもらう
+    $('reopenText').textContent = 'この試合の元の動画（' + fmt(x.duration || 0) + '）は、アプリの中に残っていません。同じ動画をもう一度選ぶと、解析し直さずに開けます。';
+    $('reopenPick').onclick = function () {
+      $('reopenSheet').hidden = true;
+      state.reopen = { x: x, rec: rec };
+      show('stepSelect');
+      $('fileLabel').textContent = 'この試合の元の動画（' + fmt(x.duration || 0) + '）を選んでください';
+      pickVideo();
+    };
+    $('reopenSheet').hidden = false;
   }
+  $('reopenClose').addEventListener('click', function () { $('reopenSheet').hidden = true; });
+  $('reopenSheet').addEventListener('click', function (e) { if (e.target === $('reopenSheet')) $('reopenSheet').hidden = true; });
   async function restoreMatch(x, rec, f) {
     state.reopen = null;
     startProgress('試合を開いています', false);
