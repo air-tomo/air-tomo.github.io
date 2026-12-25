@@ -905,7 +905,7 @@
       return Object.assign({}, from || { found: true }, { start: s.start, end: s.end, hits: n, on: true, detail: n + ' 打' });
     });
     // 作り直した区間で、もう一度サーブの打ち直しを見る（コートが分かっていれば横の実際の距離、分からなければ画面の割合で比べる）
-    Detect.netFaults(made.concat(m.keep), armsNow(), wide || lowCam(), courtRel()).forEach(function (c) {
+    Detect.netFaults(made.concat(m.keep), armsNow(), wide || lowCam(), courtRel(), P).forEach(function (c) {
       Object.assign(c, { fault: true, on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' });
     });
     // 置き換えた区間は一覧から消す。モデルが「プレーではない」とみた区間は、外して残す

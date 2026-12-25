@@ -2399,7 +2399,7 @@
     return out;
   }
   // 点から区間を作る。区間の切り替えには手間賃（turn）をかけ、始まり・終わりらしい所だけ安くする
-  const NET = { turn: 3.5, bias: 2.25, pre: 0.5, post: 0.75, head: -1.5, tail: -1.5, peak: -0.5, end: 0.5, start: 0.5, save: -1.5, wide: [0.25, 0.5] };
+  const NET = { turn: 3.5, bias: 2.25, pre: 0.5, post: 0.75, head: -1.5, tail: -1.5, peak: -0.5, end: 0.5, start: 0.5, save: -1.5, sure: 3.2, wide: [0.25, 0.5] };
   // wide: コートが分からない動画。始まりと終わりがぼやけるので、余白を少し広くとる
   function netSpans(P, dur, wide) {
     const n = P[0].length, back = new Uint8Array(2 * n), on = new Uint8Array(n), C = [];
@@ -2436,17 +2436,22 @@
     });
     const keep = clips.filter(function (c) {
       if (spans.some(function (s) { return Math.min(s.end, c.end) > Math.max(s.start, c.start); })) return false;
-      const i = Math.max(0, Math.floor(c.start / NET_STEP)), j = Math.max(i + 1, Math.floor(c.end / NET_STEP));
-      return Math.max.apply(null, Array.from(P[0].subarray(i, j))) > NET.save;
+      return netPeak(P, c) > NET.save;
     });
     return { spans: spans, keep: keep };
   }
+  function netPeak(P, c) {   // 区間の中でいちばん高い点
+    const i = Math.max(0, Math.floor(c.start / NET_STEP)), j = Math.max(i + 1, Math.floor(c.end / NET_STEP));
+    return Math.max.apply(null, Array.from(P[0].subarray(i, j)));
+  }
   /* モデルの区間のうち、1st サーブのフォルト。次のサーブが同じ所（同じ側）からなら打ち直しなので、前の短い区間はポイントではない。
+     ただし、モデルがラリーだと強く確信している区間（NET.sure 以上）は、立ち位置の読み違いとみて外さない
+     （調整用: 正しく外したフォルトは 2.7 以下、間違えて外した本物は 3.7 と 3.8）。
      arms は高い位置なら longServes を通したもの。返り値は spans のうちフォルトのもの */
-  function netFaults(spans, arms, low, court) {
+  function netFaults(spans, arms, low, court, P) {
     const tag = spans.map(function (s, i) { return { start: s.start, end: s.end, of: i }; });
     const r = low ? footFaults(tag, arms, true, court) : sideFaults(footFaults(tag, arms, false, court), arms, court);
-    return (r || []).filter(function (c) { return c.fault && c.of !== undefined; }).map(function (c) { return spans[c.of]; });
+    return (r || []).filter(function (c) { return c.fault && c.of !== undefined; }).map(function (c) { return spans[c.of]; }).filter(function (c) { return !P || netPeak(P, c) < NET.sure; });
   }
   function deadScores(clips, src, motion, M) {
     const K = M.dead;
