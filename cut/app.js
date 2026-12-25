@@ -590,6 +590,7 @@
     state.unit = r.unit;
     applyEmpty();
     applyPractice();
+    addMissed();
     applyDead();
     // 自動で出した区間を覚えておく（修正データの書き出しで、手で直した結果と並べる）
     state.auto = state.clips.map(function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2), c.on ? 1 : 0]; });
@@ -730,7 +731,7 @@
     // 相手の 1st サーブのフォルト: 次の区間でも同じ所でレシーブしている
     clips = Detect.sameSpotFaults(clips, armsNow(), nearNow().spots, state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), nearNow().move);
     // 1st サーブのフォルトが頭に付いた区間は、2nd サーブから始める
-    clips = Detect.fromSecondServe(clips, armsNow(), state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), Detect.detectHits(state.prep, 7, 0.3).times);
+    clips = Detect.fromSecondServe(clips, armsNow(), state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), Detect.detectHits(state.prep, 7, 0.3).times, state.fly);
     const list = Detect.showEnds(clips, sounds, state.arms, near ? 1 : 0.5, state.prep.duration);
     // カメラの近くでボールをつく音で終える。高い位置では音が遠く、得が無かったので使わない
     const cut = state.courtPx && !lowCam() ? list : Detect.cutAtTaps(list, Detect.detectHits(state.prep, 7, 0.3).times, sounds);
@@ -816,6 +817,23 @@
       }
       i = Math.max(j, i + 1);
     }
+  }
+
+  // 切り出しが丸ごと逃したポイントを足す（Detect.missedPoints）。元の映像の動きが要るので、ここで一覧に入れる
+  function addMissed() {
+    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || !state.motion || !state.motion.far) return;
+    const src = rallySrc();
+    if (!src) return;
+    const hits = src.hits, last = function (c) { return state.clips.filter(function (k) { return k.start <= c.start; }).pop(); };
+    const more = Detect.missedPoints(state.clips, Object.assign(src, { extra: extraNow() }), state.motion, RallyModel)
+      .filter(function (c) { const e = last(c), n = state.clips.filter(function (k) { return k.start > c.start; })[0]; return !(e && e.practice) && !(n && n.practice); })
+      .map(function (c) { return { start: c.start, end: c.end, on: true, found: true, hits: hits.filter(function (t) { return t >= c.start && t <= c.end; }).length }; });
+    if (!more.length) return;
+    const byStart = function (a, b) { return a.start - b.start; };
+    state.clips = state.clips.concat(more).sort(byStart);
+    state.count += more.length;
+    if (state.points) state.points = state.points.concat(more.map(function (c) { return { hits: c.hits, parts: [{ start: c.start, end: c.end, hits: c.hits }] }; }))
+      .sort(function (a, b) { return a.parts[0].start - b.parts[0].start; });
   }
 
   // ポイントが入っていなさそうな区間（歩き・ボール拾い・ボール出し）は外しておく（Detect.deadClips）。一覧には残るので戻せる。

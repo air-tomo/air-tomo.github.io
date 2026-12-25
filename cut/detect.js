@@ -1165,8 +1165,8 @@
   const SECOND_MIN = 3, SECOND_MAX = 12, SECOND_HITS = 5, SECOND_QUIET = 0.6, SECOND_FOOT = -0.02;
   // 1 本目のサーブが見えていて、同じ立ち位置（画面の幅の 5% 以内）からの打ち直しなら、足の高さの条件はゆるくてよい。
   // カメラが低いと、足の位置が少しずれるだけでコートの中に見える（自分たちの試合で、打ち直し 2 回が -0.09・-0.12 になった）
-  const SECOND_SAME = 0.05, SECOND_FOOT_SAME = -0.15, SECOND_APART = 0.05;
-  function fromSecondServe(clips, arms, court, hits) {
+  const SECOND_SAME = 0.05, SECOND_FOOT_SAME = -0.15, SECOND_APART = 0.05, SECOND_BALLS = 5;
+  function fromSecondServe(clips, arms, court, hits, fly) {
     if (!clips || !court || !arms) return clips;
     const gap = footGap(court), l = court[0], r = court[1], tall = Math.max(l[1], r[1]) - Math.min(court[2][1], court[3][1]);
     const foot = function (a) {
@@ -1183,6 +1183,8 @@
         if (a[0] < s + SECOND_MIN || a[0] > s + SECOND_MAX || a[0] > c.end - 1) return;
         const h = hits.filter(function (t) { return t >= s && t < a[0] - 0.2; });
         if (h.length > SECOND_HITS || (h.length && a[0] - h[h.length - 1] < SECOND_QUIET)) return;
+        // 間に球が何本も飛んでいれば、ラリーの途中で手を上げただけ（打ち直しは 3 本以下、切り過ぎた 1 件は 7 本）
+        if ((fly || []).filter(function (f) { return f[1] > s + 1 && f[0] < a[0] - 0.5; }).length >= SECOND_BALLS) return;
         // 1 本目のサーブが見えていて、立ち位置が違うなら打ち直しではない（ポイントの後に手を上げただけ）
         if (all.some(function (b) { return b !== a && b[0] > c.start - 1.5 && b[0] < c.start + 2.5 && b[0] < a[0] - 2 && gap(a, b) >= SECOND_APART; })) return;
         if (!hits.some(function (t) { return t > a[1] - 0.4 && t < a[1] + 1.2; }) &&
@@ -1995,9 +1997,14 @@
     return clips.map(function (c, i) { return !c.fault && p[i] < K.th; });
   }
   function walkScores(clips, src, motion, M) {
-    const K = M.walk, T = K.trees || (K.trees = growTrees(K)), A = deadInputs(clips, src, motion, M);
-    return clips.map(function (c, i) {
-      const x = A[i].concat(walkMoves(c, src)).map(function (q, j) { return q === q && q !== null ? q : K.med[j]; });
+    const A = deadInputs(clips, src, motion, M);
+    return treeVotes(M.walk, clips.map(function (c, i) { return A[i].concat(walkMoves(c, src)); }));
+  }
+  // 決定木の多数決（0〜1）。分からない値はふだんの値（med）とみなす
+  function treeVotes(K, X) {
+    const T = K.trees || (K.trees = growTrees(K));
+    return X.map(function (v) {
+      const x = v.map(function (q, j) { return q === q && q !== null ? q : K.med[j]; });
       return T.reduce(function (s, t) { while (t.length > 1) t = x[t[0]] <= t[1] ? t[2] : t[3]; return s + t[0]; }, 0) / T.length;
     });
   }
@@ -2044,6 +2051,79 @@
       H.length > 3 ? far(H[H.length - 1], H[0]) : null, w.length ? w[0] / top : null, w.length > 8 ? w[8] / top : null,
       P.filter(function (p) { return p[2] < 6.4; }).length / Math.max(1, L),
       B.length > 2 && H.length ? Math.hypot(med(B.map(X)) - med(H.map(X)), med(B.map(Y)) - med(H.map(Y))) : null];
+  }
+  /* 切り出しが丸ごと逃したポイントを拾う。1 秒ごとの点（rallyScores）が MISS.low を超えたのに区間にならなかった所を候補にし、
+     deadInputs・walkMoves の 47 個に、前後の区間との関係 19 個（missedNear）を足して、決定木の多数決（M.miss）で選ぶ。
+     一番効くのは構える側。ポイントごとに左右が替わるので、前後の区間が同じ側で候補だけ反対なら、間に 1 ポイントあったと分かる。
+     clips はフォルト扱いの区間も含めた一覧。足す区間 [{ start, end }] を返す */
+  const MISS = { low: -1, head: 1, tail: 2, len: 3 };
+  function missedSpans(clips, z) {
+    let R = [];
+    for (let i = 0; i < z.length;) {
+      if (!(z[i] > MISS.low)) { i++; continue; }
+      let j = i;
+      while (j < z.length && z[j] > MISS.low) j++;
+      R.push([i, j]); i = j;
+    }
+    clips.forEach(function (c) {
+      R = [].concat.apply([], R.map(function (s) {
+        if (Math.min(s[1], c.end) <= Math.max(s[0], c.start)) return [s];
+        return [[s[0], Math.min(s[1], c.start)], [Math.max(s[0], c.end), s[1]]].filter(function (x) { return x[1] - x[0] >= 1; });
+      }));
+    });
+    return R.map(function (r) { return { start: Math.max(0, r[0] - MISS.head), end: Math.max(r[0] + MISS.len, r[1] + MISS.tail) }; });
+  }
+  function missedNear(spans, clips, src, z) {
+    const back = netDistance(src.court), side = netDistance(src.court, true), K = clips.slice().sort(function (a, b) { return a.start - b.start; });
+    const P = src.spots.map(function (p) {
+      if (!p || !(p[2] > 0)) return null;
+      const y = back(p[0] * 9 / 16, p[1]), x = side(p[0] * 9 / 16, p[1]);
+      return isFinite(x) && isFinite(y) && y > 4 && y < 25 && Math.abs(x) < 12 ? [x, y] : null;
+    });
+    const mid = function (a) { a.sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+    // a〜b 秒の間で一番止まっている 1 秒の [横, 奥行き, 動いた量]
+    const still = function (a, b) {
+      let best = null, low = 9;
+      for (let k = Math.round(Math.max(0, a) * 2); k <= Math.round(b * 2); k++) {
+        const q = P.slice(k, k + 3);
+        if (q.length < 3 || !q[0] || !q[1] || !q[2]) continue;
+        const m = (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) / 2;
+        if (m < low) { low = m; best = [mid(q.map(function (p) { return p[0]; })), mid(q.map(function (p) { return p[1]; })), m]; }
+      }
+      return best;
+    };
+    // 同じ側なら正、反対側なら負（m）
+    const same = function (u, w) { return u && w ? (u[0] * w[0] > 0 ? 1 : -1) * Math.min(Math.abs(u[0]), Math.abs(w[0]), 3) : null; };
+    const top = function (a) { return a.length ? Math.max.apply(null, a) : null; };
+    return spans.map(function (c) {
+      const e = K.filter(function (k) { return k.start < c.start - 0.01 && k.end <= c.end; }).pop(), n = K.filter(function (k) { return k.start >= c.end - 1; })[0];
+      const a = still(c.start - 1.5, c.start + 2.5), p = e && still(e.start - 1, e.start + 3), q = n && still(n.start - 1, n.start + 3);
+      const arm = (src.arms || []).filter(function (r) { return r[0] > c.start - 1 && r[0] < c.end; });
+      const count = function (l) { return l.filter(function (t) { return t > c.start && t < c.end; }).length; };
+      return [e ? Math.min(60, c.start - e.end) : 60, n ? Math.min(60, n.start - c.end) : 60, same(p, a), same(a, q), same(p, q),
+        a ? a[2] : null, a ? a[1] : null, a ? Math.abs(a[0]) : null, p && a ? Math.abs(p[0] - a[0]) : null, q && a ? Math.abs(q[0] - a[0]) : null,
+        count(src.weak), courtFlights(src.fly, src.court).filter(function (f) { return f[1] > c.start && f[0] < c.end; }).length,
+        arm.length, arm.filter(function (r) { return r[2]; }).length, arm.length ? arm[0][0] - c.start : null,
+        top(z.slice(Math.max(0, Math.floor(c.start) - 4), Math.floor(c.start) + 1)), top(z.slice(Math.floor(c.start), Math.ceil(c.end))), count(src.hits), c.end - c.start];
+    });
+  }
+  // 候補と手がかり。使えない動画では空
+  function missedInputs(clips, src, motion, M) {
+    if (!M || !M.full || !src || !src.extra || !src.fly || !src.move || !src.spots || !src.court || !motion || !motion.far || !motion.steps.length || !(src.dur >= RALLY_MIN)) return { spans: [], x: [] };
+    const z = rallyScores(rallyInput(courtFlights(src.fly, src.court), src, M.full), M.full), spans = missedSpans(clips, z);
+    if (!spans.length) return { spans: [], x: [] };
+    const A = deadInputs(spans, src, motion, M), N = missedNear(spans, clips, src, z);
+    return { spans: spans, x: spans.map(function (c, i) { return A[i].concat(walkMoves(c, src), N[i]); }) };
+  }
+  function missedPoints(clips, src, motion, M) {
+    const K = M && M.miss;
+    if (!K || !src || fewBalls(src)) return [];
+    const I = missedInputs(clips, src, motion, M), p = treeVotes(K, I.x), L = clips.slice().sort(function (a, b) { return a.start - b.start; });
+    return I.spans.filter(function (_, i) { return p[i] >= K.th; }).map(function (c) {
+      // となりの区間には重ねない
+      const e = L.filter(function (k) { return k.start < c.start; }).pop(), n = L.filter(function (k) { return k.start >= c.start; })[0];
+      return { start: e ? Math.max(c.start, Math.min(e.end, c.end)) : c.start, end: Math.min(c.end, n ? n.start : src.dur) };
+    }).filter(function (c) { return c.end - c.start >= 1.5; });
   }
   function deadScores(clips, src, motion, M) {
     const K = M.dead;
@@ -2092,7 +2172,7 @@
     deadClips: deadClips, absentClips: absentClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    walkClips: walkClips, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

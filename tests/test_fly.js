@@ -331,6 +331,8 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   const f = [a(11, 0.92), a(18, 0.92)], h = [12, 19, 21, 23];
   const r = go(f, h, { serve: 12, core: [10, 30] });
   check('second serve: starts at the retry', r.start === 17 && r.end === 30 && r.hits === 3 && r.serve === 18 && !r.core, JSON.stringify(r));
+  { const B = (n) => Array.from({ length: n }, (_, i) => [12.2 + i * 0.8, 12.6 + i * 0.8]), G = (n) => D.fromSecondServe([{ start: 10, end: 30, hits: 9 }], f, ct, h, B(n))[0].start;
+    check('second serve: balls flying in between mean the rally goes on', G(6) === 10 && G(3) === 17, G(6) + ' ' + G(3)); }
   check('second serve: no court, no change', go(f, h, {}, null).start === 10, '');
   check('second serve: feet inside the court is a rally shot', go([a(11, 0.92), a(18, 0.7)], h).start === 10, '');
   check('second serve: long rally before it is kept', go(f, [12, 13, 14, 15, 16, 17, 19]).start === 10, '');
@@ -435,6 +437,18 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
     const p = D.walkScores(c, Object.assign({}, base, { spots: walk }), mo, RM), w = D.walkClips(c, Object.assign({}, base, { spots: walk }), mo, RM);
     check('walk trees decode and a rally scores higher than walking', W.trees.length === 400 && p.every((x) => x > 0 && x < 1) && p[0] > p[1] && !w[0] && w[2] === false, p.map((x) => x.toFixed(2)).join(' '));
     check('walk rule follows the threshold', w[1] === (p[1] < W.th), p[1].toFixed(2) + ' / ' + W.th);
+    { // 丸ごと逃したポイントを拾う（missedPoints）
+      const side = at((t) => [(t < 60 || t >= 100 ? 0.75 : 0.25) * 16 / 9, 0.9, 0.2]), E = [{ start: 60, end: 68 }, { start: 90, end: 98 }], src2 = Object.assign({}, base, { spots: side });
+      const I = D.missedInputs(E, src2, mo, RM), i = I.spans.findIndex((q) => q.start < 21 && q.end > 30), K = RM.miss, th = K.th;
+      check('missed points: a stretch with a rally score but no clip is a candidate, with 66 clues', i >= 0 && I.x[i].length === 66 && K.med.length === 66, JSON.stringify(I.spans));
+      check('missed points: the receiving side before and after is measured', I.x[i][47 + 3] < 0 && I.x[i][47 + 2] === null, String(I.x[i].slice(47, 52)));
+      K.th = 0; const got = D.missedPoints(E, src2, mo, RM); K.th = 1.1; const none = D.missedPoints(E, src2, mo, RM); K.th = th;
+      check('missed points: found points never overlap other clips and follow the threshold', got.length > 0 && none.length === 0 && got.every((q) => q.end - q.start >= 1.5 && E.every((e) => q.end <= e.start || q.start >= e.end)), JSON.stringify(got));
+      check('missed points: a stretch already in a clip or marked as a fault is not added again', !D.missedInputs([{ start: 15, end: 40, fault: true }], src2, mo, RM).spans.some((q) => q.start < 30 && q.end > 24), '');
+      check('missed points: without the far motion, the body or the balls nothing is added', !D.missedPoints(E, src2, { steps: mo.steps }, RM).length && !D.missedPoints(E, Object.assign({}, src2, { extra: null }), mo, RM).length && !D.missedPoints(E, Object.assign({}, src2, { fly: [] }), mo, RM).length, '');
+      const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
+      check('app adds missed points before dropping empty ones', /applyPractice\(\);\s+addMissed\(\);\s+applyDead\(\);/.test(app), 'cut/app.js');
+    }
     const off = (o, m) => !D.walkClips(c, Object.assign({}, base, { spots: walk }, o), m || mo, RM).some(Boolean);
     check('walk rule stays off: eye level, few balls, no positions, no far motion', off({ near: true }) && off({ fly: [] }) && off({ spots: null }) && off({}, { steps: mo.steps }), 'ok');
   }
