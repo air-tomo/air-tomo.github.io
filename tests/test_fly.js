@@ -394,6 +394,7 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('nobody on the near side: that clip is dropped', go(at([48, 60], null)) === '00100', go(at([48, 60], null)));
   check('player walking on the next court counts as nobody', go(at([48, 60], [1.75, 0.5, 0.2])) === '00100', go(at([48, 60], [1.75, 0.5, 0.2])));
   check('player comes back after 4 s and rallies: kept when seen most of the time', go(at([50, 52], null)) === '00000', go(at([50, 52], null)));
+  check('clip starts with the player inside the service box (picking up a ball): dropped', go(at([50, 54], [0.9, 0.36, 0.2])) === '00100' && go(at([52.5, 54], [0.9, 0.36, 0.2])) === '00000', go(at([50, 54], [0.9, 0.36, 0.2])));
   check('eye-level camera, or player rarely seen: nothing is dropped', go(at([48, 60], null), true) === '00000' && go(at([0, 80], null)) === '00000', 'ok');
 }
 { // ポイントが入っていない区間（奥の選手のあたりの動きも見る）
