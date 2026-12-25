@@ -2290,7 +2290,9 @@
   const NET_STEP = 0.5, NET_MISS = [6, 12, 15, 16, 19, 22, 23];
   function netInputs(src, body, prep, motion) {
     const n = Math.floor(src.dur / NET_STEP), fps = src.wspFps || 8, F = courtFlights(src.fly, src.court), wsp = src.wsp || [];
-    const back = netDistance(src.court), side = netDistance(src.court, true);
+    // コートが分からない動画（motion も無い）は、コートを使う手がかりを「分からない」にする
+    const none = function () { return NaN; }, back = src.court ? netDistance(src.court) : none, side = src.court ? netDistance(src.court, true) : none;
+    if (!motion) motion = { steps: [], far: [[], []] };
     const high = function (a) { const s = Float32Array.from(a).sort(); return s[Math.floor(s.length * 0.97)] || 1; };
     const box = function (l, at) { const o = Array.from({ length: n }, function () { return []; }); l.forEach(function (x) { const k = Math.floor(at(x) / NET_STEP); if (k >= 0 && k < n) o[k].push(x); }); return o; };
     const self = function (x) { return x; }, first = function (x) { return x[0]; };
@@ -2378,12 +2380,15 @@
     const o = mix(net.ow, net.ob, h, 3, C);
     return [0, 1, 2].map(function (c) { return o.subarray(c * T, (c + 1) * T); });
   }
+  // コートが分からない動画・球がほとんど見えない動画でも使える（学習のときに、その手がかりを消した例を半分ほど混ぜてある）
+  function netBlind(src) { return courtFlights(src.fly, src.court).length < src.dur / 60 * BALLS_MIN; }
   function canNet(src, body, motion, N) {
-    return !!(N && src && src.court && src.extra && src.fly && src.move && src.spots && src.wsp && body && body.length && motion && motion.far && motion.steps.length && src.dur >= RALLY_MIN && !fewBalls(src));
+    return !!(N && src && src.extra && src.move && src.spots && src.wsp && body && body.length && src.dur >= RALLY_MIN && (!src.court || (motion && motion.far && motion.steps.length)));
   }
   function netScores(src, body, prep, motion, N) {
-    const X = netInputs(src, body, prep, motion), T = X.length, D = X[0].length, x = new Float32Array(N.inputs * T);
-    const h = src.height, kind = !(h > 0) ? 0 : h < 1.5 ? 1 : h < 2.7 ? 2 : 3;
+    const X = netInputs(src, body, prep, src.court ? motion : null), T = X.length, D = X[0].length, x = new Float32Array(N.inputs * T);
+    if (netBlind(src)) X.forEach(function (r) { for (let i = 4; i < 11; i++) r[i] = null; });
+    const h = src.court ? src.height : 0, kind = !(h > 0) ? 0 : h < 1.5 ? 1 : h < 2.7 ? 2 : 3;
     X.forEach(function (r, t) {
       r.forEach(function (v, i) { if (v !== null && v === v) x[i * T + t] = Math.max(-4, Math.min(4, (v - N.mu[i]) / N.sd[i])); });
       NET_MISS.forEach(function (i, k) { if (r[i] === null || r[i] !== r[i]) x[(D + k) * T + t] = 1; });
@@ -2394,8 +2399,9 @@
     return out;
   }
   // 点から区間を作る。区間の切り替えには手間賃（turn）をかけ、始まり・終わりらしい所だけ安くする
-  const NET = { turn: 3.5, bias: 2.25, pre: 0.5, post: 0.75, head: -1.5, tail: -1.5, peak: -0.5, end: 0.5, start: 0.5, save: -1.5 };
-  function netSpans(P, dur) {
+  const NET = { turn: 3.5, bias: 2.25, pre: 0.5, post: 0.75, head: -1.5, tail: -1.5, peak: -0.5, end: 0.5, start: 0.5, save: -1.5, wide: [0.25, 0.5] };
+  // wide: コートが分からない動画。始まりと終わりがぼやけるので、余白を少し広くとる
+  function netSpans(P, dur, wide) {
     const n = P[0].length, back = new Uint8Array(2 * n), on = new Uint8Array(n), C = [];
     let a = 0, b = 0;
     for (let t = 0; t < n; t++) {
@@ -2414,7 +2420,7 @@
         let s = i, e = j - 1;
         while (P[0][s] <= Math.min(NET.head, m - 0.3)) s++;
         while (P[0][e] <= Math.min(NET.tail, m - 0.3)) e--;
-        C.push({ start: s * NET_STEP - NET.pre, end: (e + 1) * NET_STEP + NET.post });
+        C.push({ start: s * NET_STEP - NET.pre - (wide ? NET.wide[0] : 0), end: (e + 1) * NET_STEP + NET.post + (wide ? NET.wide[1] : 0) });
       }
       i = j;
     }
@@ -2423,9 +2429,9 @@
   }
   /* 今までの方法で残した区間 clips と合わせる。モデルの区間を使い、今までの方法だけが見つけた区間は、点が低すぎなければ残す。
      返り値: { spans: 残す区間, keep: clips のうちそのまま残すもの } */
-  function netMerge(clips, P, dur, faults) {
+  function netMerge(clips, P, dur, faults, wide) {
     // 1st サーブのフォルトと見分けた区間が半分以上を占めるものは使わない（調整用で余計な区間 38→23、正しく切れた数 409→408）
-    const spans = netSpans(P, dur).filter(function (s) {
+    const spans = netSpans(P, dur, wide).filter(function (s) {
       return (faults || []).reduce(function (t, f) { return t + Math.max(0, Math.min(f.end, s.end) - Math.max(f.start, s.start)); }, 0) < 0.5 * (s.end - s.start);
     });
     const keep = clips.filter(function (c) {

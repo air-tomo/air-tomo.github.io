@@ -1,7 +1,7 @@
-# 重みの書き出し（unet.py の z1〜z6）
+# 重みの書き出し（unet.py の s1〜s6）
 import sys,json,numpy as np,torch
 sys.argv=['x','1','tmp','ch=32'];src=open('rally_net.py').read().split("def fit(")[0];exec(src)
-NM=['z1','z2','z3','z4','z5','z6'];code=[];rng=[];ch_=lambda c:chr(c+35 if c<57 else c+36)
+NM=['s1','s2','s3','s4','s5','s6'];code=[];rng=[];ch_=lambda c:chr(c+35 if c<57 else c+36)
 for n in NM:
     d=torch.load(S+n+'.pt');o=['i.weight','i.bias'];
     for k in range(5):o+=['b.%d.%s'%(k,x) for x in('a.weight','a.bias','n.weight','n.bias','b.weight','b.bias')]

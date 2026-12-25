@@ -711,6 +711,12 @@
       fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: armsNow(), move: nearNow().move, spots: nearNow().spots, wsp: nearNow().wsp, wspFps: state.wspFps || 8, dur: state.prep.duration,
       hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times };
   }
+  // コートの白線が見つからない動画で、前後の流れを見るモデル（applyNet）に渡す手がかり
+  function plainSrc() {
+    if (!state.arms || !state.fly || !state.move || !state.body) return null;
+    return { extra: extraNow(), fly: state.fly, court: null, arms: state.arms, move: state.move, spots: state.spots, wsp: state.wsp, wspFps: state.wspFps || 8, dur: state.prep.duration,
+      hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times };
+  }
   function rallySwitch(clips) {
     const src = rallySrc();
     return src && Detect.rallyClips(clips, src, RallyModel);
@@ -881,24 +887,25 @@
   }
   /* 切り出しの仕上げ。モデルの区間に置き換え、今までの方法だけが見つけた区間は、点が低すぎなければ残す（Detect.netMerge）。
      外した区間は一覧に残るので戻せる。テスト専用の公開試合（iPhone の値 21 本・180 ポイント）で
-     正しく切れた数 161→168、余計な区間 20→13、割れたポイント 3→0、いらない場面は 3 割減った */
+     正しく切れた数 161→167、丸ごと見逃し 13→8、余計な区間 20→7、割れたポイント 3→0、いらない場面は 3 割減った */
   function applyNet() {
-    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || !state.motion || !state.motion.far || typeof RallyNet === 'undefined') return;
-    const src = rallySrc(), P = src && netNow(src);
+    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || typeof RallyNet === 'undefined') return;
+    // コートの白線が見つからない動画は、コートを使わない手がかりだけで見る
+    const wide = !state.courtPx, src = wide ? plainSrc() : state.motion && state.motion.far && rallySrc(), P = src && netNow(src);
     if (!P) return;
     const old = state.clips, real = old.filter(function (c) { return !c.fault && !c.practice; }), live = real.filter(function (c) { return c.on; });
     const lap = function (a, b) { return Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start)); };
     const most = function (list, s) { return list.reduce(function (m, c) { return lap(c, s) > (m ? lap(m, s) : 0) ? c : m; }, null); };
     const next = function (s) { return [old.filter(function (c) { return c.start <= s.start; }).pop(), old.filter(function (c) { return c.start > s.start; })[0]]; };
-    const m = Detect.netMerge(live, P, state.prep.duration, old.filter(function (c) { return c.fault; }));
+    const m = Detect.netMerge(live, P, state.prep.duration, wide ? [] : old.filter(function (c) { return c.fault; }), wide);
     const made = m.spans.filter(function (s) {   // 練習と見分けた所には足さない
       return most(live, s) || !next(s).some(function (c) { return c && c.practice; });
     }).map(function (s) {
       const from = most(live, s), n = src.hits.filter(function (t) { return t >= s.start && t <= s.end; }).length;
       return Object.assign({}, from || { found: true }, { start: s.start, end: s.end, hits: n, on: true, detail: n + ' 打' });
     });
-    // 作り直した区間で、もう一度サーブの打ち直しを見る（テスト専用の公開試合で余計な区間 13→11、正しく切れた数は同じ）
-    Detect.netFaults(made.concat(m.keep), armsNow(), lowCam(), courtRel()).forEach(function (c) {
+    // 作り直した区間で、もう一度サーブの打ち直しを見る（コートが分かっていれば横の実際の距離、分からなければ画面の割合で比べる）
+    Detect.netFaults(made.concat(m.keep), armsNow(), wide || lowCam(), courtRel()).forEach(function (c) {
       Object.assign(c, { fault: true, on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' });
     });
     // 置き換えた区間は一覧から消す。モデルが「プレーではない」とみた区間は、外して残す

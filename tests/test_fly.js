@@ -430,16 +430,21 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
     check('net: 38 clues every half second, one column per weight', X.length === 2 * n && X.every((x) => x.length === 38) && N.inputs === 38 + 7 + 4 && N.mu.length === 38 && N.sd.length === 38, X.length + ' x ' + X[0].length);
     const P = D.netScores(src, body, prep, m2, N);
     check('net: the packed weights give finite scores for every step', P.length === 3 && P.every((p) => p.length === 2 * n && p.every(isFinite)) && N.code.length === N.range.length * (32 * 49 + 32 + 5 * (64 * 32 * 5 + 64 + 64 + 32 * 32 + 32) + 99), N.code.length + ' 個');
-    check('net: not used without the balls, the body or the far motion', D.canNet(src, body, m2, N) && !D.canNet(Object.assign({}, src, { fly: [] }), body, m2, N) && !D.canNet(src, null, m2, N) && !D.canNet(src, body, { steps: mo.steps }, N) && !D.canNet(Object.assign({}, src, { court: null }), body, m2, N), '');
+    check('net: not used without the body or, on a known court, the far motion', D.canNet(src, body, m2, N) && !D.canNet(src, null, m2, N) && !D.canNet(src, body, { steps: mo.steps }, N) && !D.canNet(src, body, null, N), '');
+    { // コートの白線が見つからない・球がほとんど見えない動画でも使える
+      const nc = Object.assign({}, src, { court: null }), nb = Object.assign({}, src, { fly: [] }), Y = D.netInputs(nc, body, prep, null), Q = D.netScores(nc, body, prep, null, N), Z = D.netScores(nb, body, prep, m2, N);
+      check('net: without a court the court clues are unknown and the scores are still finite', D.canNet(nc, body, null, N) && Y.every((x) => x.length === 38 && [12, 13, 23, 24, 25, 26].every((i) => x[i] === null)) && Q.every((p) => p.length === 2 * n && p.every(isFinite)), '');
+      check('net: works when almost no ball is seen', D.canNet(nb, body, m2, N) && Z.every((p) => p.every(isFinite)) && Math.abs(Z[0][50] - P[0][50]) > 1e-6, '');
+    }
     const p = new Float64Array(2 * n).fill(-5), z = new Float64Array(2 * n).fill(-6); for (let i = 40; i < 56; i++) p[i] = 4; for (let i = 120; i < 130; i++) p[i] = 3; p[300] = -1.2;
     const S = D.netSpans([p, z, z], n);
     check('net: scores become clips with a little room', S.length === 2 && Math.abs(S[0].start - 19.5) < 0.6 && Math.abs(S[0].end - 28.75) < 0.6, JSON.stringify(S));
     const old = [{ start: 22, end: 27 }, { start: 148, end: 153 }, { start: 170, end: 175 }], M = D.netMerge(old, [p, z, z], n, [{ start: 59, end: 66 }]);
     { // アプリの applyNet をそのまま動かす
       const code = app.slice(app.indexOf('  function applyNet() {'), app.indexOf('  // ポイントが入っていなさそうな区間（歩き'));
-      const run = function (clips, arms) {
-        const state = { mode: 'tennis', motion: mo, prep: { duration: n }, clips: clips, points: [], count: 0 };
-        new Function('state', 'rallySrc', 'netNow', 'RallyNet', 'Detect', 'armsNow', 'lowCam', 'courtRel', code + '\napplyNet();')(state, () => ({ hits: [21, 23, 150] }), () => [p, z, z], N, D, () => arms || [], () => true, () => null);
+      const run = function (clips, arms, noCourt) {
+        const state = { mode: 'tennis', courtPx: noCourt ? null : [[0, 1]], motion: noCourt ? null : mo, prep: { duration: n }, clips: clips, points: [], count: 0 };
+        new Function('state', 'rallySrc', 'netNow', 'RallyNet', 'Detect', 'armsNow', 'lowCam', 'courtRel', 'plainSrc', code + '\napplyNet();')(state, () => ({ hits: [21, 23, 150] }), () => [p, z, z], N, D, () => arms || [], () => true, () => null, () => ({ hits: [21, 23, 150] }));
         return state;
       };
       const C = (a, b, o) => Object.assign({ start: a, end: b, on: true, hits: 1, label: 'ポイント 1', detail: '1 打' }, o);
@@ -448,6 +453,10 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       { // 作り直した区間のあと、同じ所からもう一度サーブ → 1st サーブのフォルト
         const sv = (t, x) => [t, t + 0.8, true, x, 0.9], f = run([], [sv(58, 0.4), sv(61, 0.4), sv(74, 0.4), sv(100, 0.6)]), g = run([], [sv(61, 0.4), sv(74, 0.6), sv(100, 0.4)]);
         check('app: a remade clip followed by a serve from the same spot is a first-serve fault', f.clips.length === 2 && f.clips[1].fault && !f.clips[1].on && f.count === 1 && g.count === 2, JSON.stringify(f.clips) + ' / ' + g.count);
+      }
+      { // コートなし: 余白を少し広く、フォルトの印は使わない
+        const w = run([C(59, 66, { on: false, fault: true }), C(148, 153)], [], true);
+        check('app: without a court the net is used with a little more room', w.count === 3 && Math.abs(w.clips[0].start - 19.25) < 0.01 && Math.abs(w.clips[0].end - 29.25) < 0.01 && w.clips[1].on && !w.clips[1].fault, JSON.stringify(w.clips.map((c) => [c.start, c.end, c.on])));
       }
       const q = run([C(22, 27), C(50, 58, { on: false, practice: true }), C(148, 153)]);
       check('app: nothing is added next to practice', q.clips.filter((c) => c.on).length === 2, JSON.stringify(q.clips.map((c) => [c.start, c.end, c.on])));
