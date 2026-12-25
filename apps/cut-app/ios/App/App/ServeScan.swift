@@ -127,7 +127,7 @@ final class ServeScan {
         let req = VNDetectHumanRectanglesRequest()
         req.upperBodyOnly = false
         do { try VNImageRequestHandler(ciImage: im, options: [:]).perform([req]) } catch { how.append(0); return nil }
-        let box = (req.results ?? []).filter { $0.confidence >= 0.4 }.map { $0.boundingBox }.filter { 1 - $0.minY > 0.46 && $0.height > 0.055 }.max { $0.height < $1.height }
+        let box = (req.results ?? []).filter { $0.confidence >= 0.4 }.map { $0.boundingBox }.filter { $0.height > 0.055 && (1 - $0.minY > 0.46 || $0.height > 0.22) }.max { $0.height < $1.height }
         guard let b = box else { how.append(0); return nil }
         let bh = Double(b.height), w = max(1.6 * bh / aspect, Double(b.width) * 1.6)
         if let (h, r) = zoom(im, CGRect(x: Double(b.midX) - w / 2, y: Double(b.minY) - 0.2 * bh, width: w, height: 1.7 * bh)), let g = ServeScan.nearPlayer(h, in: r, t: t, aspect: aspect, near: nil) { how.append(3); return g }
@@ -149,6 +149,7 @@ final class ServeScan {
     }
 
     /// 画面下側（足が画面の 46% より下）にいる一番大きい人の、手首・頭・足。
+    /// 1.5 m より低いカメラでは、手前の選手の足が 46% より上に来ることがある（足元が金網やネットで隠れたときも）。背が画面の 2 割を超える人は奥の選手ではないので、足の位置によらず入れる
     /// r は h の画像が画面のどこか（Vision の座標）。near があれば、その選手の近くにいる同じくらいの大きさの人だけ
     static func nearPlayer(_ h: VNImageRequestHandler, in r: CGRect, t: Double, aspect: Double, near: Frame?) -> Frame? {
         let req = VNDetectHumanBodyPoseRequest()
@@ -166,7 +167,7 @@ final class ServeScan {
                 return Double(r.minX + p.location.x * r.width)
             }
             let ys = pts.values.filter { $0.confidence >= 0.3 }.map { 1 - Double(r.minY + $0.location.y * r.height) }
-            guard let top = ys.min(), let bottom = ys.max(), bottom > 0.46 else { continue }
+            guard let top = ys.min(), let bottom = ys.max(), bottom > 0.46 || bottom - top > 0.2 else { continue }
             let height = bottom - top
             guard height > 0.05 else { continue }
             let xs = pts.values.filter { $0.confidence >= 0.3 }.map { Double(r.minX + $0.location.x * r.width) }
