@@ -1132,7 +1132,7 @@
   const SECOND_MIN = 3, SECOND_MAX = 12, SECOND_HITS = 5, SECOND_QUIET = 0.6, SECOND_FOOT = -0.02;
   // 1 本目のサーブが見えていて、同じ立ち位置（画面の幅の 5% 以内）からの打ち直しなら、足の高さの条件はゆるくてよい。
   // カメラが低いと、足の位置が少しずれるだけでコートの中に見える（自分たちの試合で、打ち直し 2 回が -0.09・-0.12 になった）
-  const SECOND_SAME = 0.05, SECOND_FOOT_SAME = -0.15;
+  const SECOND_SAME = 0.05, SECOND_FOOT_SAME = -0.15, SECOND_APART = 0.08;
   function fromSecondServe(clips, arms, court, hits) {
     if (!clips || !court || !arms) return clips;
     const l = court[0], r = court[1], tall = Math.max(l[1], r[1]) - Math.min(court[2][1], court[3][1]);
@@ -1150,6 +1150,8 @@
         if (a[0] < s + SECOND_MIN || a[0] > s + SECOND_MAX || a[0] > c.end - 1) return;
         const h = hits.filter(function (t) { return t >= s && t < a[0] - 0.2; });
         if (h.length > SECOND_HITS || (h.length && a[0] - h[h.length - 1] < SECOND_QUIET)) return;
+        // 1 本目のサーブが見えていて、立ち位置が違うなら打ち直しではない（ポイントの後に手を上げただけ）
+        if (all.some(function (b) { return b !== a && b[0] > c.start - 1.5 && b[0] < c.start + 2.5 && b[0] < a[0] - 2 && Math.abs(a[3] - b[3]) >= SECOND_APART; })) return;
         if (!hits.some(function (t) { return t > a[1] - 0.4 && t < a[1] + 1.2; }) &&
           !all.some(function (b) { return b !== a && b[0] > c.start - 1.5 && b[0] < c.start + 2.5 && b[0] < a[0] - 2; })) return;
         s = a[0] - 1; moved = true;
@@ -1743,13 +1745,20 @@
     });
   }
 
+  /* 相手の 1st サーブのフォルトが頭に付いた区間: 「ラリー中らしさ」が一度上がって AGAIN_LOW 以下まで下がり、8 秒以内に前の山より AGAIN_UP 以上高く上がる。
+     その谷から始める。サーブの打ち直しには 5 秒はかかるので、それより手前の谷は見ない（本物のサーブの頭を削った）。
+     調整用（得点表示つきの公開試合 4 本を含む）で、2.7m 以上の前が 4 秒より長い区間 12 → 8 本、正しく切れた数は同じ */
+  const AGAIN_MIN = 5, AGAIN_MAX = 13, AGAIN_LOW = -0.2, AGAIN_UP = 1;
+  /* 高い位置で、いつもの方法が選んだ区間はラリーの途中で終わることがある（モデルの区間に切り替わらなかった動画）。
+     調整用の 2.7m 以上 120 ポイントで、正しく切れた数 109 → 112・途中で切れる 7 → 4。1.5〜2.5 のどれでも同じ */
+  const STILL_ON = 2;
   // 区間の前後の、ラリー中らしくない所を削る。体の形と音の強さの手がかり（src.extra）がある動画だけ
   // 高さ 1.5 m 未満（src.near）では、本物の端まで削れることがあるので使わない
   // 低い位置は点数 0 未満を削って前後 1 秒残す。高い位置は -0.5 未満を削って 2 秒残す（きつくすると本物のポイントが欠けた）
   // 見つけたサーブ（c.serve）は残す
   function trimIdle(clips, src, M) {
     if (!M || !M.full || !src || src.near || !src.extra || !src.fly || !src.move || !src.court) return clips;
-    const F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full);
+    const F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full), z0 = src.low || !M.w ? null : rallyScores(rallyInput(F, src, M), M);
     const th = src.low ? 0 : -0.5, pad = src.low ? 1 : 2;
     return clips.map(function (c) {
       if (c.fault) return c;
@@ -1760,8 +1769,25 @@
       if (p > q) return c;
       let s = Math.max(c.start, p - pad);
       if (c.serve !== undefined && c.serve >= c.start) s = Math.min(s, Math.max(c.start, c.serve - 1));
-      const e = Math.min(c.end, q + 1 + pad);
-      return e - s >= 3 && (s > c.start || e < c.end) ? Object.assign({}, c, { start: s, end: e }) : c;
+      let e = Math.min(c.end, q + 1 + pad);
+      // 頭に付いた 1st サーブのフォルト: 谷の後から始める
+      let again = -1;
+      for (let t = p + AGAIN_MIN; t <= Math.min(p + AGAIN_MAX, q - 2); t++) {
+        const pre = Math.max.apply(null, z.slice(p, t)), post = Math.max.apply(null, z.slice(t + 1, Math.min(q, t + 8) + 1));
+        if (z[t] <= AGAIN_LOW && post - z[t] >= 2 && post >= pre + AGAIN_UP) again = t;
+      }
+      if (again >= 0) s = Math.max(s, again + 1);
+      // 高い位置: 2 つのモデルがどちらもラリー中と見ている間は終えない
+      if (z0) {
+        const next = Math.min.apply(null, clips.map(function (d) { return d.start > c.start ? d.start - 1 : Infinity; }));
+        let k = Math.ceil(e) - 1;
+        while (k + 1 < z.length && Math.min(z[k + 1], z0[k + 1]) >= STILL_ON) k++;
+        if (k > e) e = Math.max(e, Math.min(next, src.dur, k + 1));
+      }
+      if (e - s < 3 || (s === c.start && e === c.end)) return c;
+      const o = Object.assign({}, c, { start: s, end: e });
+      if (again >= 0) { delete o.serve; delete o.core; }
+      return o;
     });
   }
 

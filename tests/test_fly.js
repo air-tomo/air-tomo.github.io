@@ -145,6 +145,20 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
     const go = (low, c, e) => D.trimIdle([c], Object.assign({}, rsrc, { low: low, extra: e === undefined ? ex2 : e }), M1)[0];
     const L = go(true, { start: 92, end: 120 }), H = go(false, { start: 92, end: 120 }), V = go(true, { start: 92, end: 120, serve: 95 }), N = go(true, { start: 92, end: 120 }, null), F = go(true, { start: 92, end: 120, fault: true }), E = go(true, { start: 200, end: 210 });
     check('idle seconds around a point are cut, the serve is kept, nothing without the extra values', L.start === 99 && L.end === 111 && H.start === 98 && H.end === 112 && V.start === 94 && N.start === 92 && N.end === 120 && F.end === 120 && E.start === 200 && E.end === 210, [L, H, V].map((c) => c.start + '-' + c.end).join(' '));
+    { // 頭に付いた 1st サーブのフォルトを谷で切り離す。高い位置は、2 つのモデルが続いていると見ている間は終えない
+      const lev = (o) => Array.from({ length: 600 }, (v, i) => Array(9).fill(0).map((q, j) => j === 0 ? (o[i] === undefined ? 0 : o[i]) : 0));
+      const base = (b) => Object.assign({ w0: b, bias: 0, sw: 1.5, k: 11, shift: [], w: Array(11).fill(0), mu: Array(11).fill(0), sd: Array(11).fill(1) }, M1);
+      const at = (o, c, low, b, more) => D.trimIdle([c].concat(more || []), Object.assign({}, rsrc, { low: !!low, extra: lev(o) }), base(b === undefined ? 3 : b))[0];
+      const two = (gap) => { const o = {}; o[100] = o[101] = 1; for (let t = 102 + gap; t < 110 + gap; t++) o[t] = 2; return o; };
+      const c = { start: 99, end: 119, serve: 100, core: [100, 119] };
+      const A = at(two(6), c, true), B = at(two(6), c), near2 = at(two(2), c, true), same2 = at({ 100: 2, 101: 2, 108: 2, 109: 2, 110: 2 }, c, true);
+      check('a first serve at the head is cut off at the dip', A.start === 108 && B.start === 108 && A.serve === undefined && !A.core && c.serve === 100, A.start + ' ' + B.start);
+      check('a dip right after the serve or an equal second peak is kept', near2.start === 99 && same2.start === 99, near2.start + ' ' + same2.start);
+      const on = {}; for (let t = 100; t < 120; t++) on[t] = 2;
+      const s = { start: 100, end: 110 };
+      check('high camera: a clip does not end while both models see play', at(on, s).end === 120 && at(on, s, true).end === 110 && at(on, s, false, -1).end === 110 && at(on, s, false, 3, [{ start: 116, end: 125 }]).end === 115 && at(on, Object.assign({ fault: true }, s)).end === 110,
+        [at(on, s).end, at(on, s, true).end, at(on, s, false, -1).end, at(on, s, false, 3, [{ start: 116, end: 125 }]).end].join(' '));
+    }
     { // 点数が 0 の少し上に残り続ける後ろを切る。2 つのモデルの両方が下がった時だけ
       const flat = (z0) => ({ w0: z0, bias: 0, sw: 1.5, k: 11, shift: [], w: Array(11).fill(0), mu: Array(11).fill(0), sd: Array(11).fill(1) });
       const full = { w0: 0.5, bias: 0, sw: 1.5, k: 20, shift: [], w: w.map((v, i) => i === 11 ? 5 : 0), mu: Array(20).fill(0), sd: Array(20).fill(1) };
@@ -279,6 +293,7 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   // カメラが低いと足がコートの中に見える（ここでは -0.1）。1 本目と同じ立ち位置なら打ち直し、違う位置なら使わない
   check('second serve: low camera, same spot as the first serve', go([a(11, 0.85, 0.4), a(18, 0.85, 0.42)], h).start === 17, '');
   check('second serve: low camera, another spot is kept', go([a(11, 0.85, 0.4), a(18, 0.85, 0.6)], h).start === 10, '');
+  check('second serve: arms up at another spot after the first serve is not a retry', go([a(11, 0.92, 0.43), a(18, 0.92, 0.55)], h).start === 10 && go([a(11, 0.92, 0.43), a(18, 0.92, 0.47)], h).start === 17, '');
   check('second serve: faults are left alone', go(f, h, { fault: true }).start === 10, '');
   const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
   check('app starts clips at the second serve', /clips = Detect\.fromSecondServe\(clips, armsNow\(\)/.test(app), 'cut/app.js');
