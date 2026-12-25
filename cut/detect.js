@@ -2432,7 +2432,7 @@
   function netMerge(clips, P, dur, faults, wide) {
     // 1st サーブのフォルトと見分けた区間が半分以上を占めるものは使わない（調整用で余計な区間 38→23、正しく切れた数 409→408）
     const spans = netSpans(P, dur, wide).filter(function (s) {
-      return (faults || []).reduce(function (t, f) { return t + Math.max(0, Math.min(f.end, s.end) - Math.max(f.start, s.start)); }, 0) < 0.5 * (s.end - s.start);
+      return netPeak(P, s) >= NET.sure || (faults || []).reduce(function (t, f) { return t + Math.max(0, Math.min(f.end, s.end) - Math.max(f.start, s.start)); }, 0) < 0.5 * (s.end - s.start);
     });
     const keep = clips.filter(function (c) {
       if (spans.some(function (s) { return Math.min(s.end, c.end) > Math.max(s.start, c.start); })) return false;

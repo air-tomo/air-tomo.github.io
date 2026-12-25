@@ -440,6 +440,10 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
     const S = D.netSpans([p, z, z], n);
     check('net: scores become clips with a little room', S.length === 2 && Math.abs(S[0].start - 19.5) < 0.6 && Math.abs(S[0].end - 28.75) < 0.6, JSON.stringify(S));
     const old = [{ start: 22, end: 27 }, { start: 148, end: 153 }, { start: 170, end: 175 }], M = D.netMerge(old, [p, z, z], n, [{ start: 59, end: 66 }]);
+    { // 前の段階でフォルトとされた所でも、モデルが強く確信していれば残す
+      const w = Float64Array.from(p, (x, i) => i >= 118 && i <= 132 && x > 0 ? 3.8 : x), M2 = D.netMerge(old, [w, z, z], n, [{ start: 59, end: 66 }]);
+      check('net: a clip the net is sure about survives an old fault mark', M2.spans.some((c) => c.start < 61 && c.end > 62), JSON.stringify(M2.spans));
+    }
     { // アプリの applyNet をそのまま動かす
       const code = app.slice(app.indexOf('  function applyNet() {'), app.indexOf('  // ポイントが入っていなさそうな区間（歩き'));
       const run = function (clips, arms, noCourt) {
