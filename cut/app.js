@@ -1085,7 +1085,7 @@
       card.appendChild(b);
     }
     const foot = el('div', 'latest-foot');
-    foot.appendChild(el('span', '', fmt(x.duration || 0) + ' → ' + fmt(x.highlight || 0)));
+    foot.appendChild(el('span', '', fmt(x.duration || 0) + ' の動画を ' + fmt(x.highlight || 0) + ' に'));
     const sh = el('button', '', '共有画像');
     sh.type = 'button';
     sh.addEventListener('click', function () { openShare(x); });
@@ -1291,7 +1291,7 @@
     const gb = el('div', 'block');
     gb.appendChild(el('div', 'section-title', 'バッジ'));
     const badges = el('div', 'badges');
-    [['10', 'ラリー10打', best.longest >= 10], ['20', 'ラリー20打', best.longest >= 20], ['4W', '4週連続', bestStreak >= 4],
+    [['10', 'ラリー10打', best.longest >= 10], ['20', 'ラリー20打', best.longest >= 20], ['4', '4週連続', bestStreak >= 4],
      ['10', '10試合', list.length >= 10]].forEach(function (g) {
       const b = el('div', 'badge' + (g[2] ? ' got' : ''));
       b.appendChild(el('div', '', g[0]));
