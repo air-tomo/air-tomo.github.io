@@ -123,7 +123,8 @@ final class ServeScan {
             if let (h, r) = zoom(im, CGRect(x: l.midX - w / 2, y: 1 - bot, width: w, height: bot - top)), let g = ServeScan.nearPlayer(h, in: r, t: t, aspect: aspect, near: l) { how.append(2); return g }
         }
         if let f = f { how.append(1); return f }
-        // 2. 人の枠を探して拡大
+        // 2. 人の枠を探して拡大。1.5 秒以上だれも見えていない間（コートチェンジなど）は 0.5 秒に 1 回だけ。見つかれば次のコマからは 1 で追える
+        if l == nil && how.count % 4 != 0 { how.append(0); return nil }
         let req = VNDetectHumanRectanglesRequest()
         req.upperBodyOnly = false
         do { try VNImageRequestHandler(ciImage: im, options: [:]).perform([req]) } catch { how.append(0); return nil }
