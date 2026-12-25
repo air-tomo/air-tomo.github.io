@@ -423,6 +423,33 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   const hits = [21, 22.4, 23.9, 25.2, 26.6, 28, 29.4], F = hits.concat([150, 151.5, 153, 154.5, 156, 157.5]).map((t) => [t + 0.1, t + 1, 30, [0.5, 0.7, 0.5, 0.6, 0.5, 0.45]]);   // 別のラリーの球も入れて、球が見えている動画にする
   const src = { low: true, court, fly: F, arms: [[20, 2, true]], move: Array.from({ length: n * 2 }, (_, i) => (live(i / 2) ? 0.4 : 0.1)), extra: Array.from({ length: n }, (_, i) => RM.full.mu.slice(11, 20).map((m, k) => m + (live(i) ? RM.full.sd[11 + k] * Math.sign(RM.full.w[11 + k]) : 0))), dur: n, hits, weak: hits };
   const far = Array.from({ length: n }, (_, i) => (live(i) ? 0.2 : 0.01)), mo = { steps: Array.from({ length: n }, (_, i) => i), far: [far, far] };
+  { // 前後の流れを丸ごと見るモデル（cut/rally_net.js）
+    const N = require('../cut/rally_net.js'), body = all([0.5, 0.4, 0.3, 0.5, 0.4, 0.3]).concat(all([0.5, 0.4, 0.3, 0.5, 0.4, 0.3])), prep = { prominence: new Float32Array(2000).fill(1), attack: new Float32Array(2000).fill(1), duration: n };
+    const src = Object.assign({}, { fly: Array.from({ length: 40 }, (_, i) => [i * 5, i * 5 + 1, 30, [0.5, 0.7, 0.5, 0.6, 0.5, 0.45]]), hits: [21, 23], weak: [21, 23, 40], arms: [[20, 2, true]], court, wspFps: 8, extra: all(all(0).slice(0, 9)) }, { spots: all([0.9, 0.9, 0.2]).concat(all([0.9, 0.9, 0.2])), move: all(0.1).concat(all(0.1)), wsp: all(0.2), height: 3, dur: n }), m2 = Object.assign({ p: far, tot: far }, mo);
+    const X = D.netInputs(src, body, prep, m2);
+    check('net: 38 clues every half second, one column per weight', X.length === 2 * n && X.every((x) => x.length === 38) && N.inputs === 38 + 7 + 4 && N.mu.length === 38 && N.sd.length === 38, X.length + ' x ' + X[0].length);
+    const P = D.netScores(src, body, prep, m2, N);
+    check('net: the packed weights give finite scores for every step', P.length === 3 && P.every((p) => p.length === 2 * n && p.every(isFinite)) && N.code.length === N.range.length * (32 * 49 + 32 + 5 * (64 * 32 * 5 + 64 + 64 + 32 * 32 + 32) + 99), N.code.length + ' 個');
+    check('net: not used without the balls, the body or the far motion', D.canNet(src, body, m2, N) && !D.canNet(Object.assign({}, src, { fly: [] }), body, m2, N) && !D.canNet(src, null, m2, N) && !D.canNet(src, body, { steps: mo.steps }, N) && !D.canNet(Object.assign({}, src, { court: null }), body, m2, N), '');
+    const p = new Float64Array(2 * n).fill(-5), z = new Float64Array(2 * n).fill(-6); for (let i = 40; i < 56; i++) p[i] = 4; for (let i = 120; i < 130; i++) p[i] = 3; p[300] = -1.2;
+    const S = D.netSpans([p, z, z], n);
+    check('net: scores become clips with a little room', S.length === 2 && Math.abs(S[0].start - 19.5) < 0.6 && Math.abs(S[0].end - 28.75) < 0.6, JSON.stringify(S));
+    const old = [{ start: 22, end: 27 }, { start: 148, end: 153 }, { start: 170, end: 175 }], M = D.netMerge(old, [p, z, z], n, [{ start: 59, end: 66 }]);
+    { // アプリの applyNet をそのまま動かす
+      const code = app.slice(app.indexOf('  function applyNet() {'), app.indexOf('  // ポイントが入っていなさそうな区間（歩き'));
+      const run = function (clips) {
+        const state = { mode: 'tennis', motion: mo, prep: { duration: n }, clips: clips, points: [], count: 0 };
+        new Function('state', 'rallySrc', 'netNow', 'RallyNet', 'Detect', code + '\napplyNet();')(state, () => ({ hits: [21, 23, 150] }), () => [p, z, z], N, D);
+        return state;
+      };
+      const C = (a, b, o) => Object.assign({ start: a, end: b, on: true, hits: 1, label: 'ポイント 1', detail: '1 打' }, o);
+      const r = run([C(22, 27), C(59, 66, { on: false, fault: true }), C(100, 105), C(148, 153)]);
+      check('app: clips follow the net, faults stay, a very low clip is only switched off', r.clips.length === 4 && r.clips[0].start < 20 && r.clips[0].hits === 2 && r.clips[0].detail === '2 打' && r.clips[1].fault && !r.clips[1].on && r.clips[2].dead && !r.clips[2].on && r.clips[3].on && r.count === 2 && r.points.length === 2, JSON.stringify(r.clips.map((c) => [c.start, c.end, c.on])));
+      const q = run([C(22, 27), C(50, 58, { on: false, practice: true }), C(148, 153)]);
+      check('app: nothing is added next to practice', q.clips.filter((c) => c.on).length === 2, JSON.stringify(q.clips.map((c) => [c.start, c.end, c.on])));
+    }
+    check('net: a first-serve fault stays out, an old clip stays unless the score is very low', M.spans.length === 1 && M.keep.length === 1 && M.keep[0] === old[1], JSON.stringify(M));
+  }
   const c = [{ start: 19, end: 32 }, { start: 100, end: 106 }, { start: 100, end: 106, fault: true }];
   const z = D.deadScores(c, src, mo, RM), d = D.deadClips(c, src, mo, RM);
   check('a clip without play scores lower than a rally', z[0] > z[1] + 2 && !d[0], z.map((x) => x.toFixed(2)).join(' '));
@@ -475,7 +502,7 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       check('more: a finished point is left alone', k2.every((x, i) => x.end === s2[i].end && !x.join), '');
       check('more: without the balls nothing changes', D.moreEnds(two(), two(), Object.assign({}, src3, { fly: [] }), mo, RM).every((x) => !x.join), '');
       const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
-      check('app cuts the tails after dropping empty clips', /applyDead\(\);\s+cutOver\(\);\s+numberClips\(\);/.test(app), 'cut/app.js');
+      check('app cuts the tails after dropping empty clips', /applyDead\(\);\s+cutOver\(\);\s+applyNet\(\);\s+numberClips\(\);/.test(app), 'cut/app.js');
     }
     const off = (o, m) => !D.walkClips(c, Object.assign({}, base, { spots: walk }, o), m || mo, RM).some(Boolean);
     check('walk rule stays off: eye level, few balls, no positions, no far motion', off({ near: true }) && off({ fly: [] }) && off({ spots: null }) && off({}, { steps: mo.steps }), 'ok');

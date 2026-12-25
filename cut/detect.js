@@ -2284,6 +2284,157 @@
       return ends[i];
     });
   }
+  /* 前後の流れを丸ごと見て「プレー中か」を当てるモデル（cut/rally_net.js、1 次元の畳み込みネット）。0.5 秒ごとに、
+     打球音・飛んでいる球・手前の選手の位置と体の動き・映像の動き・サーブの腕上げをまとめて見る（前後 30 秒ほど）。
+     学習は tests/public/play/rally_net.py。手がかりの計算はここが正（学習もこの関数の値を使う）。分からない値は null */
+  const NET_STEP = 0.5, NET_MISS = [6, 12, 15, 16, 19, 22, 23];
+  function netInputs(src, body, prep, motion) {
+    const n = Math.floor(src.dur / NET_STEP), fps = src.wspFps || 8, F = courtFlights(src.fly, src.court), wsp = src.wsp || [];
+    const back = netDistance(src.court), side = netDistance(src.court, true);
+    const high = function (a) { const s = Float32Array.from(a).sort(); return s[Math.floor(s.length * 0.97)] || 1; };
+    const box = function (l, at) { const o = Array.from({ length: n }, function () { return []; }); l.forEach(function (x) { const k = Math.floor(at(x) / NET_STEP); if (k >= 0 && k < n) o[k].push(x); }); return o; };
+    const self = function (x) { return x; }, first = function (x) { return x[0]; };
+    const hits = box(src.hits, self), weak = box(src.weak, self), arms = box(src.arms || [], first), born = box(F, first), air = Array.from({ length: n }, function () { return []; });
+    F.forEach(function (f) { for (let k = Math.max(0, Math.floor(f[0] / NET_STEP)); k < n && k * NET_STEP < f[1]; k++) air[k].push(f); });
+    const loud = [prep.prominence, prep.attack].map(function (a) { return { a: a, q: high(a), hop: prep.duration / a.length }; });
+    const top = high(wsp.filter(function (x) { return x >= 0; })), far = motion.far.map(function (a) { const m = high(a); return a.map(function (x) { return x / m; }); });
+    const tot = high(motion.tot || [1]), near = new Int32Array(n).fill(-1);
+    motion.steps.forEach(function (s, i) { for (let k = Math.max(0, Math.floor((s - 1) / NET_STEP)); k < Math.min(n, (s + 1.5) / NET_STEP); k++) { const t = k * NET_STEP + 0.25; if (Math.abs(s - t) <= 1 && (near[k] < 0 || Math.abs(s - t) < Math.abs(motion.steps[near[k]] - t))) near[k] = i; } });
+    const out = [], cap = function (x, a, b) { return isFinite(x) ? Math.max(a, Math.min(b, x)) : null; };
+    for (let k = 0; k < n; k++) {
+      const t = k * NET_STEP, b = t + NET_STEP, x = [hits[k].length, weak[k].length];
+      loud.forEach(function (l) { let m = 0; for (let j = Math.floor(t / l.hop), e = Math.min(l.a.length, b / l.hop); j < e; j++) if (l.a[j] > m) m = l.a[j]; x.push(Math.min(2, m / l.q)); });
+      const f = air[k][air[k].length - 1], p = f && f[3], e = p ? p.length : 0;
+      x.push(Math.min(1, 2 * air[k].reduce(function (s, g) { return s + Math.min(b, g[1]) - Math.max(t, g[0]); }, 0)), born[k].length);
+      x.push(f ? p[e - 1] - p[1] : null, f ? Math.abs(p[e - 2] - p[0]) : null, f ? (p[e - 1] - p[1]) / Math.max(0.05, f[1] - f[0]) : null, f ? p[e - 1] : null, f ? f[2] / 20 : null);
+      const s = src.spots[k], on = s && s[2] > 0, mv = src.move[k];
+      x.push(on ? 1 : 0, on ? cap(side(s[0] * 9 / 16, s[1]) / 8, -1.5, 1.5) : null, on ? cap(back(s[0] * 9 / 16, s[1]) / 12, -0.25, 2) : null, on ? s[2] : null, mv >= 0 && mv !== null ? Math.min(2, mv) : null);
+      const B = (body || []).slice(Math.round(t * fps), Math.round(b * fps));
+      for (let i = 0; i < 6; i++) { const v = B.filter(function (q) { return q && q[5] > 0 && q[i] !== undefined && q[i] !== BODY_NONE; }); x.push(v.length ? v.reduce(function (a, q) { return a + q[i]; }, 0) / v.length : null); }
+      const w = wsp.slice(Math.round(t * fps), Math.round(b * fps)).filter(function (q) { return q >= 0; });
+      x.push(w.length ? Math.min(2, Math.max.apply(null, w) / top) : null);
+      const i = near[k];
+      x.push(i < 0 ? null : Math.min(2, far[0][i]), i < 0 ? null : Math.min(2, far[1][i]), i < 0 || !motion.p ? null : motion.p[i], i < 0 || !motion.tot ? null : Math.min(2, motion.tot[i] / tot));
+      const c = src.extra[Math.min(src.extra.length - 1, Math.floor(t))];
+      for (let j = 0; j < 9; j++) x.push(c ? c[j] : null);
+      x.push(arms[k].length ? 1 : 0, arms[k].some(function (a) { return a[2]; }) ? 1 : 0);
+      out.push(x);
+    }
+    return out;
+  }
+  // 重みは 1 個 1 文字（90 段階）で、層ごとに最小値と幅を持つ
+  function netTensors(N) {
+    if (N.nets) return N.nets;
+    let k = 0;
+    const read = function (n, r) { const o = new Float32Array(n); for (let i = 0; i < n; i++) { const c = N.code.charCodeAt(k++) - 35; o[i] = r[0] + (c > 56 ? c - 1 : c) / 89 * r[1]; } return o; };
+    return N.nets = N.range.map(function (R) {
+      let j = 0;
+      const t = function (n) { return read(n, R[j++]); }, C = N.ch;
+      const net = { iw: t(C * N.inputs), ib: t(C), b: N.lay.map(function (d) { return { d: d, aw: t(2 * C * C * 5), ab: t(2 * C), nw: t(C), nb: t(C), bw: t(C * C), bb: t(C) }; }) };
+      net.ow = t(3 * C); net.ob = t(3);
+      return net;
+    });
+  }
+  // x: 手がかり × 時刻を 1 列に並べたもの。返り値: [プレー中, 終わりの直後, 始まりの前後] の点（ロジット）
+  function netRun(net, C, x, inputs, T) {
+    const mix = function (w, b, a, n, m) { // 幅 1 の畳み込み（m 本 → n 本）
+      const o = new Float32Array(n * T);
+      for (let c = 0; c < n; c++) {
+        const at = c * T;
+        for (let t = 0; t < T; t++) o[at + t] = b[c];
+        for (let j = 0; j < m; j++) { const v = w[c * m + j], p = j * T; for (let t = 0; t < T; t++) o[at + t] += v * a[p + t]; }
+      }
+      return o;
+    };
+    const h = mix(net.iw, net.ib, x, C, inputs);
+    net.b.forEach(function (B) {
+      const g = new Float32Array(C * T), G = C / 4;
+      for (let q = 0; q < 4; q++) {
+        let m = 0, v = 0;
+        for (let i = q * G * T; i < (q + 1) * G * T; i++) m += h[i];
+        m /= G * T;
+        for (let i = q * G * T; i < (q + 1) * G * T; i++) v += (h[i] - m) * (h[i] - m);
+        const s = 1 / Math.sqrt(v / (G * T) + 1e-5);
+        for (let c = q * G; c < (q + 1) * G; c++) for (let t = 0; t < T; t++) g[c * T + t] = (h[c * T + t] - m) * s * B.nw[c] + B.nb[c];
+      }
+      const two = [0, 1].map(function (s) {
+        const o = new Float32Array(C * T);
+        for (let c = 0; c < C; c++) {
+          const at = c * T, r = s * C + c;
+          for (let t = 0; t < T; t++) o[at + t] = B.ab[r];
+          for (let j = 0; j < C; j++) for (let k = 0; k < 5; k++) {
+            const v = B.aw[(r * C + j) * 5 + k], sh = (k - 2) * B.d, p = j * T + sh;
+            for (let t = Math.max(0, -sh), e = Math.min(T, T - sh); t < e; t++) o[at + t] += v * g[p + t];
+          }
+        }
+        return o;
+      });
+      const u = two[0], w = two[1];
+      for (let i = 0; i < u.length; i++) u[i] = Math.tanh(u[i]) / (1 + Math.exp(-w[i]));
+      const o = mix(B.bw, B.bb, u, C, C);
+      for (let i = 0; i < h.length; i++) h[i] += o[i];
+    });
+    for (let i = 0; i < h.length; i++) if (h[i] < 0) h[i] = 0;
+    const o = mix(net.ow, net.ob, h, 3, C);
+    return [0, 1, 2].map(function (c) { return o.subarray(c * T, (c + 1) * T); });
+  }
+  function canNet(src, body, motion, N) {
+    return !!(N && src && src.court && src.extra && src.fly && src.move && src.spots && src.wsp && body && body.length && motion && motion.far && motion.steps.length && src.dur >= RALLY_MIN && !fewBalls(src));
+  }
+  function netScores(src, body, prep, motion, N) {
+    const X = netInputs(src, body, prep, motion), T = X.length, D = X[0].length, x = new Float32Array(N.inputs * T);
+    const h = src.height, kind = !(h > 0) ? 0 : h < 1.5 ? 1 : h < 2.7 ? 2 : 3;
+    X.forEach(function (r, t) {
+      r.forEach(function (v, i) { if (v !== null && v === v) x[i * T + t] = Math.max(-4, Math.min(4, (v - N.mu[i]) / N.sd[i])); });
+      NET_MISS.forEach(function (i, k) { if (r[i] === null || r[i] !== r[i]) x[(D + k) * T + t] = 1; });
+      x[(D + NET_MISS.length + kind) * T + t] = 1;
+    });
+    const out = [0, 1, 2].map(function () { return new Float64Array(T); }), nets = netTensors(N);
+    nets.forEach(function (net) { netRun(net, N.ch, x, N.inputs, T).forEach(function (o, c) { for (let t = 0; t < T; t++) out[c][t] += o[t] / nets.length; }); });
+    return out;
+  }
+  // 点から区間を作る。区間の切り替えには手間賃（turn）をかけ、始まり・終わりらしい所だけ安くする
+  const NET = { turn: 3.5, bias: 2.25, pre: 0.5, post: 0.75, head: -1.5, tail: -1.5, peak: -0.5, end: 0.5, start: 0.5, save: -1.5 };
+  function netSpans(P, dur) {
+    const n = P[0].length, back = new Uint8Array(2 * n), on = new Uint8Array(n), C = [];
+    let a = 0, b = 0;
+    for (let t = 0; t < n; t++) {
+      const off = b + Math.min(0, -NET.turn + NET.end * (P[1][t] + 2)), go = a + Math.min(0, -NET.turn + NET.start * (P[2][t] + 2));
+      if (off > a) back[2 * t] = 1;
+      if (b >= go) back[2 * t + 1] = 1;
+      const l = 0.5 * (P[0][t] + NET.bias), na = Math.max(a, off), nb = Math.max(go, b) + l;
+      a = na; b = nb;
+    }
+    for (let t = n - 1, k = b > a ? 1 : 0; t >= 0; t--) { on[t] = k; k = back[2 * t + k]; }
+    for (let i = 0; i < n; i++) {
+      if (!on[i]) continue;
+      let j = i, m = -Infinity;
+      while (j < n && on[j]) m = Math.max(m, P[0][j++]);
+      if (m > NET.peak) {
+        let s = i, e = j - 1;
+        while (P[0][s] <= Math.min(NET.head, m - 0.3)) s++;
+        while (P[0][e] <= Math.min(NET.tail, m - 0.3)) e--;
+        C.push({ start: s * NET_STEP - NET.pre, end: (e + 1) * NET_STEP + NET.post });
+      }
+      i = j;
+    }
+    for (let i = 1; i < C.length; i++) if (C[i - 1].end > C[i].start) C[i - 1].end = C[i].start = (C[i - 1].end + C[i].start) / 2;
+    return C.map(function (c) { return { start: Math.max(0, c.start), end: Math.min(dur, c.end) }; }).filter(function (c) { return c.end - c.start > 1.5; });
+  }
+  /* 今までの方法で残した区間 clips と合わせる。モデルの区間を使い、今までの方法だけが見つけた区間は、点が低すぎなければ残す。
+     返り値: { spans: 残す区間, keep: clips のうちそのまま残すもの } */
+  function netMerge(clips, P, dur, faults) {
+    // 1st サーブのフォルトと見分けた区間が半分以上を占めるものは使わない（調整用で余計な区間 38→23、正しく切れた数 409→408）
+    const spans = netSpans(P, dur).filter(function (s) {
+      return (faults || []).reduce(function (t, f) { return t + Math.max(0, Math.min(f.end, s.end) - Math.max(f.start, s.start)); }, 0) < 0.5 * (s.end - s.start);
+    });
+    const keep = clips.filter(function (c) {
+      if (spans.some(function (s) { return Math.min(s.end, c.end) > Math.max(s.start, c.start); })) return false;
+      const i = Math.max(0, Math.floor(c.start / NET_STEP)), j = Math.max(i + 1, Math.floor(c.end / NET_STEP));
+      return Math.max.apply(null, Array.from(P[0].subarray(i, j))) > NET.save;
+    });
+    return { spans: spans, keep: keep };
+  }
   function deadScores(clips, src, motion, M) {
     const K = M.dead;
     // 分からない値は平均とみなす
@@ -2331,7 +2482,7 @@
     deadClips: deadClips, absentClips: absentClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, overInputs: overInputs, overEnds: overEnds, beginInputs: beginInputs, beginStarts: beginStarts, moreInputs: moreInputs, moreEnds: moreEnds, trimClips: trimClips, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    netInputs: netInputs, canNet: canNet, netScores: netScores, netSpans: netSpans, netMerge: netMerge, walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, overInputs: overInputs, overEnds: overEnds, beginInputs: beginInputs, beginStarts: beginStarts, moreInputs: moreInputs, moreEnds: moreEnds, trimClips: trimClips, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

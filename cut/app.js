@@ -344,7 +344,7 @@
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
       state.courtPx = null; state.courtLow = false; state.markCourt = null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
-      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.far = null;
+      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.net = null; state.far = null;
       if (tennisVideo) {
         band(0.3, 0.6);
         await analyzeVideo(function (r) { setProgress(r); }, null);
@@ -524,7 +524,7 @@
   // iPhone アプリ: 手前の選手のサーブと飛んでいる球を探す（ServeScan.swift）。低い位置は打球音の区間を直し（Detect.withServes）、
   // いつもの方法が合っていない動画は、サーブと球の軌跡で区間を作り直す（Detect.byNearServes）
   async function scanServes(onProgress) {
-    state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.far = null;
+    state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.net = null; state.far = null;
     if (state.mode !== 'tennis' || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
     const sub = await NativeBall.addListener('progress', function (e) { onProgress(e.p, 'サーブを探しています'); });
     try {
@@ -593,6 +593,7 @@
     addMissed();
     applyDead();
     cutOver();
+    applyNet();
     numberClips();
     // 自動で出した区間を覚えておく（修正データの書き出しで、手で直した結果と並べる）
     state.auto = state.clips.map(function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2), c.on ? 1 : 0]; });
@@ -868,6 +869,47 @@
     });
   }
 
+  // 前後の流れを丸ごと見るモデル（cut/rally_net.js）の点。計算に数秒かかるので使い回す。記録から開いた試合は、残してある点を使う
+  function netNow(src) {
+    const n = nearNow(), k = [n, state.prep, state.motion, state.fly, state.courtPx];
+    if (state.body && !(state.net && state.netOf && state.netOf.every(function (x, i) { return x === k[i]; }))) {
+      const h = state.courtPx ? Overlay.cameraHeight(state.courtPx) : null, all = Object.assign({}, src, { height: h, arms: state.arms });
+      state.net = Detect.canNet(all, n.body, state.motion, RallyNet) ? Detect.netScores(all, n.body, state.prep, state.motion, RallyNet) : null;
+      state.netOf = k;
+    }
+    return state.net;
+  }
+  /* 切り出しの仕上げ。モデルの区間に置き換え、今までの方法だけが見つけた区間は、点が低すぎなければ残す（Detect.netMerge）。
+     外した区間は一覧に残るので戻せる。テスト専用の公開試合（iPhone の値 21 本・180 ポイント）で
+     正しく切れた数 161→168、余計な区間 20→13、割れたポイント 3→0、いらない場面は 3 割減った */
+  function applyNet() {
+    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || !state.motion || !state.motion.far || typeof RallyNet === 'undefined') return;
+    const src = rallySrc(), P = src && netNow(src);
+    if (!P) return;
+    const old = state.clips, real = old.filter(function (c) { return !c.fault && !c.practice; }), live = real.filter(function (c) { return c.on; });
+    const lap = function (a, b) { return Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start)); };
+    const most = function (list, s) { return list.reduce(function (m, c) { return lap(c, s) > (m ? lap(m, s) : 0) ? c : m; }, null); };
+    const next = function (s) { return [old.filter(function (c) { return c.start <= s.start; }).pop(), old.filter(function (c) { return c.start > s.start; })[0]]; };
+    const m = Detect.netMerge(live, P, state.prep.duration, old.filter(function (c) { return c.fault; }));
+    const made = m.spans.filter(function (s) {   // 練習と見分けた所には足さない
+      return most(live, s) || !next(s).some(function (c) { return c && c.practice; });
+    }).map(function (s) {
+      const from = most(live, s), n = src.hits.filter(function (t) { return t >= s.start && t <= s.end; }).length;
+      return Object.assign({}, from || { found: true }, { start: s.start, end: s.end, hits: n, on: true, detail: n + ' 打' });
+    });
+    // 置き換えた区間は一覧から消す。モデルが「プレーではない」とみた区間は、外して残す
+    const rest = old.filter(function (c) {
+      if (m.keep.indexOf(c) >= 0) return true;
+      if (made.reduce(function (t, s) { return t + lap(c, s); }, 0) > (live.indexOf(c) >= 0 ? 0 : 0.5 * (c.end - c.start))) return false;
+      if (live.indexOf(c) >= 0) { c.on = false; c.dead = true; }
+      return true;
+    });
+    state.clips = rest.concat(made).sort(function (a, b) { return a.start - b.start; });
+    const now = state.clips.filter(function (c) { return c.on && !c.fault; });
+    state.count = now.length;
+    if (state.points) state.points = now.map(function (c) { return { hits: c.hits || 0, parts: [{ start: c.start, end: c.end, hits: c.hits || 0 }] }; });
+  }
+
   // ポイントが入っていなさそうな区間（歩き・ボール拾い・ボール出し）は外しておく（Detect.deadClips）。一覧には残るので戻せる。
   // 4 割以上が当てはまる動画は、カメラの位置などが想定と違うとみて使わない
   // 手前のコートに選手がいない区間（Detect.absentClips）も同じ扱い
@@ -1033,7 +1075,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
-        court: state.courtPx || null, courtLow: !!state.courtLow, markCourt: state.markCourt || null, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null, extra: extraNow(),
+        court: state.courtPx || null, courtLow: !!state.courtLow, markCourt: state.markCourt || null, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null, extra: extraNow(), net: state.net || null,
         play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
     };
@@ -1252,7 +1294,7 @@
       state.emptyCache = rec.emptyCache || {};
       state.cutKind = 'points'; state.mainOut = null;
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow; state.markCourt = rec.markCourt || null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
-      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.extra = rec.extra || null;
+      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.extra = rec.extra || null; state.net = rec.net || null; state.netOf = null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);
