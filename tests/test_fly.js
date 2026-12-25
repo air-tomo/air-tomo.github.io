@@ -250,6 +250,14 @@ check('low camera: without sound, a return needs less evidence', sil === '0 1', 
 const shp = (j, z, f) => D.addReturns([], Array(40).fill(z), f, rmv.map((x) => (x === 0.4 ? j : x)), rsp(1.2)).length;
 const shr = [shp(0.5, -1.2, [[11, 11.4]]), shp(0.3, -1.2, [[11, 11.4]]), shp(4, -1.2, [[11, 11.4]]), shp(0.5, -1.2, []), shp(0.5, -1.5, [[11, 11.4]])].join(' ');
 check('low camera: a sharp move after a long wait needs less evidence, but not a tracking jump or no ball', shr === '1 0 0 0 0', shr);
+// 球がほとんど見えない動画: 球を使わずに学習した blind で切る。高さ 1.5 m 未満・体の手がかりが無い動画・球が見えている動画では使わない
+{
+  const zero = Array.from({ length: Math.ceil(rsrc.dur) }, () => Array(RM.blind.k - 11).fill(0));
+  const RB = Object.assign({}, RM, { full: null, high: null, near: null }), noFly = Object.assign({}, rsrc, { fly: [], low: true, extra: zero });
+  const use = (o) => { let n = 0; const b = Object.assign({}, RM.blind); Object.defineProperty(b, 'w', { get() { n++; return RM.blind.w; } }); D.rallyClips([], Object.assign({}, noFly, o), Object.assign({}, RM, { blind: b, unseen: null })); return n > 0; };
+  const got = [use({}), use({ near: true }), use({ extra: null }), use({ fly: rsrc.fly })].join(' ');
+  check('few balls seen: the model trained without the ball is used, only from 1.5 m up', got === 'true false false false', got);
+}
 const quietSrc = (h) => JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { low: true, hits: h, weak: h }), RM));
 // 打球音が 1 分に 2〜8 回しか入っていない低い動画は「らしさ」に 1.5 足す（高い位置では足さない）
 {
@@ -348,13 +356,14 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
 { // ポイントが入っていない区間（奥の選手のあたりの動きも見る）
   const RM = require('../cut/rally_model.js'), n = 200, all = (v) => Array.from({ length: n }, () => v), court = [[0.1, 0.95], [0.9, 0.95], [0.65, 0.4], [0.35, 0.4]];
   const live = (t) => t >= 20 && t < 32, K = RM.dead;
-  const hits = [21, 22.4, 23.9, 25.2, 26.6, 28, 29.4], F = hits.map((t) => [t + 0.1, t + 1, 0.5, 0.7, 0.5, 0.45, 0.5, 0.45]);
+  const hits = [21, 22.4, 23.9, 25.2, 26.6, 28, 29.4], F = hits.concat([150, 151.5, 153, 154.5, 156, 157.5]).map((t) => [t + 0.1, t + 1, 30, [0.5, 0.7, 0.5, 0.6, 0.5, 0.45]]);   // 別のラリーの球も入れて、球が見えている動画にする
   const src = { low: true, court, fly: F, arms: [[20, 2, true]], move: Array.from({ length: n * 2 }, (_, i) => (live(i / 2) ? 0.4 : 0.1)), extra: Array.from({ length: n }, (_, i) => RM.full.mu.slice(11, 20).map((m, k) => m + (live(i) ? RM.full.sd[11 + k] * Math.sign(RM.full.w[11 + k]) : 0))), dur: n, hits, weak: hits };
   const far = Array.from({ length: n }, (_, i) => (live(i) ? 0.2 : 0.01)), mo = { steps: Array.from({ length: n }, (_, i) => i), far: [far, far] };
   const c = [{ start: 19, end: 32 }, { start: 100, end: 106 }, { start: 100, end: 106, fault: true }];
   const z = D.deadScores(c, src, mo, RM), d = D.deadClips(c, src, mo, RM);
   check('a clip without play scores lower than a rally', z[0] > z[1] + 2 && !d[0], z.map((x) => x.toFixed(2)).join(' '));
   check('dead clip rule follows the threshold and never touches faults', d[1] === (z[1] < K.th) && d[2] === false, d.join(' '));
+  check('few balls seen: clips are not judged dead', !D.deadClips(c, Object.assign({}, src, { fly: [] }), mo, RM).some(Boolean), 'そのまま');
   check('no far-player motion (old matches): nothing is dropped', !D.deadClips(c, src, { steps: mo.steps }, RM).some(Boolean) && !D.deadClips(c, Object.assign({}, src, { extra: null }), mo, RM).some(Boolean), 'ok');
   check('model sizes', K.w.length === 29 && K.mu.length === 29 && K.sd.length === 29 && K.sd.every((x) => x > 0), K.w.length);
   check('play keeps the far-player motion, app keeps dead clips in the list', /far: \[16, 20\]/.test(fs.readFileSync(path.join(__dirname, '../cut/play.js'), 'utf8')) && /c\.on = false; c\.dead = true/.test(app), 'cut/play.js, cut/app.js');
@@ -397,6 +406,10 @@ check('low camera: receiver lines up again at the same spot = first-serve fault'
 // 同じ所で少し立ち止まっても、次の区間で反対側に構えていれば、ポイントは終わっている（フォルトではない）
 const rpass = Array.from({ length: 80 }, (_, k) => [k < 20 ? 0.5 : k < 36 ? 0.52 : 1.2, 0.8, 0.3]);
 check('low camera: a stop at the same spot is not a fault when the next clip starts from the other side', rfa(rq, [], rpass) === '--', rfa(rq, [], rpass));
+// 足が 5 秒以上止まっていて、後ろにはっきりしたラリーがあれば、そこで区間を分ける。無い・短い・見えていない（-1）・後ろにラリーが無いなら分けない
+const rest = (stop, v, late) => D.splitAtRest([{ start: 10, end: 40, hits: 5 }], Array.from({ length: 100 }, (_, k) => (k >= 32 && k < 32 + stop * 2 ? v : 0.4)), Array.from({ length: 50 }, (_, t) => (t >= 12 && t < 16) || (late && t >= 28 && t < 36) ? 3 : -2)).map((c) => c.start + '-' + c.end).join(' ');
+const rst = [rest(10, 0.03, true), rest(3, 0.03, true), rest(10, -1, true), rest(10, 0.03, false)].join(' / ');
+check('a long stand-still between a fault and the next serve splits the clip', rst === '10-17 22-40 / 10-40 / 10-40 / 10-40', rst);
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 // 高い位置: ベースラインのすぐ後ろで長く腕を上げていれば、足が止まっていなくてもサーブ。コートの中や短い腕上げは変えない

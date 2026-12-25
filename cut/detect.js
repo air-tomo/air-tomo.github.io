@@ -1439,6 +1439,14 @@
     });
     return { w0: w0, bias: B.bias, sw: B.sw, k: K, shift: S.slice(1), w: w, mu: mu, sd: sd };
   }
+  /* 球がほとんど見えない動画（画質・金網・低く斜めの撮り方など。1 分に BALLS_MIN 本未満）では、球を使わずに学習した blind に替える。
+     高さ 1.5 m 未満では、打球音だけの方法の方がポイントを落とさないので替えない */
+  const BALLS_MIN = 3;
+  function fewBalls(src) { return !!(src && src.fly && src.court) && courtFlights(src.fly, src.court).length < src.dur / 60 * BALLS_MIN; }
+  function forBalls(M, src) {
+    if (!M || !M.blind || !src || !src.extra || src.near || src.nocourt || !fewBalls(src)) return M;
+    return M.unseen || (M.unseen = Object.assign({}, M, { full: M.blind, high: M.blind, blind: null, any: null, nearMix: null, noBalls: true }));
+  }
   function rallyModel(M, src) {
     if (src.nocourt) return M.any || (M.any = mixRally(M, M.full));
     if (src.near) return src.extra && M.near ? M.nearMix || (M.nearMix = mixRally(M, M.near)) : M;   // 高さ 1.5 m 未満
@@ -1683,9 +1691,41 @@
   function fillReturns(clips, src, M) {
     if (!M || !src || src.low || !src.fly || !src.move || !src.spots || !src.court || !(src.dur >= RALLY_MIN)) return clips;
     const F = courtFlights(src.fly, src.court);
-    if (F.length < src.dur / 60 * 3) return clips;
+    if (fewBalls(src)) return clips;
     const a = rallyScores(rallyInput(F, src, M), M), b = M.full && src.extra ? rallyScores(rallyInput(F, src, M.full), M.full) : a;
     return addReturns(clips, a.map(function (x, i) { return (x + (b[i] === undefined ? x : b[i])) / 2; }), F, src.move, src.spots, false, 0);
+  }
+  /* 手前の選手の足が 5 秒以上ほぼ止まっている間は、ラリーではない（次のサーブを待っている）。そこで区間を 2 つに分ける。
+     待ちながらラケットを回していると、球や打球音と間違えて区間がつながってしまう。
+     正解つきの 358 ポイントで、これだけ止まっていたものは 0 本。相手のサーブは足が動き出す前なので、後ろの区間は 4 秒前から始める。
+     後ろにはっきりしたラリー（z は 1 秒ごとの「ラリー中らしさ」）がある時だけ分ける。無ければ、終わりは今までの切り方に任せる */
+  const REST_SEC = 5, REST_STILL = 0.12, REST_BLIP = 0.25, REST_RATE = 0.85, REST_TAIL = 1, REST_HEAD = 4, REST_KEEP = 2, REST_NEXT = 2;
+  function restIn(move, a, b) {   // a〜b 秒で、いちばん長く止まっている所 [始, 終]
+    const B = Math.min(move.length, Math.floor(b * 2));
+    let best = null;
+    for (let i = Math.max(0, Math.ceil(a * 2)); i < B; i++) {
+      if (!(move[i] >= 0 && move[i] <= REST_STILL)) continue;
+      let n = 0;
+      for (let j = i; j < B && move[j] >= 0 && move[j] <= REST_BLIP; j++) {
+        if (move[j] > REST_STILL) continue;
+        n++;
+        if (n >= REST_RATE * (j - i + 1) && (j - i + 1) / 2 >= REST_SEC && (!best || j + 1 - i > (best[1] - best[0]) * 2)) best = [i / 2, (j + 1) / 2];
+      }
+    }
+    return best;
+  }
+  function splitAtRest(clips, move, z) {
+    if (!clips || !move || !z) return clips;
+    const next = function (a, b) { return z.slice(Math.floor(a), Math.ceil(b)).some(function (x) { return x >= REST_NEXT; }); };
+    const out = [], todo = clips.slice();
+    while (todo.length) {
+      const c = todo.shift(), r = c.fault ? null : restIn(move, c.start, c.end);
+      if (!r || !next(r[1], c.end)) { out.push(c); continue; }
+      const a = Object.assign({}, c, { end: r[0] + REST_TAIL }), b = Object.assign({}, c, { start: r[1] - REST_HEAD });
+      todo.unshift(b);
+      if (a.end - a.start >= REST_KEEP + REST_TAIL) out.push(a);
+    }
+    return out;
   }
   const QUIET_HITS = 7, QUIET_FEW = 4, QUIET_BIAS = 1.5;
   // いつもの区間と重ならない動画なら、モデルの区間を返す。重なる・材料が足りないなら null
@@ -1693,9 +1733,10 @@
   const RALLY_MIN = 90;
   function rallyClips(clips, src, M) {
     if (!M || !src || !src.fly || !src.move || !src.court || !(src.dur >= RALLY_MIN)) return null;
+    M = forBalls(M, src);
+    if (!M.noBalls && fewBalls(src)) return null;     // 球がほとんど見えていない動画では当てにならない
     M = rallyModel(M, src);
     const F = courtFlights(src.fly, src.court);
-    if (F.length < src.dur / 60 * 3) return null;     // 球がほとんど見えていない動画では当てにならない
     // 音がほとんど入っていない動画の、まれな音は雑音。無いものとして扱う（リターンを足す基準も下げる）
     const silent = !!src.low && isSilent(src.hits, src.dur);
     if (silent) src = Object.assign({}, src, { hits: [], weak: [] });
@@ -1727,6 +1768,7 @@
     let all = R.concat(more).sort(function (a, b) { return a.start - b.start; });
     if (src.low) all = splitAtServe(fillGaps(joinHidden(all, src.hits, src.move), X, F, M, src.dur), src.arms || []);
     if (src.low && src.spots) all = addReturns(all, rallyScores(X, M), F, src.move, src.spots, silent);
+    all = splitAtRest(all, src.move, rallyScores(X, M));
     return all.map(function (c) {
       return { start: c.start, end: Math.min(src.dur, c.end), hits: src.hits.filter(function (t) { return t >= c.start && t <= c.end; }).length, rally: true };
     });
@@ -1736,7 +1778,7 @@
   function trimHeads(clips, src, M) {
     if (!M || !M.high || !src || src.low || !src.fly || !src.move || !src.court || !(src.dur >= 240)) return clips;
     const F = courtFlights(src.fly, src.court);
-    if (F.length < src.dur / 60 * 3) return clips;
+    if (fewBalls(src)) return clips;
     M = rallyModel(M, src);
     const z = rallyScores(rallyInput(F, src, M), M);
     return clips.map(function (c) {
@@ -1761,6 +1803,7 @@
   // 見つけたサーブ（c.serve）は残す
   function trimIdle(clips, src, M) {
     if (!M || !M.full || !src || src.near || !src.extra || !src.fly || !src.move || !src.court) return clips;
+    M = forBalls(M, src);
     const F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full), z0 = src.low || !M.w ? null : rallyScores(rallyInput(F, src, M), M);
     const th = src.low ? 0 : -0.5, pad = src.low ? 1 : 2;
     return clips.map(function (c) {
@@ -1801,6 +1844,7 @@
   const TAIL_DROP = 0.25, TAIL_KEEP = 3;
   function cutTails(clips, src, M) {
     if (!M || !M.full || !src || !src.extra || !src.fly || !src.move || !src.court || !(src.dur >= RALLY_MIN)) return clips;
+    M = forBalls(M, src);
     const F = courtFlights(src.fly, src.court), a = rallyScores(rallyInput(F, src, M.full), M.full), b = rallyScores(rallyInput(F, src, M), M);
     const z = a.map(function (x, i) { return Math.max(x, b[i]); });
     return clips.map(function (c) {
@@ -1835,7 +1879,7 @@
      奥の動きを足さないと、本物を失わずに外せる空の区間は 7 本 → 1 本に減る。 src.extra（体の形と音の強さ）は高さに関わらず要る */
   function deadClips(clips, src, motion, M) {
     const none = clips.map(function () { return false; }), K = M && M.dead;
-    if (!K || !M.full || !src || !src.extra || !src.fly || !src.move || !src.court || !motion || !motion.far || !motion.steps.length || !(src.dur >= RALLY_MIN)) return none;
+    if (!K || !M.full || !src || !src.extra || !src.fly || !src.move || !src.court || !motion || !motion.far || !motion.steps.length || !(src.dur >= RALLY_MIN) || fewBalls(src)) return none;
     const z = deadScores(clips, src, motion, M);
     return clips.map(function (c, i) { return !c.fault && z[i] < K.th; });
   }
@@ -1880,7 +1924,7 @@
     deadClips: deadClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;
