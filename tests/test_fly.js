@@ -462,6 +462,12 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
           const x = D.netFaults(sp, ar, true, null, lo), y = D.netFaults(sp, ar, true, null, hi);
           check('net: a rally the net is sure about is not called a fault', x.length === 1 && x[0] === sp[0] && y.length === 0, x.length + ' / ' + y.length);
         }
+        { // フォルトと 2nd サーブが 1 本につながった区間は、2nd サーブから始める。間で点が下がらないものと、離れた所からのものは変えない
+          const sp = [{ start: 20, end: 40 }], ar = (x) => [[20.5, 21, 1, 0.4, 0.8], [30.5, 31, 1, x, 0.8]], dip = [new Float64Array(120).fill(1)], flat = [new Float64Array(120).fill(1)];
+          dip[0][50] = -2;
+          const s = [D.netStarts(sp, ar(0.41), null, dip), D.netStarts(sp, ar(0.41), null, flat), D.netStarts(sp, ar(0.6), null, dip)].map((q) => q[0].start);
+          check('net: a clip holding a fault and the second serve starts at the second serve', s[0] === 29.5 && s[1] === 20 && s[2] === 20, s.join(' '));
+        }
         check('app: a remade clip followed by a serve from the same spot is a first-serve fault', f.clips.length === 2 && f.clips[1].fault && !f.clips[1].on && f.count === 1 && g.count === 2, JSON.stringify(f.clips) + ' / ' + g.count);
       }
       { // コートなし: 余白を少し広く、フォルトの印は使わない

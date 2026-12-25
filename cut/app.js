@@ -898,7 +898,7 @@
     const most = function (list, s) { return list.reduce(function (m, c) { return lap(c, s) > (m ? lap(m, s) : 0) ? c : m; }, null); };
     const next = function (s) { return [old.filter(function (c) { return c.start <= s.start; }).pop(), old.filter(function (c) { return c.start > s.start; })[0]]; };
     const m = Detect.netMerge(live, P, state.prep.duration, wide ? [] : old.filter(function (c) { return c.fault; }), wide);
-    const made = m.spans.filter(function (s) {   // 練習と見分けた所には足さない
+    const made = Detect.netStarts(m.spans, armsNow(), courtRel(), P).filter(function (s) {   // 練習と見分けた所には足さない
       return most(live, s) || !next(s).some(function (c) { return c && c.practice; });
     }).map(function (s) {
       const from = most(live, s), n = src.hits.filter(function (t) { return t >= s.start && t <= s.end; }).length;
