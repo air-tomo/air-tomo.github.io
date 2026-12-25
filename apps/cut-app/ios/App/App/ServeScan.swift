@@ -107,7 +107,7 @@ final class ServeScan {
     }
 
     /// 手前の選手を探す。画面全体で見て、いなければ（または直前の選手から急に離れた小さい人しかいなければ）拡大して探し直す。
-    /// 画面全体だけだと、公開の試合で手前の選手が見えるコマは 54〜75%（パソコンの姿勢推定では 80〜99%）だった
+    /// 公開の試合 4 本で、手前の選手が見えるコマは 58〜84% → 86〜99%（パソコンの姿勢推定では 94〜100%。金網ごしの 1 本は 17% → 37%、パソコン 48%）
     private func find(_ pb: CVPixelBuffer, orient: CGImagePropertyOrientation, t: Double, aspect: Double, last: Frame?) -> Frame? {
         let all = CGRect(x: 0, y: 0, width: 1, height: 1)
         let f = ServeScan.nearPlayer(VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:]), in: all, t: t, aspect: aspect, near: nil)
