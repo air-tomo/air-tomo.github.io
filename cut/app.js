@@ -1019,13 +1019,9 @@
     $('homeNow').hidden = !has; $('homeLatest').hidden = !has; $('homeLog').hidden = !has;
     $('homeLatest').innerHTML = ''; $('feed').innerHTML = '';
     const more = $('feedMore'); if (more) more.remove();
-    if (!has) { if (!heroTyped) { heroTyped = true; typeIn($('heroTitle')); } return; }
-    // 見出しは、開いたときと、新しい試合が入ったときだけ打ち込む
-    if ($('homeTitle').dataset.id !== String(list[0].id)) {
-      $('homeTitle').dataset.id = list[0].id;
-      $('homeTitle').textContent = MATCH_TITLE;
-      typeIn($('homeTitle'));
-    }
+    // 見出しは、アプリを開いて最初の 1 回だけ打ち込む
+    if (!heroTyped) { heroTyped = true; typeIn($(has ? 'homeTitle' : 'heroTitle')); }
+    if (!has) return;
     $('homeDate').textContent = dayLabel(list[0], list);
     renderLatest(list[0]);
     renderWeek(list);
