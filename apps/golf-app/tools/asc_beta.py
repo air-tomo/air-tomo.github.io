@@ -78,9 +78,26 @@ if a['processingState'] != 'VALID': sys.exit('ビルドが使えない状態: ' 
 if a.get('usesNonExemptEncryption') is None:
     call('PATCH', '/builds/' + bid, {'data': {'type': 'builds', 'id': bid, 'attributes': {'usesNonExemptEncryption': False}}})
 
+# アプリの説明（外部テストの審査に必要）
+DESC = ('練習場で撮りっぱなしにした動画から、打ったところだけを自動で切り出して1本のスイング集にします。'
+        '骨格を見てフォームをチェックし、直すところと練習方法を教えます。動画は端末の中だけで処理し、外部に送りません。')
+PRIVACY = 'https://air-tomo.github.io/golf/privacy.html'
+s2, d2 = call('GET', '/apps/%s/betaAppLocalizations' % app)
+have2 = {x['attributes']['locale']: x['id'] for x in d2.get('data', [])}
+for loc in ('ja', 'en-US'):
+    attrs = {'description': DESC, 'privacyPolicyUrl': PRIVACY}
+    if loc in have2:
+        s2, _ = call('PATCH', '/betaAppLocalizations/' + have2[loc], {'data': {'type': 'betaAppLocalizations', 'id': have2[loc], 'attributes': attrs}})
+    else:
+        s2, _ = call('POST', '/betaAppLocalizations', {'data': {'type': 'betaAppLocalizations', 'attributes': dict(attrs, locale=loc),
+                                                              'relationships': {'app': {'data': {'type': 'apps', 'id': app}}}}}, ok=(201, 409))
+    print('beta app description', loc + ':', s2)
+
 # テストしてほしいこと（日本語）
 s, d = call('GET', '/builds/%s/betaBuildLocalizations' % bid)
-WHAT = '試合を撮った動画を選ぶと、打球音からラリーごとに自動で切り出します。切り出し漏れ・余計な切り出しがあれば教えてください。'
+WHAT = ('練習場で撮った動画を選んで「スイングを検出する」を押すと、打ったところだけを切り出します。'
+        '「フォームチェック」で骨格（黄）と理想の位置（緑）が出るか、判定が実感と合うかを見てください。'
+        '切り出し漏れ・余計な場面・判定のずれがあれば、元動画の時間と一緒に教えてください。')
 have = {x['attributes']['locale']: x['id'] for x in d.get('data', [])}
 for loc in ('ja', 'en-US'):
     if loc in have:
