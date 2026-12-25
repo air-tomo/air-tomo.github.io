@@ -818,13 +818,17 @@
 
   // ポイントが入っていなさそうな区間（歩き・ボール拾い・ボール出し）は外しておく（Detect.deadClips）。一覧には残るので戻せる。
   // 4 割以上が当てはまる動画は、カメラの位置などが想定と違うとみて使わない
+  // 手前のコートに選手がいない区間（Detect.absentClips）も同じ扱い
   function applyDead() {
-    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || !state.motion || !state.motion.far) return;
+    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes') return;
     const src = rallySrc();
     if (!src) return;
-    const dead = Detect.deadClips(state.clips, Object.assign(src, { extra: extraNow(), arms: state.arms }), state.motion, RallyModel);
-    if (dead.filter(Boolean).length > 0.4 * state.clips.length) return;
-    state.clips.forEach(function (c, i) { if (dead[i]) { c.on = false; c.dead = true; } });
+    const drop = function (dead) {
+      if (dead.filter(Boolean).length > 0.4 * state.clips.length) return;
+      state.clips.forEach(function (c, i) { if (dead[i]) { c.on = false; c.dead = true; } });
+    };
+    drop(Detect.absentClips(state.clips, src));
+    if (state.motion && state.motion.far) drop(Detect.deadClips(state.clips, Object.assign(src, { extra: extraNow(), arms: state.arms }), state.motion, RallyModel));
   }
 
   // 試合前のラリー練習（ウォームアップ）: 45 秒以上つづく打ち合い。試合のポイントは公開の試合 322 本で最長 38 秒だった

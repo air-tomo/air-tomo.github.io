@@ -387,6 +387,15 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   const same = rt.map((t) => ({ start: t - 1, end: t + 11 })), ex = Array.from({ length: 600 }, () => Array(9).fill(0));
   check('low camera with body data always uses the model', D.rallyClips(same, Object.assign({}, rsrc, { low: true }), RM) === null && Array.isArray(D.rallyClips(same, Object.assign({}, rsrc, { low: true, extra: ex }), RM)), 'モデル');
 }
+{ // 手前のコートに選手がいない区間（チェンジコート・となりのコートの打ち合い）
+  const court = [[0.05, 0.9], [0.95, 0.9], [0.64, 0.3], [0.36, 0.3]], C = [10, 30, 50, 70, 90].map(function (t) { return { start: t, end: t + 8 }; });
+  const at = function (gone, x) { return Array.from({ length: 240 }, function (_, k) { return k / 2 >= gone[0] && k / 2 < gone[1] ? x : [0.9, 0.9, 0.4]; }); };
+  const go = function (spots, near) { return D.absentClips(C, { court: court, spots: spots, near: near }).map(Number).join(''); };
+  check('nobody on the near side: that clip is dropped', go(at([48, 60], null)) === '00100', go(at([48, 60], null)));
+  check('player walking on the next court counts as nobody', go(at([48, 60], [1.75, 0.5, 0.2])) === '00100', go(at([48, 60], [1.75, 0.5, 0.2])));
+  check('player comes back after 4 s and rallies: kept when seen most of the time', go(at([50, 52], null)) === '00000', go(at([50, 52], null)));
+  check('eye-level camera, or player rarely seen: nothing is dropped', go(at([48, 60], null), true) === '00000' && go(at([0, 80], null)) === '00000', 'ok');
+}
 { // ポイントが入っていない区間（奥の選手のあたりの動きも見る）
   const RM = require('../cut/rally_model.js'), n = 200, all = (v) => Array.from({ length: n }, () => v), court = [[0.1, 0.95], [0.9, 0.95], [0.65, 0.4], [0.35, 0.4]];
   const live = (t) => t >= 20 && t < 32, K = RM.dead;

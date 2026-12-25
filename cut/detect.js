@@ -1932,6 +1932,23 @@
     const z = deadScores(clips, src, motion, M);
     return clips.map(function (c, i) { return !c.fault && z[i] < K.th; });
   }
+  /* 手前のコートに選手がいない区間（チェンジコート・ポイントのあと・となりのコートの打ち合い）の印。区間ごとに true / false。
+     手前の選手がネットから ABSENT.back m 以上手前・コートの中央から side m 以内に見えたコマ（0.5 秒ごと）を数え、
+     始まりの 4 秒に 1 コマ以下で、区間全体でも 7 割以下のものを選ぶ。ふだん（7 割以上の区間）は始まりに見えている動画でだけ使う。
+     目の高さ（1.5 m 未満）の動画は、手前の選手が画面の外で打つことがあるので使わない（src.near）。
+     公開の試合と自分の試合で、当てはまったのは余計な区間 14 本・本物 0 本（本物は 491 本） */
+  const ABSENT = { back: 5, side: 8.8, head: 8, few: 1, most: 0.7, usual: 0.7, clips: 4 };
+  function absentClips(clips, src) {
+    const none = clips.map(function () { return false; }), A = ABSENT;
+    if (!src || !src.court || !src.spots || src.near) return none;
+    const back = netDistance(src.court), side = netDistance(src.court, true);
+    const here = src.spots.map(function (p) { return p && p[2] > 0 && back(p[0] * 9 / 16, p[1]) >= A.back && Math.abs(side(p[0] * 9 / 16, p[1])) <= A.side ? 1 : 0; });
+    const sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
+    const w = clips.map(function (c) { return here.slice(Math.floor(c.start * 2), Math.floor(c.end * 2)); });
+    const live = w.filter(function (_, i) { return !clips[i].fault; });
+    if (live.length < A.clips || live.filter(function (x) { return sum(x.slice(0, A.head)) >= 3; }).length < A.usual * live.length) return none;
+    return clips.map(function (c, i) { return !c.fault && w[i].length > 0 && sum(w[i].slice(0, A.head)) <= A.few && sum(w[i]) <= A.most * w[i].length; });
+  }
   function deadScores(clips, src, motion, M) {
     const K = M.dead, F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full);
     const st = motion.steps, T = Math.floor(st[st.length - 1]) + 8;
@@ -1970,7 +1987,7 @@
   }
 
   const Detect = {
-    deadClips: deadClips, deadScores: deadScores,
+    deadClips: deadClips, absentClips: absentClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
     detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
