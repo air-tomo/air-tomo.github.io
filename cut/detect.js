@@ -1864,6 +1864,35 @@
     });
   }
 
+  /* 球がもう飛んでいないのに、選手の動きや物音だけで点数が高いまま続く後ろを切る（高さ 1.5〜2.7 m）。
+     最後に飛んだ球から何秒待つかは動画ごとに決める: ラリー中（点数 BALL_Z より上）に球が途切れていた長さの 95% の所。球が見えにくい動画では長く待つ。
+     その後に、区間の一番高い点数の BALL_TOP 倍を超える所があれば切らない。
+     調整用 119 ポイントで、ポイントの後が 301 → 251 秒、正しく切れた数・見逃しは同じ。2.7 m 以上は奥の球を見失いやすく、減るのは 15 秒だけで本物を 1 つ欠いたので使わない */
+  const BALL_Z = 2, BALL_Q = 0.95, BALL_MIN = 2.5, BALL_MAX = 6, BALL_TOP = 0.6, BALL_CUT = 1;
+  function endsAfterBall(clips, src, M) {
+    if (!M || !M.full || !src || !src.low || !src.extra || !src.fly || !src.move || !src.court || !(src.dur >= RALLY_MIN) || fewBalls(src)) return clips;
+    const F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full), gap = [];
+    // c の始まりから t までに飛んだ、最後の球の終わり（無ければ null）
+    const last = function (c, t) { let e = null; F.forEach(function (f) { if (f[0] < t && f[1] > c.start && (e === null || f[1] > e)) e = f[1]; }); return e; };
+    clips.forEach(function (c) {
+      if (c.fault) return;
+      for (let t = Math.floor(c.start) + 2; t < Math.min(z.length, Math.floor(c.end)); t++) {
+        if (z[t] > BALL_Z) { const e = last(c, t + 0.5); gap.push(Math.max(0, t + 0.5 - (e === null ? c.start : e))); }
+      }
+    });
+    if (gap.length <= 20) return clips;
+    gap.sort(function (a, b) { return a - b; });
+    const wait = Math.min(BALL_MAX, Math.max(BALL_MIN, gap[Math.floor((gap.length - 1) * BALL_Q)]));
+    return clips.map(function (c) {
+      const l = c.fault ? null : last(c, c.end);
+      if (l === null) return c;
+      const e = l + wait, s = Math.max(0, Math.floor(c.start)), top = Math.max.apply(null, z.slice(s, Math.floor(c.end) + 1));
+      if (c.end - e < BALL_CUT) return c;
+      if (z.slice(Math.ceil(e), Math.floor(c.end) + 1).some(function (v) { return v > BALL_TOP * top; })) return c;
+      return Object.assign({}, c, { end: e });
+    });
+  }
+
   /* 高さ 1.5 m 未満の尻尾: 「ラリー中らしさ」が DEAD_Z 以下のまま小さい打球音も無く終わる所は、DEAD_KEEP 秒だけ残して切る。
      調整用 96 ポイントで 7 区間が 0.5〜2.6 秒短くなり、正しく切れた数・早切れは同じ。残すのを 1.5 秒にしたり、聞く音を大きい音だけにすると、ポイントの終わりが映らない所が増えた */
   const DEAD_Z = -1.5, DEAD_KEEP = 2;
@@ -1930,7 +1959,7 @@
     deadClips: deadClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

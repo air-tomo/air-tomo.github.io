@@ -174,6 +174,17 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
         check('a hit, a flying ball, a fault or a good score keeps it', dead([54], many) === 1 && dead([], many.concat(ball)) === 1 && dead([], many, { start: 50, end: 58, fault: true }) === 1 && dead([], many, null, 2) === 1,
           [dead([54], many), dead([], many.concat(ball)), dead([], many, { start: 50, end: 58, fault: true }), dead([], many, null, 2)].join(' '));
       }
+      { // 球がもう飛んでいない後ろを切る
+        const lv = Array.from({ length: 600 }, () => Array(9).fill(0));
+        for (let t = 40; t < 560; t += 40) for (let j = 0; j < 22; j++) lv[t + j][0] = j < 9 ? 1 : 0.4;
+        const m2 = Object.assign(flat(0), { full: Object.assign({}, full, { w0: 0, w: full.w.map((v, i) => i === 11 ? 5 : 0) }) });
+        const cs = rt.map((t) => ({ start: t - 1, end: t + 18 })), ea = (o, c) => D.endsAfterBall(c || cs, Object.assign({}, rsrc, { low: true, extra: lv }, o), m2);
+        const lastEnd = Math.max(...rf.filter((f) => f[0] > 40 && f[0] < 58).map((f) => f[1])), A = ea({});
+        check('the clip ends a few seconds after the last ball', A.every((c, i) => c.end < cs[i].end && c.start === cs[i].start) && A[0].end >= lastEnd + 2.5 && A[0].end <= lastEnd + 6, A[0].end + ' last ball ' + lastEnd);
+        for (let t = 40; t < 560; t += 40) for (let j = 9; j < 22; j++) lv[t + j][0] = 1;
+        check('a high score after the last ball, a high camera or a fault keeps the end', ea({}).every((c, i) => c.end === cs[i].end) && ea({ low: false })[0].end === cs[0].end && ea({}, cs.map((c) => Object.assign({ fault: true }, c)))[0].end === cs[0].end, ea({})[0].end);
+      }
+      check('app cuts after the last ball only at 1.5 m or higher', /return src \? Detect\.endsAfterBall\(quiet, src, RallyModel\) : quiet;/.test(app), 'cut/app.js');
       check('app does not cut the tails below 1.5 m', /const src = near \? null : rallySrc\(\);\s+const done = src \? Detect\.cutTails/.test(app), 'cut/app.js');
       check('app cuts the long tails after showing the ends', /const done = src \? Detect\.cutTails\(cut, /.test(app), 'cut/app.js');
     }
@@ -349,7 +360,7 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('quiet: a clip without any sound is kept', go({ hits: [], weak: [] }) === 30, '');
   check('quiet: a fault is left alone', go({}, { fault: true }) === 30, '');
   const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
-  check('app trims quiet tails', /const quiet = Detect\.endsWhenQuiet\(done,[\s\S]{0,300}return near && [^\n]*Detect\.cutDead\(quiet, rallySrc\(\), RallyModel\) : quiet;/.test(app), 'cut/app.js');
+  check('app trims quiet tails', /const quiet = Detect\.endsWhenQuiet\(done,[\s\S]{0,300}if \(near && [^\n]*return Detect\.cutDead\(quiet, rallySrc\(\), RallyModel\);/.test(app), 'cut/app.js');
   check('app looks for first-serve faults again after the rally model', /list = trimIdle\(fillReturns\(list\)\);[\s\S]{0,300}Detect\.sideFaults\(list, armsNow\(\)/.test(app), 'cut/app.js');
 }
 
