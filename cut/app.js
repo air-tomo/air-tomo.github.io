@@ -624,7 +624,7 @@
     if (state.fly) clips = Detect.withFlights(clips, state.fly, state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
     clips = nearServeClips(clips, hits, true) || clips;
     const faults = function (list) {   // 次のサーブが同じ足の位置から: 1st サーブのフォルト。外して一覧に残す（押せば戻せる）
-      list = Detect.footFaults(list, armsNow(), lowCam());
+      list = Detect.footFaults(list, armsNow(), lowCam(), courtRel());
       if (lowCam()) list = Detect.returnFaults(list, armsNow(), nearNow().move, nearNow().spots);
       if (lowCam()) list = Detect.startsAtFarServe(list, state.far, hits, armsNow());   // 相手のサーブに始まりを合わせる
       if (lowCam()) list = Detect.startsAtMove(list, nearNow().move, armsNow(), hits);   // 構えて待っている時間を切る
@@ -634,7 +634,7 @@
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
       });
     };
-    const lone = function (list) { return lowCam() ? Detect.loneServes(list, armsNow(), Detect.detectHits(state.prep, 7, 0.3).times, state.prep.duration) : list; };
+    const lone = function (list) { return lowCam() ? Detect.loneServes(list, armsNow(), Detect.detectHits(state.prep, 7, 0.3).times, state.prep.duration, courtRel()) : list; };
     let rally = rallySwitch(clips);
     if (rally) {
       rally = lone(rally);
@@ -698,6 +698,8 @@
     }
     return nearMemo.v;
   }
+  // 手前左・手前右・奥右・奥左（画面に対する割合）。コートが分からなければ null
+  function courtRel() { return state.courtPx ? state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }) : null; }
   function rallySrc() {
     if (!state.arms || !state.fly || !state.move || !state.courtPx || typeof RallyModel === 'undefined') return null;
     // 高さ 1.5 m 未満は、低い動画に合わせて学習したモデルといつものモデルの平均を使う（near）

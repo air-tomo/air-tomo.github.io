@@ -387,6 +387,13 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   const same = rt.map((t) => ({ start: t - 1, end: t + 11 })), ex = Array.from({ length: 600 }, () => Array(9).fill(0));
   check('low camera with body data always uses the model', D.rallyClips(same, Object.assign({}, rsrc, { low: true }), RM) === null && Array.isArray(D.rallyClips(same, Object.assign({}, rsrc, { low: true, extra: ex }), RM)), 'モデル');
 }
+{ // 立ち位置は実際の距離で比べる: 斜めから撮った動画で後ろに下がって打ち直すと、画面では横に 5% 以上ずれるが、コートの上では動いていない
+  const court = [[0.35, 0.8], [1, 0.8], [0.4, 0.3], [0.25, 0.3]], C = [{ start: 9, end: 14 }, { start: 18, end: 26 }, { start: 38, end: 46 }];
+  const side = D.netDistance(court, true), at = function (m, y) { let a = 0, b = 1; for (let i = 0; i < 40; i++) { const x = (a + b) / 2; if (side(x, y) < m) a = x; else b = x; } return a; };
+  const A = [[10, 10.6, 1, at(-0.9, 0.82), 0.82], [19, 19.6, 1, at(-0.9, 0.92), 0.92], [39, 39.6, 1, at(0.9, 0.82), 0.82]], dx = Math.abs(A[0][3] - A[1][3]);
+  const f = function (ct) { return D.footFaults(C, A, true, ct).map(function (c) { return c.fault ? 1 : 0; }).join(''); };
+  check('serve repeated from the same spot on the court is a fault, even when it moved on screen', dx > 0.05 && f(court) === '100' && f(null) === '000', dx.toFixed(3) + ' ' + f(court) + ' ' + f(null));
+}
 { // 手前のコートに選手がいない区間（チェンジコート・となりのコートの打ち合い）
   const court = [[0.05, 0.9], [0.95, 0.9], [0.64, 0.3], [0.36, 0.3]], C = [10, 30, 50, 70, 90].map(function (t) { return { start: t, end: t + 8 }; });
   const at = function (gone, x) { return Array.from({ length: 240 }, function (_, k) { return k / 2 >= gone[0] && k / 2 < gone[1] ? x : [0.9, 0.9, 0.4]; }); };
