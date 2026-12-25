@@ -111,9 +111,101 @@
     const f = function (q) { return over(M, score, q, true); };
     return climb(p, f(p), f, 0.25, 0.03).p;
   }
+  /*
+   * ここから下の 2 つは、上の探し方で決まらなかった動画だけに使う（find の more）。
+   * tight: ハフ変換の線（1 度・1 画素きざみ）を、近くの白い画素に最小二乗で合わせ直す
+   */
+  function tight(m, l) {
+    let t = l.theta, r = l.rho;
+    for (const d of [3, 2, 1.6]) {
+      const c = Math.cos(t), s = Math.sin(t);
+      let n = 0, X = 0, Y = 0, xx = 0, xy = 0, yy = 0;
+      const add = function (x, y) {
+        if (x < 0 || y < 0 || x >= W || y >= H || !m[y * W + x] || Math.abs(x * c + y * s - r) > d) return;
+        n++; X += x; Y += y; xx += x * x; xy += x * y; yy += y * y;
+      };
+      if (Math.abs(s) > Math.abs(c)) for (let x = 0; x < W; x++) { const y = Math.round((r - x * c) / s); for (let k = -4; k <= 4; k++) add(x, y + k); }
+      else for (let y = 0; y < H; y++) { const x = Math.round((r - y * s) / c); for (let k = -4; k <= 4; k++) add(x + k, y); }
+      if (n < 15) return l;
+      const mx = X / n, my = Y / n;
+      let u = 0.5 * Math.atan2(2 * (xy / n - mx * my), xx / n - mx * mx - (yy / n - my * my)) + Math.PI / 2, v = mx * Math.cos(u) + my * Math.sin(u);
+      if (Math.cos(u - t) < 0) { u -= Math.PI; v = -v; }
+      if (Math.abs(u - t) > 0.05) return l;
+      t = u; r = v;
+    }
+    return { theta: t, rho: r, votes: l.votes };
+  }
+  /*
+   * 奥へ向かう線が 1 本しか見えないとき（コートの端から低く斜めに撮った動画）の候補。
+   * ベースラインと、それに平行なネットの上端（またはサービスライン）は、画面の外の同じ点に向かう。その点を通る地平線と奥への線の交わりが
+   * 奥の消える点になり、2 つの向きが直角なことから焦点距離も決まる。高さは、2 本の横の線の間の距離から出る
+   */
+  function oneSide(m, base, side, cand) {
+    base = base.slice(0, 12); side = side.slice(0, 8);            // はっきりした線から順に並んでいる
+    // ネットの上端は真ん中がたるむので、左右の半分で傾きが違う。2 本が出会う所を通り、傾きが間の線も使う
+    const far = base.slice();
+    base.slice(0, 7).forEach(function (a, i) {
+      base.slice(i + 1, 7).forEach(function (b) {
+        const c = O.meet(a, b), d = Math.abs(a.theta - b.theta), t = (a.theta + b.theta) / 2;
+        if (c && d > 0.015 && d < 0.12 && c[0] > 0.1 * W && c[0] < 0.9 * W && c[1] > 0.1 * H && c[1] < 0.7 * H) far.push({ theta: t, rho: c[0] * Math.cos(t) + c[1] * Math.sin(t) });
+      });
+    });
+    base.forEach(function (b) { far.forEach(function (n) {        // b: ベースライン、n: その奥の横の線
+      if (b === n) return;
+      const h = O.meet(b, n), at = { theta: 0, rho: W / 2 };
+      if (!h || (h[0] > -0.1 * W && h[0] < 1.1 * W) || Math.abs(h[0] - W / 2) > 12 * W || h[1] > 0.75 * H || h[1] < -0.6 * H) return;
+      const yb = O.meet(b, at), yn = O.meet(n, at);
+      if (!yb || !yn || yb[1] < yn[1] + 0.05 * H) return;
+      side.forEach(function (e) {
+        const q = O.meet(b, e), t = O.meet(n, e);
+        if (e === b || e === n || !q || !t || q[0] < -0.3 * W || q[0] > 1.3 * W) return;
+        for (let k = -2; k <= 2; k++) for (let g = -1; g <= 1; g += 2) {
+          const tilt = 0.02 * k, ro = g * tilt, nx = -Math.sin(tilt), ny = Math.cos(tilt);
+          const v = O.meet({ theta: Math.atan2(ny, nx), rho: nx * h[0] + ny * h[1] }, e);
+          if ((!k && g > 0) || !v || v[1] > q[1] - 0.05 * H) continue;
+          const f = Math.sqrt(Math.max(0, -((h[0] - W / 2) * (v[0] - W / 2) + (h[1] - H / 2) * (v[1] - H / 2))));
+          if (!(f > 0.38 * W && f < 1.7 * W)) continue;
+          const u = (v[0] - W / 2) * Math.cos(ro) - (v[1] - H / 2) * Math.sin(ro), w = (v[0] - W / 2) * Math.sin(ro) + (v[1] - H / 2) * Math.cos(ro);
+          const pi = Math.atan(-w / f), ya = Math.atan(-u * Math.cos(pi) / f), c = camera([0, 0, 0, ya, pi, ro, f]);
+          const ray = function (p) { return [0, 1, 2].map(function (i) { return c.R[i] * (p[0] - W / 2) / f + c.W[i] * (p[1] - H / 2) / f + c.F[i]; }); };
+          const a = ray(q), r = ray(t);
+          if (!(a[2] < -0.005 && r[1] > 0.05)) continue;
+          const gx = a[0] / -a[2], gy = a[1] / -a[2], up = r[2] / r[1];      // up: 奥の横の線へ向かって 1 m 進むごとの上がり下がり
+          [(0.95 - up * NET) / (1 + up * gy), -up * SV / (1 + up * gy)].forEach(function (z) {
+            if (!(z > 0.5 && z < 12)) return;
+            XS.forEach(function (x0) {
+              const x = x0 - z * gx, y = -z * gy;
+              if (Math.abs(x) >= 16 || !(y < 1 && y > -20)) return;
+              const p = [x, y, z, ya, pi, ro, f], s = score(camera(p), m);
+              if (s > 0.2) cand.push({ s: s, p: p });
+            });
+          });
+        }
+      });
+    }); });
+  }
+  // ベースラインが角の先まで続いている度合い（本物は角で終わる）
+  function beyond(c, m) {
+    let v = 0;
+    for (let i = 0; i < 2; i++) {
+      const a = project(c, NONE[i][0], 0, 0), b = project(c, NONE[i][3], 0, 0), st = a && b ? Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])) : 0;
+      if (st < 8 || st > 6 * W) continue;
+      let on = 0, n = 0;
+      for (let k = 0; k <= st; k++) {                             // 上下 2 画素のずれまで見る
+        const x = Math.round(a[0] + (b[0] - a[0]) * k / st), y = Math.round(a[1] + (b[1] - a[1]) * k / st);
+        if (!(x >= 6 && y >= 6 && x < W - 6 && y < H - 6)) continue;
+        n++;
+        for (let d = -2; d <= 2; d++) if (m[(y + d) * W + x]) { on++; break; }
+      }
+      if (n >= 8) v = Math.max(v, on / n);
+    }
+    return v;
+  }
+  // 線の合い具合に、ネットの上端の合い具合を足し、角の先まで続く分を引いた点数
+  const both = function (s, t, b) { return s + 0.4 * Math.min(0.6, Math.max(0, t)) - 0.4 * b; };
   // 1 場面の線からカメラの候補を作る: 奥へ向かう 2 本の交点（消える点）と焦点距離で向きが決まり、横の線 1 本との交わりの幅で高さと位置が決まる
-  function find(m) {
-    const lines = O.hough(m, W, H, 30), slope = function (l) { return -Math.cos(l.theta) / (Math.sin(l.theta) || 1e-9); };
+  function find(m, more) {
+    const lines = O.hough(m, W, H, 30).map(function (l) { return more ? tight(m, l) : l; }), slope = function (l) { return -Math.cos(l.theta) / (Math.sin(l.theta) || 1e-9); };
     const base = lines.filter(function (l) { return Math.abs(slope(l)) < 0.35; }), side = lines.filter(function (l) { return Math.abs(slope(l)) > 0.12; });
     const cand = [];
     for (let i = 0; i < side.length; i++) for (let j = 0; j < side.length; j++) {
@@ -152,13 +244,16 @@
         });
       });
     }
+    if (more) oneSide(m, base, side, cand);
     cand.sort(function (a, b) { return b.s - a.s; });
+    const rank = function (c) { c.t = more ? both(c.s, tape(camera(c.p), m), beyond(camera(c.p), m)) : c.s; return c; }, order = function (a, b) { return b.t - a.t; };
+    if (more) { cand.length = Math.min(cand.length, 300); cand.forEach(rank); cand.sort(order); }
     const top = [];
     for (let i = 0; i < cand.length && top.length < 8; i++) {
       const q = cand[i].p;
       if (top.every(function (t) { return Math.abs(t.p[0] - q[0]) > 0.7 || Math.abs(t.p[2] - q[2]) > 0.25 * q[2] || Math.abs(t.p[3] - q[3]) > 0.05; })) top.push(cand[i]);
     }
-    return top.map(function (t) { return climb(t.p, t.s, function (p) { return score(camera(p), m); }); }).sort(function (a, b) { return b.s - a.s; }).slice(0, 3);
+    return top.map(function (t) { return rank(climb(t.p, t.s, function (p) { return score(camera(p), m); })); }).sort(order).slice(0, more ? 4 : 3);
   }
 
   // 4 隅（幅 1920 換算）に一番近いカメラ
@@ -192,20 +287,52 @@
    */
   const SURE = 0.5, TAPE = 0.2;
   /*
+   * 2 回目の探し方（find の more）で見つけたものは、線の点数が低めでも、ネットの上端がはっきり合っていて（CLEAR 以上）、
+   * 手前に使っていない白線が残っていなければ使う。ネットが合わないものは、隣のコートを拾っていた。
+   * サービスラインや内側の線をベースラインと取り違えると、手前に白線が残る。手元の動画では、正しいものが 0.37 以下、取り違えが 0.69 以上
+   */
+  const LEAST = 0.38, CLEAR = 0.55, LEFT = 0.5;
+  C.left = function (M, p) {
+    const c = camera(p), a = project(c, -D, 0, 0), b = project(c, D, 0, 0);
+    if (!a || !b || !M.length) return 1;
+    return mid(M.map(function (mm) {
+      return Math.min.apply(null, mm.map(function (m) {
+        let low = 0, on = 1;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (m[y * W + x] && y > a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) + 6) low++;
+        LINES.forEach(function (l) {
+          const s = project(c, l[0], l[1], l[2]), e = project(c, l[3], l[4], l[5]), n = s && e ? Math.ceil(Math.hypot(e[0] - s[0], e[1] - s[1])) : 0;
+          if (n > 6 * W) return;
+          for (let k = 0; k <= n && n; k++) {
+            const x = Math.round(s[0] + (e[0] - s[0]) * k / n), y = Math.round(s[1] + (e[1] - s[1]) * k / n), i = y * W + x;
+            if (x > 1 && y > 1 && x < W - 2 && y < H - 2 && (m[i] || m[i - 1] || m[i + 1] || m[i - W] || m[i + W])) on++;
+          }
+        });
+        return low / on;
+      }));
+    }));
+  };
+  /*
    * frames: 480×270 の RGBA を何場面か。had: 今わかっている 4 隅（無ければ null）。
    * 戻り値 { corners, sure, score, M }。sure が true なら確認なしで使ってよい。今のコートより明らかに良いときだけ差し替える
    */
   C.read = async function (frames, had) {
     const M = [], idle = function () { return new Promise(function (ok) { setTimeout(ok, 0); }); };
     for (const d of frames) if (d) { M.push(C.masks(d)); await idle(); }
-    let best = null;
-    for (const m of M) for (let k = 0; k < 2; k++) {
-      find(m[k]).forEach(function (r) { const s = C.fit(M, r.p); if (!best || s > best.score) best = { score: s, p: r.p }; });
-      await idle();
-    }
     const now = had ? C.fit(M, C.fromCorners(had)) : 0;
-    if (best) { best.p = polish(M, best.p); best.corners = C.corners(best.p); best.tape = C.tape(M, best.p); }
-    const ok = !!(best && best.corners && best.score >= SURE && best.tape >= TAPE && O.courtFromCorners(best.corners));
+    const all = function (s, p) { return both(s, C.tape(M, p), over(M, beyond, p)); };
+    const search = async function (more) {
+      let best = null;
+      for (const m of M) for (let k = 0; k < 2; k++) {
+        find(m[k], more).forEach(function (r) { const s = C.fit(M, r.p), t = more ? all(s, r.p) : s; if (!best || t > best.t) best = { t: t, score: s, p: r.p }; });
+        await idle();
+      }
+      if (best) { best.p = polish(M, best.p); best.corners = C.corners(best.p); best.tape = C.tape(M, best.p); }
+      const fine = !!(best && best.corners && O.courtFromCorners(best.corners)) && !(more && over(M, beyond, best.p) > 0.7);
+      return { best: best, ok: fine && (more ? best.score >= LEAST && best.tape >= CLEAR && C.left(M, best.p) < LEFT : best.score >= SURE && best.tape >= TAPE) };
+    };
+    let got = await search(false);
+    if (!got.ok && now < 0.1) { const r = await search(true); if (r.ok || (r.best && (!got.best || r.best.t > all(got.best.score, got.best.p)))) got = r; }
+    const best = got.best, ok = got.ok;
     if (had && !(ok && (now < 0.1 || (best.score >= 0.65 && best.score >= now + 0.2)))) return { corners: had, sure: true, kept: true, score: now, M: M };
     return { corners: best && best.corners && best.score >= 0.2 ? best.corners : null, sure: ok, score: best ? best.score : 0, M: M };
   };

@@ -14,7 +14,7 @@ function picture(p, s, seed) {
   const w = W * s, h = H * s, img = new Uint8ClampedArray(w * h * 4), c = C.camera(p), hz = C.project(c, p[0] + 1000 * Math.sin(p[3]), p[1] + 1000 * Math.cos(p[3]), 0)[1] * s;
   let r = seed; const rnd = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, n = rnd() < 0.06 ? 60 : rnd() * 16, g = y < hz; img[i] = (g ? 120 : 60) + n; img[i + 1] = (g ? 150 : 120) + n; img[i + 2] = (g ? 190 : 80) + n; img[i + 3] = 255; }
-  if (!p.none) C.LINES.forEach((l) => {
+  if (!p.none) C.LINES.filter((l, i) => !p.only || p.only.indexOf(i) >= 0).forEach((l) => {
     const n = 3000;
     for (let k = 0; k <= n; k++) {
       const q = C.project(c, l[0] + (l[3] - l[0]) * k / n, l[1] + (l[4] - l[1]) * k / n, l[2] + (l[5] - l[2]) * k / n);
@@ -33,6 +33,10 @@ const CUT = [3.4, -7, 1.8, -0.08, 0.28, 0.02, 0.8 * W];      // 手前の左の�
     const truth = C.corners(p), r = await C.read([1, 2, 3].map((k) => picture(p, 1, k * 77)), null), d = r.corners ? gap(r.corners, truth) : Infinity;
     check('read: ' + name, r.sure && d < 20, 'score ' + r.score.toFixed(2) + '・ずれ ' + d.toFixed(0) + ' px');
   }
+  // コートの端から低く斜めに撮り、奥へ向かう線が 1 本しか見えない（ベースライン・左のシングルスの線・サービスライン・ネットの上端だけ）
+  const one = [-4.4, -6.5, 1.8, 0.47, 0.03, -0.03, 0.81 * W]; one.only = [0, 3, 5, 7, 8];
+  const low = await C.read([1, 2, 3].map((k) => picture(one, 1, k * 77)), null), lt = low.corners ? gap(low.corners, C.corners(one)) : Infinity;
+  check('read: low diagonal view with a single side line', low.sure && lt < 40, 'score ' + low.score.toFixed(2) + '・ずれ ' + lt.toFixed(0) + ' px');
   const none = CUT.slice(); none.none = true;
   const blank = await C.read([1, 2].map((k) => picture(none, 1, k * 91)), null);
   check('no lines: not sure', !blank.sure, 'score ' + blank.score.toFixed(2));
