@@ -34,7 +34,6 @@
     ],
   };
   const NUDGE = 0.5;
-  const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
   const state = {
     mode: 'golf', file: null, reader: null, info: null, prep: null, keyframeSec: 0,
@@ -877,10 +876,9 @@
     };
   }
 
-  function matchTitle(ts) {
-    const d = new Date(ts);
-    return WEEKDAYS[d.getDay()] + '曜の試合';
-  }
+  // 試合は名前を付けず、「試合のハイライト」と日付で見せる
+  const MATCH_TITLE = '試合のハイライト';
+  function cutTitle() { return state.cutKind === 'serves' ? 'サーブ集' : state.cutKind === 'strokes' ? 'ストローク集' : MATCH_TITLE; }
   function matchDate(ts, withTime) {
     const d = new Date(ts);
     const p = function (x) { return (x < 10 ? '0' : '') + x; };
@@ -905,8 +903,8 @@
       box.appendChild(stat('サーブのみ', String(r.serveOnly)));
       bars($('rallyChart'), r.shots, true);
       $('rallyChart').setAttribute('aria-label', 'ポイントごとの打数: ' + r.shots.join('、'));
-      $('matchMeta').textContent = matchDate(state.matchId, true) + '・元の動画 ' + fmt(dur);
-      $('matchTitle').textContent = matchTitle(state.matchId);
+      $('matchMeta').textContent = matchDate(state.matchId) + '・元の動画 ' + fmt(dur);
+      $('matchTitle').textContent = cutTitle();
     } else {
       $('matchMeta').textContent = '元の動画 ' + fmt(dur);
       $('matchTitle').textContent = '';
@@ -935,7 +933,7 @@
   function currentRecord(total) {
     const r = rallyStats();
     return {
-      id: state.matchId, title: matchTitle(state.matchId), date: state.matchId,
+      id: state.matchId, date: state.matchId,
       points: state.count, highlight: Math.round(total), duration: Math.round(state.info.duration),
       longest: r.longest, avg: Math.round(r.avg * 10) / 10, serveOnly: r.serveOnly,
       shots: r.shots.slice(0, 300), thumb: state.matchThumb,
@@ -1022,20 +1020,20 @@
     $('homeLatest').innerHTML = ''; $('feed').innerHTML = '';
     const more = $('feedMore'); if (more) more.remove();
     if (!has) { if (!heroTyped) { heroTyped = true; typeIn($('heroTitle')); } return; }
-    // 直近の試合の名前。開いたときと、新しい試合が入ったときだけ打ち込む
+    // 見出しは、開いたときと、新しい試合が入ったときだけ打ち込む
     if ($('homeTitle').dataset.id !== String(list[0].id)) {
       $('homeTitle').dataset.id = list[0].id;
-      $('homeTitle').textContent = list[0].title + '。';
+      $('homeTitle').textContent = MATCH_TITLE;
       typeIn($('homeTitle'));
     }
-    $('homeDate').textContent = matchDate(list[0].date, true);
+    $('homeDate').textContent = dayLabel(list[0], list);
     renderLatest(list[0]);
     renderWeek(list);
     renderTrend(list);
     const past = list.slice(1);
     $('homePast').hidden = !past.length;
     $('pastCount').textContent = past.length + ' 試合';
-    (feedAll ? past : past.slice(0, FEED_MAX)).forEach(function (x) { $('feed').appendChild(matchRow(x)); });
+    (feedAll ? past : past.slice(0, FEED_MAX)).forEach(function (x) { $('feed').appendChild(matchRow(x, list)); });
     if (!feedAll && past.length > FEED_MAX) {
       const b = el('button', 'feed-more', 'すべて見る（' + past.length + ' 試合）');
       b.type = 'button'; b.id = 'feedMore';
@@ -1072,7 +1070,7 @@
     fillPic(pic, x);
     const play = el('button', 'play');
     play.type = 'button';
-    play.setAttribute('aria-label', x.title + 'を開く');
+    play.setAttribute('aria-label', matchDate(x.date) + 'の試合を開く');
     play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>';
     pic.appendChild(play);
     play.addEventListener('click', function () { openMatch(x); });
@@ -1133,19 +1131,23 @@
     });
     box.setAttribute('aria-label', '試合ごとの最長ラリー: ' + L.map(function (x) { return matchDate(x.date) + ' ' + (x.longest || 0) + '打'; }).join('、'));
   }
-  function matchRow(x) {
+  // 日付。同じ日に 2 試合あるときだけ時刻も出す
+  function dayLabel(x, list) {
+    const d = matchDate(x.date);
+    return matchDate(x.date, list.some(function (y) { return y !== x && matchDate(y.date) === d; }));
+  }
+  function matchRow(x, list) {
     const li = el('li', 'match');
     const pic = el('div', 'pic'); fillPic(pic, x); li.appendChild(pic);
     const t = el('div', 't');
-    t.appendChild(el('b', '', x.title));
-    t.appendChild(el('span', '', matchDate(x.date)));
+    t.appendChild(el('b', '', dayLabel(x, list)));
     const s = el('span', '');
     s.appendChild(el('em', '', String(x.points || 0))); s.appendChild(document.createTextNode(' ポイント・最長 '));
     s.appendChild(el('em', '', String(x.longest || 0))); s.appendChild(document.createTextNode(' 打'));
     t.appendChild(s); li.appendChild(t);
-    const sh = el('button', 'share'); sh.type = 'button'; sh.innerHTML = SHARE_SVG; sh.setAttribute('aria-label', x.title + 'の共有画像を作る');
+    const sh = el('button', 'share'); sh.type = 'button'; sh.innerHTML = SHARE_SVG; sh.setAttribute('aria-label', matchDate(x.date) + 'の試合の共有画像を作る');
     sh.addEventListener('click', function () { openShare(x); });
-    const op = el('button', 'open', '開く'); op.type = 'button'; op.setAttribute('aria-label', x.title + 'を開く');
+    const op = el('button', 'open', '開く'); op.type = 'button'; op.setAttribute('aria-label', matchDate(x.date) + 'の試合を開く');
     op.addEventListener('click', function () { openMatch(x); });
     li.appendChild(op);
     li.appendChild(sh);
@@ -1895,9 +1897,11 @@
     $('downloadLink').href = state.outUrl;
     $('downloadLink').download = file.name;
     const on = state.clips.filter(function (c) { return c.on; }).length;
-    // 見出し: 何ができたか（試合名があれば「〇〇のハイライト」）
-    const mt = state.mode === 'tennis' && $('matchTitle') ? $('matchTitle').textContent.trim() : '';
-    $('doneTitle').textContent = stats.title || (mt && (state.cutKind || 'points') === 'points' ? mt + 'の' : '') + (stats.ball ? (state.mode === 'tennis' ? '落下点・IN/OUT' : '球筋つきスイング集') : state.mode !== 'tennis' ? 'スイング集' : state.cutKind === 'serves' ? 'サーブ集' : state.cutKind === 'strokes' ? 'ストローク集' : 'ハイライト');
+    // 見出し: 何ができたか。テニスは下に日付
+    const tennis = state.mode === 'tennis';
+    $('doneTitle').textContent = stats.title || (stats.ball ? (tennis ? '落下点・IN/OUT' : '球筋つきスイング集') : tennis ? cutTitle() : 'スイング集');
+    $('doneDate').hidden = !tennis;
+    $('doneDate').textContent = tennis ? matchDate(state.matchId) : '';
     const box = $('doneSummary');
     box.innerHTML = '';
     box.appendChild(stat(state.unit, String(stats.count || on), '本', true));
@@ -1911,7 +1915,6 @@
     mm.hidden = !stats.bounces;
     if (stats.bounces) { const g = mm.getContext('2d'); g.clearRect(0, 0, mm.width, mm.height); Overlay.drawMap(g, stats.bounces, Infinity, 0, 0, 2); }
     box.setAttribute('aria-label', '完成: ' + fmt(stats.duration) + '・' + formatSize(file.size) + '（元 ' + fmt(state.info.duration) + '）');
-    const tennis = state.mode === 'tennis';
     $('doneHead').hidden = tennis && !!stats.main;      // 最初に作った動画の画面からは、下のタブかボタンで移る
     $('backBtn').setAttribute('aria-label', tennis ? KINDS[state.cutKind || 'points'].name + 'に戻る' : '調整に戻る');
     if (tennis) { renderMore(); renderSummary(); }
@@ -2033,7 +2036,7 @@
     g.textBaseline = 'alphabetic';
     g.fillStyle = '#C8F135';
     g.font = '800 46px ' + FONT;
-    g.fillText(rec.title, X, 200);
+    g.fillText(MATCH_TITLE, X, 200);
     g.fillStyle = '#D6D6D6';
     g.font = '500 36px ' + FONT;
     g.fillText(matchDate(rec.date), X, 254);

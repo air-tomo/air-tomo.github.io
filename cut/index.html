@@ -394,6 +394,8 @@
   .sec-head span { font-size: 12px; color: var(--muted); }
   .now-head { padding: 14px 0 18px; }
   .now-head .hero-title { font-size: clamp(36px, 11vw, 48px); margin: 0; overflow-wrap: anywhere; }
+  .done-title:has(+ .done-date:not([hidden])) { margin-bottom: 2px; }
+  .done-date { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
   .now-head p { font-size: 13px; color: var(--muted); margin: 4px 0 0; }
   .latest-pic { position: relative; margin: 0 -16px; border: 0; aspect-ratio: 16 / 9; background: #161616; overflow: hidden; }
   .latest-pic img, .latest-pic > svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -662,6 +664,7 @@
   <section id="stepDone" hidden>
     <div class="head" id="doneHead"><button type="button" class="icon-btn" id="backBtn" aria-label="調整に戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
     <p class="done-title" id="doneTitle">ハイライト動画</p>
+    <p class="done-date" id="doneDate" hidden></p>
     <video id="outVideo" playsinline controls preload="metadata"></video>
     <div class="stats" id="doneSummary"></div>
     <canvas id="matchMap" class="matchmap" width="420" height="800" aria-label="この動画の落下点" hidden></canvas>
