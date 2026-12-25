@@ -106,6 +106,27 @@ for loc in ('ja', 'en-US'):
         call('POST', '/betaBuildLocalizations', {'data': {'type': 'betaBuildLocalizations', 'attributes': {'locale': loc, 'whatsNew': WHAT},
                                                           'relationships': {'build': {'data': {'type': 'builds', 'id': bid}}}}}, ok=(201, 409))
 
+# 内部テスト用グループが無ければ作り、App Store Connect の利用者（持ち主・管理者）をテスターにする。
+# 内部テストは審査なしで、すぐ TestFlight に出る。メールアドレスはログに出さない。
+if not [x for x in d0 if x['attributes'].get('isInternalGroup')]:
+    s, gnew = call('POST', '/betaGroups', {'data': {'type': 'betaGroups',
+                   'attributes': {'name': '内部テスト', 'isInternalGroup': True, 'hasAccessToAllBuilds': True},
+                   'relationships': {'app': {'data': {'type': 'apps', 'id': app}}}}}, ok=(201,))
+    print('internal group created:', s)
+    if s == 201:
+        d0.append(gnew['data'])
+for ig in [x for x in d0 if x['attributes'].get('isInternalGroup')]:
+    s, us = call('GET', '/users?limit=50')
+    for u in us.get('data', []):
+        at = u['attributes']
+        roles = at.get('roles') or []
+        if not ({'ACCOUNT_HOLDER', 'ADMIN'} & set(roles)) or not at.get('username'):
+            continue
+        s, _ = call('POST', '/betaTesters', {'data': {'type': 'betaTesters',
+                    'attributes': {'email': at['username'], 'firstName': at.get('firstName') or '', 'lastName': at.get('lastName') or ''},
+                    'relationships': {'betaGroups': {'data': [{'type': 'betaGroups', 'id': ig['id']}]}}}}, ok=(201, 409))
+        print('internal tester', '/'.join(roles) + ':', 'already' if s == 409 else s)
+
 # 内部グループ（審査なしですぐ配信される）にも入れる
 for ig in [x for x in d0 if x['attributes'].get('isInternalGroup')]:
     s, _ = call('POST', '/betaGroups/%s/relationships/builds' % ig['id'], {'data': [{'type': 'builds', 'id': bid}]})
