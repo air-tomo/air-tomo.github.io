@@ -1,0 +1,48 @@
+# アプリの体の検出とボール探し（ServeScan.swift + FlyScan.c）を GitHub の Mac で公開の試合にかけ、出た値を全部残す。手動実行のみ。
+# パソコンでの採点は別の姿勢推定モデル（RTMPose）の値を使っているので、iPhone の値で採点し直して差を見るためのもの。動画は残さない。
+name: ios-scan
+on:
+  workflow_dispatch:
+    inputs:
+      groups: { description: '[[{"id","url","t","d"}, …], …]（内側の配列ごとに 1 台）', required: true }
+permissions:
+  contents: read
+jobs:
+  scan:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        group: ${{ fromJSON(inputs.groups) }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)/Contents/Developer"
+          which ffmpeg || brew install -q ffmpeg
+          A=apps/cut-app/ios/App/App; ls $A
+          H=$(ls $A/*Bridging*.h 2>/dev/null | head -1); C=$(ls $A/FlyScan.c)
+          clang -O2 -c "$C" -o "$RUNNER_TEMP/fly.o" -I $A
+          echo '#include "FlyScan.h"' > "$RUNNER_TEMP/b.h"
+          swiftc -O -import-objc-header "$RUNNER_TEMP/b.h" -Xcc -I$A $A/ServeScan.swift tests/native/serves/main.swift "$RUNNER_TEMP/fly.o" -o "$RUNNER_TEMP/serves"
+      - name: Scan
+        env:
+          G: ${{ toJSON(matrix.group) }}
+        run: |
+          mkdir out
+          python3 - <<'PY'
+          import json, os, subprocess, time
+          T = os.environ['RUNNER_TEMP']
+          for v in json.loads(os.environ['G']):
+              w = T + '/w.mp4'; s = time.time()
+              r = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-ss', str(v['t']), '-t', str(v['d']), '-i', v['url'], '-an', '-vf', 'fps=30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', w])
+              if r.returncode: print(v['id'], 'ng'); continue
+              a = time.time()
+              with open('out/%s.json' % v['id'], 'w') as f: r = subprocess.run([T + '/serves', w, 'all'], stdout=f)
+              print(v['id'], r.returncode, 'get %.0f scan %.0f' % (a - s, time.time() - a), os.path.getsize('out/%s.json' % v['id']), flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'scan-${{ strategy.job-index }}', path: out }
