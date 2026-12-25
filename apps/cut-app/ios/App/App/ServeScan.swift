@@ -128,7 +128,12 @@ final class ServeScan {
         let req = VNDetectHumanRectanglesRequest()
         req.upperBodyOnly = false
         do { try VNImageRequestHandler(ciImage: im, options: [:]).perform([req]) } catch { how.append(0); return nil }
-        let box = (req.results ?? []).filter { $0.confidence >= 0.4 }.map { $0.boundingBox }.filter { $0.height > 0.055 && (1 - $0.minY > 0.46 || $0.height > 0.22) }.max { $0.height < $1.height }
+        var box: CGRect? = nil
+        for o in req.results ?? [] where o.confidence >= 0.4 {
+            let q = o.boundingBox, foot = 1 - Double(q.minY), tall = Double(q.height)
+            guard tall > 0.055, foot > 0.46 || tall > 0.22 else { continue }
+            if box == nil || q.height > box!.height { box = q }
+        }
         guard let b = box else { how.append(0); return nil }
         let bh = Double(b.height), w = max(1.6 * bh / aspect, Double(b.width) * 1.6)
         if let (h, r) = zoom(im, CGRect(x: Double(b.midX) - w / 2, y: Double(b.minY) - 0.2 * bh, width: w, height: 1.7 * bh)), let g = ServeScan.nearPlayer(h, in: r, t: t, aspect: aspect, near: nil) { how.append(3); return g }
