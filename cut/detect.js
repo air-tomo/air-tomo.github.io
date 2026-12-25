@@ -2125,6 +2125,74 @@
       return { start: e ? Math.max(c.start, Math.min(e.end, c.end)) : c.start, end: Math.min(c.end, n ? n.start : src.dur) };
     }).filter(function (c) { return c.end - c.start >= 1.5; });
   }
+  /* ポイントが終わった後の待ち時間を切る。区間の中を 0.5 秒ごとに見て「もう終わっているか」を決定木（M.over、勾配ブースティング）で当て、
+     その後ずっと「終わった」なら、そこから OVER.wait 秒で切る。手がかりは 57 個: 最後の打球・球からの時間、この先に残る打球・球・点数、
+     手前の選手の歩く速さと位置、手首の速さ、奥の動き、打球の間隔からの遅れ、次の区間までの時間など（overInputs の順）。
+     clips は残す区間、all はフォルトや外した区間も含めた一覧 */
+  const OVER = { from: 2, step: 0.5, wait: 1.5, keep: 0.8 };
+  function overInputs(clips, all, src, motion, M) {
+    const back = netDistance(src.court), side = netDistance(src.court, true), F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full);
+    const P = src.spots.map(function (p) {
+      if (!p || !(p[2] > 0)) return null;
+      const y = back(p[0] * 9 / 16, p[1]), x = side(p[0] * 9 / 16, p[1]);
+      return isFinite(x) && isFinite(y) && y > -2 && y < 25 && Math.abs(x) < 15 ? [x, y] : null;
+    });
+    const up = function (a) { return a.slice().sort(function (x, y) { return x - y; }); }, max = function (a) { return a.length ? Math.max.apply(null, a) : null; };
+    const mean = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; };
+    const wsp = src.wsp || [], fps = src.wspFps || 8, seen = up(wsp.filter(function (x) { return x >= 0; })), top = seen.length ? seen[Math.floor(seen.length * 0.97)] : 1;
+    const wrist = function (a, b) { const m = max(wsp.slice(Math.max(0, Math.floor(a * fps)), Math.ceil(b * fps)).filter(function (x) { return x >= 0; })); return m === null ? null : m / top; };
+    const body = function (a, b) { return mean(src.move.slice(Math.max(0, Math.floor(a * 2)), Math.ceil(b * 2)).filter(function (x) { return x !== null && x >= 0; }).map(function (x) { return Math.min(2, x); })); };
+    const st = motion.steps, q75 = motion.far.map(function (v) { return up(v)[Math.floor(v.length * 0.75)] + 1e-4; });
+    const far = function (k, a, b) { const o = []; st.forEach(function (t, i) { if (t >= a && t < b) o.push(Math.min(5, motion.far[k][i] / q75[k])); }); return mean(o); };
+    const at = function (t) { return P[Math.round(t * 2)] || null; };
+    const speed = function (a, b) { const u = at(a), w = at(b); return u && w ? Math.hypot(u[0] - w[0], u[1] - w[1]) / (b - a) : null; };
+    const fore = function (a, b) { const u = at(a), w = at(b); return u && w ? w[1] - u[1] : null; };
+    const score = function (a, b) { return max(z.slice(Math.max(0, Math.floor(a)), Math.max(0, Math.ceil(b)))); };
+    const count = function (l, a, b) { return l.filter(function (h) { return h > a && h <= b; }).length; };
+    const rise = function (f) { return f[3][f[3].length - 1] - f[3][1]; };
+    return clips.map(function (c) {
+      const best = score(c.start, c.end), hits = src.hits.filter(function (h) { return h >= c.start - 1; }), weak = src.weak.filter(function (h) { return h >= c.start - 1; });
+      const fly = F.filter(function (f) { return f[1] > c.start; }), next = all.filter(function (k) { return k.start >= c.end - 0.01; }).reduce(function (m, k) { return Math.min(m, k.start); }, Infinity);
+      const T = [], X = [];
+      for (let t = Math.ceil((c.start + OVER.from) * 2) / 2; t <= c.end + 0.01; t += OVER.step) {
+        const h = hits.filter(function (x) { return x <= t; }).pop(), w = weak.filter(function (x) { return x <= t; }).pop(), f = fly.filter(function (x) { return x[0] <= t; }).pop();
+        const flown = function (a, b) { return F.filter(function (x) { return x[0] > a && x[0] <= b; }).length; }, now = z[Math.min(z.length - 1, Math.floor(t))], p = at(t);
+        const past = hits.filter(function (x) { return x <= t + 0.05; }), gaps = up(past.slice(1).map(function (x, i) { return x - past[i]; }).filter(function (x) { return x > 0.5 && x < 3; }));
+        const after = src.hits.filter(function (x) { return x > t + 0.05; })[0], around = src.hits.filter(function (x) { return x > t - 6 && x <= t + 4; });
+        const ahead = F.filter(function (x) { return x[0] > t && x[0] < t + 5; });
+        let run = 0, there = 0;
+        for (let u = t; u < t + 4; u += 0.5) run = Math.max(run, speed(u, u + 1) || 0);
+        for (let u = t; u <= t + 4; u += 0.5) there += at(u) ? 1 / 9 : 0;
+        T.push(t);
+        X.push([t - c.start, h === undefined ? 20 : t - h, w === undefined ? 20 : t - w, f ? Math.max(0, t - f[1]) : 20, f && f[1] > t ? 1 : 0,
+          f ? rise(f) : null, f ? f[3][f[3].length - 1] : null, f ? f[3][f[3].length - 2] : null, f ? f[1] - f[0] : null,
+          count(src.hits, t, t + 1.5), count(src.hits, t + 1.5, t + 4), count(src.weak, t, t + 1.5), count(src.weak, t + 1.5, t + 4), count(src.hits, t - 4, t), count(src.weak, t - 4, t),
+          flown(t, t + 1.5), flown(t + 1.5, t + 4), flown(t - 4, t),
+          now, now / Math.max(0.5, best), score(t - 3, t), score(t + 1, t + 2), score(t + 2, t + 4), score(t + 4, t + 7), best,
+          speed(t - 1, t), speed(t, t + 1), speed(t + 1, t + 2), speed(t, t + 3), fore(t, t + 3), fore(t - 1.5, t), p ? p[1] : null, p ? Math.abs(p[0]) : null,
+          body(t - 1.5, t), body(t, t + 1.5), body(t + 1.5, t + 4), wrist(t - 1.5, t), wrist(t, t + 1.5), wrist(t + 1.5, t + 4),
+          far(0, t - 1.5, t), far(0, t, t + 1.5), far(0, t + 1.5, t + 4), far(1, t - 1.5, t), far(1, t, t + 1.5), far(1, t + 1.5, t + 4), Math.min(30, next - t),
+          t + 1 < c.end + 1 ? score(t + 1, c.end + 1) : -9, count(src.hits, t + 0.3, c.end), count(src.weak, t + 0.3, c.end), F.filter(function (x) { return x[0] > t && x[0] < c.end; }).length, c.end - t,
+          Math.min(9, ((after === undefined ? t + 20 : after) - (past.length ? past[past.length - 1] : c.start)) / (gaps.length ? gaps[gaps.length >> 1] : 1.4)),
+          around.filter(function (x, i) { return i && x - around[i - 1] < 0.75; }).length,
+          mean(fly.filter(function (x) { return x[0] <= t; }).slice(-3).map(function (x) { return Math.abs(rise(x)); })), max(ahead.map(function (x) { return Math.abs(rise(x)); })) || 0, run, there]);
+      }
+      return { t: T, x: X };
+    });
+  }
+  // 区間ごとの新しい終わり（切らないものは今のまま）
+  function overEnds(clips, all, src, motion, M) {
+    const K = M && M.over, ends = clips.map(function (c) { return c.end; });
+    if (!K || !clips.length || !M.full || !src || !src.extra || !src.fly || !src.move || !src.spots || !src.court || !motion || !motion.far || !motion.steps.length || !(src.dur >= RALLY_MIN) || fewBalls(src)) return ends;
+    return overInputs(clips, all, src, motion, M).map(function (q, i) {
+      // 勾配ブースティング: 木の値の合計を 0〜1 にする
+      const p = treeVotes(K, q.x).map(function (v) { return 1 / (1 + Math.exp(-(K.base + K.n * (K.leaf[0] + v * (K.leaf[1] - K.leaf[0]))))); });
+      let j = p.length;
+      while (j > 0 && p[j - 1] >= K.th * OVER.keep) j--;
+      for (; j + 1 < p.length; j++) if (p[j] >= K.th && p[j + 1] >= K.th) return Math.min(ends[i], q.t[j] + OVER.wait);
+      return ends[i];
+    });
+  }
   function deadScores(clips, src, motion, M) {
     const K = M.dead;
     // 分からない値は平均とみなす
@@ -2172,7 +2240,7 @@
     deadClips: deadClips, absentClips: absentClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, overInputs: overInputs, overEnds: overEnds, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

@@ -592,6 +592,7 @@
     applyPractice();
     addMissed();
     applyDead();
+    cutOver();
     // 自動で出した区間を覚えておく（修正データの書き出しで、手で直した結果と並べる）
     state.auto = state.clips.map(function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2), c.on ? 1 : 0]; });
     renderClips();
@@ -834,6 +835,14 @@
     state.count += more.length;
     if (state.points) state.points = state.points.concat(more.map(function (c) { return { hits: c.hits, parts: [{ start: c.start, end: c.end, hits: c.hits }] }; }))
       .sort(function (a, b) { return a.parts[0].start - b.parts[0].start; });
+  }
+
+  // ポイントが終わった後の待ち時間を切る（Detect.overEnds）
+  function cutOver() {
+    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || !state.motion || !state.motion.far) return;
+    const src = rallySrc(), live = state.clips.filter(function (c) { return c.on && !c.fault; });
+    if (!src || !live.length) return;
+    Detect.overEnds(live, state.clips, Object.assign(src, { extra: extraNow() }), state.motion, RallyModel).forEach(function (e, i) { live[i].end = e; });
   }
 
   // ポイントが入っていなさそうな区間（歩き・ボール拾い・ボール出し）は外しておく（Detect.deadClips）。一覧には残るので戻せる。

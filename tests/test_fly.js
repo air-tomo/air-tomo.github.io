@@ -449,6 +449,18 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
       check('app adds missed points before dropping empty ones', /applyPractice\(\);\s+addMissed\(\);\s+applyDead\(\);/.test(app), 'cut/app.js');
     }
+    { // 終わった後の待ち時間を切る（overEnds）
+      const E = [{ start: 19, end: 48 }], src3 = Object.assign({}, base, { spots: stay }), q = D.overInputs(E, E, src3, mo, RM)[0], K = RM.over, th = K.th;
+      check('over: 57 clues every half second from 2 s after the start', q.t[0] === 21 && q.t[1] === 21.5 && q.x.every((x) => x.length === 57) && K.med.length === 57, q.t.length + ' 個');
+      check('over: time since the last hit grows after the rally, hits still to come fall to zero', q.x[q.t.indexOf(40)][1] > 10 && q.x[q.t.indexOf(40)][47] === 0 && q.x[0][47] > 3, '');
+      // この合成データは選手がずっと立ったままで点が 0.6 までしか上がらないので、基準を 0.5 にして切る場所だけを見る
+      K.th = 0.5; const e = D.overEnds(E, E, src3, mo, RM)[0]; K.th = th;
+      check('over: the quiet tail is cut but the rally is kept', e > 31 && e < 37, String(e));
+      K.th = 1.1; const same = D.overEnds(E, E, src3, mo, RM)[0]; K.th = th;
+      check('over: nothing is cut when the point never looks finished, or clues are missing', same === 48 && D.overEnds(E, E, Object.assign({}, src3, { fly: [] }), mo, RM)[0] === 48 && D.overEnds(E, E, src3, { steps: mo.steps }, RM)[0] === 48, '');
+      const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
+      check('app cuts the tails after dropping empty clips', /applyDead\(\);\s+cutOver\(\);/.test(app), 'cut/app.js');
+    }
     const off = (o, m) => !D.walkClips(c, Object.assign({}, base, { spots: walk }, o), m || mo, RM).some(Boolean);
     check('walk rule stays off: eye level, few balls, no positions, no far motion', off({ near: true }) && off({ fly: [] }) && off({ spots: null }) && off({}, { steps: mo.steps }), 'ok');
   }
