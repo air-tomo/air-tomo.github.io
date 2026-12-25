@@ -683,7 +683,7 @@
   function extraNow() {
     if (state.body && state.prep) {   // コートの位置を直したら計算し直す（記録から開いた試合は、残してある値のまま）
       const n = nearNow();
-      if (!state.extra || state.extraOf !== n) { state.extra = Detect.rallyExtra(state.prep, n.body, n.wsp, state.wspFps || 8, state.prep.duration); state.extraOf = n; }
+      if (!state.extra || state.extraOf !== n || state.extraMotion !== state.motion) { state.extra = Detect.rallyExtra(state.prep, n.body, n.wsp, state.wspFps || 8, state.prep.duration, state.motion); state.extraOf = n; state.extraMotion = state.motion; }
     }
     return state.extra || null;
   }
