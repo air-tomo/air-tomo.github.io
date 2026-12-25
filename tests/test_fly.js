@@ -8,6 +8,7 @@ const check = (n, ok, d) => { console.log((ok ? '  ok   ' : '  NG   ') + n + ': 
 
 // 1) C: 灰色の背景に、飛ぶ球（小さい点）と歩く人（大きい四角）
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fly-')), bin = path.join(dir, 'fly');
+process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));   // 溜まるとディスクがいっぱいになる
 execFileSync('cc', ['-O2', '-o', bin, path.join(__dirname, 'public/fly/flymain.c'), path.join(__dirname, '../apps/cut-app/ios/App/App/FlyScan.c'), '-lm']);
 const W = 960, H = 540, N = 60, raw = Buffer.alloc(W * H * N, 90);
 const box = (f, x, y, w, h, v) => { for (let j = Math.round(y); j < y + h; j++) for (let i = Math.round(x); i < x + w; i++) if (i >= 0 && i < W && j >= 0 && j < H) raw[f * W * H + j * W + i] = v; };
@@ -462,8 +463,19 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       check('begin: 69 clues for the first 10 seconds', b.t[0] === 12 && b.t[b.t.length - 1] === 22 && b.x.every((x) => x.length === 69) && N.med.length === 69 && b.x[0][57] === 9, b.t.length + ' 個');
       check('begin: the wait before the serve is cut but the serve (20 s) is kept', h0 > 14 && h0 < 20, String(h0));
       check('begin: without the balls nothing is cut', D.beginStarts(G, G, Object.assign({}, src3, { fly: [] }), mo, RM)[0] === 12, '');
+      // 途中で切れたラリーを延ばす・つなぐ（この合成データでも、19 秒からのラリーは 30 秒過ぎまで続く）
+      const two = () => [{ start: 19, end: 24, hits: 3 }, { start: 27, end: 33, hits: 4 }], W = RM.more, low = W.low, up = W.th, L = two();
+      const w = D.moreInputs(L, L, src3, mo, RM);
+      check('more: 66 clues from 3 s before the end up to the next clip', w[0].t[0] === 21 && w[0].end === 27 && w[0].x.every((x) => x.length === 66) && W.med.length === 66 && w[1].end === 45, w[0].t.length + ' 個');
+      W.low = 1.1; W.th = 1.1; const j = D.moreEnds(L, L, src3, mo, RM);
+      check('more: never finished until the next clip means one point', j[0].join === L[1] && j[1].join === null, '');
+      const g = D.trimClips(L, L, src3, mo, RM);
+      check('trim: joined clips become one, with the hits added up', g.length === 1 && g[0] === L[1] && L[0].end >= 33 && L[0].hits === 7 && L[0].start >= 19, JSON.stringify(L[0]));
+      W.low = 0; W.th = up; const s2 = two(), k2 = D.moreEnds(s2, s2, src3, mo, RM); W.low = low;
+      check('more: a finished point is left alone', k2.every((x, i) => x.end === s2[i].end && !x.join), '');
+      check('more: without the balls nothing changes', D.moreEnds(two(), two(), Object.assign({}, src3, { fly: [] }), mo, RM).every((x) => !x.join), '');
       const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
-      check('app cuts the tails after dropping empty clips', /applyDead\(\);\s+cutOver\(\);/.test(app), 'cut/app.js');
+      check('app cuts the tails after dropping empty clips', /applyDead\(\);\s+cutOver\(\);\s+numberClips\(\);/.test(app), 'cut/app.js');
     }
     const off = (o, m) => !D.walkClips(c, Object.assign({}, base, { spots: walk }, o), m || mo, RM).some(Boolean);
     check('walk rule stays off: eye level, few balls, no positions, no far motion', off({ near: true }) && off({ fly: [] }) && off({ spots: null }) && off({}, { steps: mo.steps }), 'ok');

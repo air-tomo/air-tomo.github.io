@@ -163,6 +163,7 @@ try { chromium = require('playwright').chromium; } catch (e) { /* なし */ }
 (async () => {
   if (!chromium) { console.log('  skip browser test (no playwright)'); return finish(); }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'play-'));
+  process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));   // 溜まるとディスクがいっぱいになる
   const video = path.join(tmp, 'p.mp4');
   // 緑の地面に白いコートの線（tests/test_overlay.js と同じ形）、20〜40 秒だけ人くらいの四角が手前のベースラインの上を動く
   const O = require(path.join(ROOT, 'cut', 'overlay.js'));

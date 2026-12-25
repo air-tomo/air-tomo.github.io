@@ -593,6 +593,7 @@
     addMissed();
     applyDead();
     cutOver();
+    numberClips();
     // 自動で出した区間を覚えておく（修正データの書き出しで、手で直した結果と並べる）
     state.auto = state.clips.map(function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2), c.on ? 1 : 0]; });
     renderClips();
@@ -837,14 +838,34 @@
       .sort(function (a, b) { return a.parts[0].start - b.parts[0].start; });
   }
 
-  // サーブの前と、ポイントが終わった後の待ち時間を切る（Detect.beginStarts・overEnds）。どちらも切る前の区間から決める
+  // 足したり、つないだりした後で、ポイントの番号と打数の表示を付け直す
+  function numberClips() {
+    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes') return;
+    let k = 0;
+    state.clips.forEach(function (c) {
+      if (c.fault) return;
+      k++;
+      if (!c.label || /^ポイント \d+$/.test(c.label)) c.label = 'ポイント ' + k;
+      if (!c.detail || /^\d+ 打$/.test(c.detail)) c.detail = (c.hits || 0) + ' 打';
+    });
+  }
+
+  // サーブの前と、ポイントが終わった後の待ち時間を切り、途中で切れたラリーを延ばす・つなぐ（Detect.trimClips）
   function cutOver() {
     if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || !state.motion || !state.motion.far) return;
     const src = rallySrc(), live = state.clips.filter(function (c) { return c.on && !c.fault; });
     if (!src || !live.length) return;
     Object.assign(src, { extra: extraNow() });
-    const heads = Detect.beginStarts(live, state.clips, src, state.motion, RallyModel), ends = Detect.overEnds(live, state.clips, src, state.motion, RallyModel);
-    live.forEach(function (c, i) { if (ends[i] - heads[i] >= 2) { c.start = heads[i]; c.end = ends[i]; } else c.end = ends[i]; });
+    const starts = new Map(live.map(function (c) { return [c, c.start]; }));
+    const gone = Detect.trimClips(live, state.clips.slice(), src, state.motion, RallyModel);
+    if (!gone.length) return;
+    // 前の区間につないだ分は一覧から消し、打数は前の区間に足してある
+    state.clips = state.clips.filter(function (c) { return gone.indexOf(c) < 0; });
+    state.count -= gone.length;
+    if (state.points) gone.forEach(function (g) {
+      const i = state.points.findIndex(function (p) { return p.parts[0].start === starts.get(g); });
+      if (i > 0) { state.points[i - 1].hits += state.points[i].hits; state.points.splice(i, 1); }
+    });
   }
 
   // ポイントが入っていなさそうな区間（歩き・ボール拾い・ボール出し）は外しておく（Detect.deadClips）。一覧には残るので戻せる。
