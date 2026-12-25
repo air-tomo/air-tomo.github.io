@@ -394,6 +394,9 @@ const rq = [{ start: 9, end: 14 }, { start: 22, end: 30 }];
 const rfa = (c, a, sp) => D.returnFaults(c, a, rmv, sp).map((x) => (x.fault ? 'F' : '-')).join('');
 const rfr = [rfa(rq, [], rsp(0.52)), rfa(rq, [], rsp(1.2)), rfa(rq.slice(0, 1), [], rsp(0.52)), rfa(rq, [[10, 10.4, 1, 0.5, 0.8]], rsp(0.52)), rfa(rq, [], null)].join(' ');
 check('low camera: receiver lines up again at the same spot = first-serve fault', rfr === 'F- -- - -- --', rfr);
+// 同じ所で少し立ち止まっても、次の区間で反対側に構えていれば、ポイントは終わっている（フォルトではない）
+const rpass = Array.from({ length: 80 }, (_, k) => [k < 20 ? 0.5 : k < 36 ? 0.52 : 1.2, 0.8, 0.3]);
+check('low camera: a stop at the same spot is not a fault when the next clip starts from the other side', rfa(rq, [], rpass) === '--', rfa(rq, [], rpass));
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 // 高い位置: ベースラインのすぐ後ろで長く腕を上げていれば、足が止まっていなくてもサーブ。コートの中や短い腕上げは変えない

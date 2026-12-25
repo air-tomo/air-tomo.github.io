@@ -1001,10 +1001,13 @@
     return clips.map(function (c) {
       if (c.fault || c.end - c.start > 9 || (arms || []).some(function (a) { return a[2] && a[0] > c.start - 1 && a[0] < c.end; })) return c;
       // 打ち直しなら 25 秒以内に次の区間がある。無ければ、ポイントのあと同じ所で立ち止まっただけ
-      if (!clips.some(function (n) { return n.start > c.end && n.start - c.start < SIDE_SEC; })) return c;
-      let p0 = null;
-      for (let k = Math.max(0, Math.round((c.start - 3) * 2)); k <= (c.start + 3) * 2; k++) p0 = ready(k) || p0;
+      const next = clips.find(function (n) { return n.start > c.end && n.start - c.start < SIDE_SEC; });
+      if (!next) return c;
+      const near = function (t) { let p = null; for (let k = Math.max(0, Math.round((t - 3) * 2)); k <= (t + 3) * 2; k++) p = ready(k) || p; return p; };
+      const p0 = near(c.start), p1 = near(next.start);
       if (!p0) return c;
+      // 次の区間で別の所に構えていれば、間に同じ所を通っただけで、ポイントが終わっている
+      if (p1 && Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) >= 0.6 * p0[2]) return c;
       for (let k = Math.max(0, Math.round((c.end - 1) * 2)); k < (c.end + 12) * 2; k++) {
         const q = ready(k);
         if (q && Math.hypot(q[0] - p0[0], q[1] - p0[1]) < 0.6 * p0[2]) return Object.assign({}, c, { fault: true });
