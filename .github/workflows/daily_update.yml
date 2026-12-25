@@ -13,6 +13,10 @@ permissions:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    # J-REIT のファイルはすべて jreit/ にある
+    defaults:
+      run:
+        working-directory: jreit
 
     steps:
       - name: リポジトリのコードを取得

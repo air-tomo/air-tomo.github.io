@@ -29,11 +29,15 @@ reported_at: <JST の日時>
 
 ## リポジトリの中身
 
+ジャンル別（テニス・ゴルフ・動画と note・株）の地図は `docs/README.md`。フォルダを足したり動かしたりしたら、地図も直す。
+
 - `cut/` : 公開ページ（ゴルフ・テニスの動画自動カット）。GitHub Pages で https://air-tomo.github.io/cut/
 - `apps/cut-app/` : `cut/` を Capacitor で包んだ iOS / Android アプリ（テニス切り出し）
+- `apps/golf-app/` : `cut/` のゴルフモードを包んだ iOS / Android アプリ（Golf Replay）
 - `golf-swing-app/` : Mac 版と解析ツール（`tools/court3d/` にボール追跡・落下点・サーブ速度）
 - ブラウザ版（`cut/detect.js`・`cut/rally.js`）と Python 版（`golf-swing-app/tennis.py`・`tools/court3d/tn_post.py`）は同じ結果を出すこと
   （`node golf-swing-app/tools/court3d/test_rally.js` で確認）
+- `jreit/` : J-REIT 利回りランキング（アプリとは無関係）。GitHub Pages で https://air-tomo.github.io/jreit/output/
 
 ## オーナーの常設許可（2026-12-03）
 
