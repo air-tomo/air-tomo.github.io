@@ -1848,7 +1848,12 @@
     M = forBalls(M, src);
     const F = courtFlights(src.fly, src.court), a = rallyScores(rallyInput(F, src, M.full), M.full), b = rallyScores(rallyInput(F, src, M), M);
     const z = a.map(function (x, i) { return Math.max(x, b[i]); });
-    return clips.map(function (c) {
+    // 「ラリー中らしさ」がずっとマイナスで、打球音もコートの上を飛ぶ球も無い区間は、何も起きていない所。外す
+    const alive = function (c) {
+      return Math.max.apply(null, z.slice(Math.max(0, Math.floor(c.start)), Math.floor(c.end) + 1)) >= 0 ||
+        (src.hits || []).some(function (t) { return t >= c.start && t <= c.end; }) || F.some(function (f) { return f[0] < c.end && f[1] > c.start; });
+    };
+    return clips.filter(function (c) { return c.fault || alive(c); }).map(function (c) {
       if (c.fault) return c;
       const s = Math.max(0, Math.floor(c.start)), w = z.slice(s, Math.floor(c.end) + 1), top = Math.max.apply(null, w);
       if (!(top > 0)) return c;

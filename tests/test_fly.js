@@ -166,6 +166,14 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
       const c1 = { start: 98, end: 125 };
       check('a long weak tail is cut 3 s after the play', ct(-5, c1) === 113, ct(-5, c1));
       check('the tail stays when the other model still sees play, for faults, short tails and without the extra values', ct(4, c1) === 125 && ct(-5, Object.assign({ fault: true }, c1)) === 125 && ct(-5, { start: 98, end: 112 }) === 112 && ct(-5, c1, null) === 125 && ct(-5, { start: 200, end: 220 }) === 220, 'そのまま');
+      { // 何も起きていない区間: 点数がずっとマイナスで、打球音も球も無い
+        const dead = (hits, fly, c, z0) => D.cutTails([c || { start: 50, end: 58 }], Object.assign({}, rsrc, { low: false, extra: rsrc.move && Array.from({ length: Math.ceil(rsrc.dur) }, () => Array(9).fill(0)), hits: hits, weak: [], fly: fly }), Object.assign(flat(z0 === undefined ? -3 : z0), { full: Object.assign({}, full, { w0: -3 }) })).length;
+        const ball = [fl(53)], many = [];
+        for (let t = 150; t < 240; t += 3) many.push(fl(t));
+        check('a clip with no play, no hit and no ball is dropped', dead([], many) === 0, dead([], many));
+        check('a hit, a flying ball, a fault or a good score keeps it', dead([54], many) === 1 && dead([], many.concat(ball)) === 1 && dead([], many, { start: 50, end: 58, fault: true }) === 1 && dead([], many, null, 2) === 1,
+          [dead([54], many), dead([], many.concat(ball)), dead([], many, { start: 50, end: 58, fault: true }), dead([], many, null, 2)].join(' '));
+      }
       check('app does not cut the tails below 1.5 m', /const src = near \? null : rallySrc\(\);\s+const done = src \? Detect\.cutTails/.test(app), 'cut/app.js');
       check('app cuts the long tails after showing the ends', /const done = src \? Detect\.cutTails\(cut, /.test(app), 'cut/app.js');
     }
