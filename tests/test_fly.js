@@ -417,6 +417,18 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('dead clip rule follows the threshold and never touches faults', d[1] === (z[1] < K.th) && d[2] === false, d.join(' '));
   check('few balls seen: clips are not judged dead', !D.deadClips(c, Object.assign({}, src, { fly: [] }), mo, RM).some(Boolean), 'そのまま');
   check('no far-player motion (old matches): nothing is dropped', !D.deadClips(c, src, { steps: mo.steps }, RM).some(Boolean) && !D.deadClips(c, Object.assign({}, src, { extra: null }), mo, RM).some(Boolean), 'ok');
+  { // 歩き方から見る外し（walkClips）
+    const W = RM.walk, base = Object.assign({}, src, { wsp: all(0.2), wspFps: 1 });
+    const at = (f) => Array.from({ length: n * 2 }, (_, i) => f(i / 2));
+    const stay = at(() => [0.5 * 16 / 9, 0.9, 0.2]), walk = at((t) => (t >= 100 && t < 106 ? [0.5 * 16 / 9, 0.95 - (t - 100) * 0.08, 0.2] : [0.5 * 16 / 9, 0.9, 0.2]));
+    const m0 = D.walkMoves(c[1], Object.assign({}, base, { spots: stay })), m1 = D.walkMoves(c[1], Object.assign({}, base, { spots: walk }));
+    check('walking forward shows up in the position features', W.med.length === 47 && m1.length === 18 && m0[5] === 0 && m1[5] > 5 && m0[12] === 1 && m1[12] < 0.5, m0[5] + ' → ' + m1[5].toFixed(1) + ' m');
+    const p = D.walkScores(c, Object.assign({}, base, { spots: walk }), mo, RM), w = D.walkClips(c, Object.assign({}, base, { spots: walk }), mo, RM);
+    check('walk trees decode and a rally scores higher than walking', W.trees.length === 400 && p.every((x) => x > 0 && x < 1) && p[0] > p[1] && !w[0] && w[2] === false, p.map((x) => x.toFixed(2)).join(' '));
+    check('walk rule follows the threshold', w[1] === (p[1] < W.th), p[1].toFixed(2) + ' / ' + W.th);
+    const off = (o, m) => !D.walkClips(c, Object.assign({}, base, { spots: walk }, o), m || mo, RM).some(Boolean);
+    check('walk rule stays off: eye level, few balls, no positions, no far motion', off({ near: true }) && off({ fly: [] }) && off({ spots: null }) && off({}, { steps: mo.steps }), 'ok');
+  }
   check('model sizes', K.w.length === 29 && K.mu.length === 29 && K.sd.length === 29 && K.sd.every((x) => x > 0), K.w.length);
   check('play keeps the far-player motion, app keeps dead clips in the list', /far: \[16, 20\]/.test(fs.readFileSync(path.join(__dirname, '../cut/play.js'), 'utf8')) && /c\.on = false; c\.dead = true/.test(app), 'cut/play.js, cut/app.js');
 }

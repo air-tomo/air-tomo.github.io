@@ -704,7 +704,7 @@
     if (!state.arms || !state.fly || !state.move || !state.courtPx || typeof RallyModel === 'undefined') return null;
     // 高さ 1.5 m 未満は、低い動画に合わせて学習したモデルといつものモデルの平均を使う（near）
     return { low: lowCam(), near: lowCam() && Overlay.cameraHeight(state.courtPx) < 1.5, extra: extraNow(),
-      fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: armsNow(), move: nearNow().move, spots: nearNow().spots, dur: state.prep.duration,
+      fly: state.fly, court: state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), arms: armsNow(), move: nearNow().move, spots: nearNow().spots, wsp: nearNow().wsp, wspFps: state.wspFps || 8, dur: state.prep.duration,
       hits: Detect.detectHits(state.prep, 7, 0.3).times, weak: Detect.detectHits(state.prep, 10, 0.3).times };
   }
   function rallySwitch(clips) {
@@ -830,7 +830,10 @@
       state.clips.forEach(function (c, i) { if (dead[i]) { c.on = false; c.dead = true; } });
     };
     drop(Detect.absentClips(state.clips, src));
-    if (state.motion && state.motion.far) drop(Detect.deadClips(state.clips, Object.assign(src, { extra: extraNow(), arms: state.arms }), state.motion, RallyModel));
+    if (!state.motion || !state.motion.far) return;
+    const more = Object.assign(src, { extra: extraNow(), arms: state.arms });
+    drop(Detect.deadClips(state.clips, more, state.motion, RallyModel));
+    drop(Detect.walkClips(state.clips, more, state.motion, RallyModel));
   }
 
   // 試合前のラリー練習（ウォームアップ）: 45 秒以上つづく打ち合い。試合のポイントは公開の試合 322 本で最長 38 秒だった

@@ -40,7 +40,7 @@ jobs:
           T = os.environ['RUNNER_TEMP']
           for v in json.loads(os.environ['G']):
               w = T + '/w.mp4'; s = time.time()
-              r = subprocess.run([T + '/ffmpeg', '-nostdin', '-v', 'error', '-y', '-ss', str(v['t']), '-t', str(v['d']), '-i', v['url'], '-an', '-vf', 'fps=30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', w])
+              r = subprocess.run([T + '/ffmpeg', '-nostdin', '-v', 'error', '-y', '-ss', str(v['t']), '-t', str(v['d']), '-i', v['url'], '-an', '-vf', 'fps=30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10', '-pix_fmt', 'yuv420p', w])
               if r.returncode: print(v['id'], 'ng'); continue
               a = time.time()
               with open('out/%s.json' % v['id'], 'w') as f: r = subprocess.run([T + '/serves', w, 'all'], stdout=f)
