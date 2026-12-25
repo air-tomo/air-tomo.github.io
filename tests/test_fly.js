@@ -228,8 +228,12 @@ check('low camera: the point ends where hits and ball both stop', qe(beat(10, 20
 check('silence means nothing when little is heard anyway', qe([11, 14, 20, 26, 51, 55]) === '30 60', qe([11, 14, 20, 26, 51, 55]));
 // 途切れた後ろに、らしさの高い所が 5 秒以上続いていれば、捨てずに別の区間として残す
 {
-  const h = beat(10, 14).concat(beat(20, 28), beat(50, 60)), on = (v) => new Array(70).fill(v);
+  const h = beat(10, 14).concat(beat(20, 28), beat(50, 60)), on = (v) => Array.from({ length: 70 }, (_, i) => (i >= 14 && i < 19 ? 0 : v));   // 途切れている間は点が低い
   const go = (z) => D.endsAtSilence([{ start: 9, end: 30 }, { start: 50, end: 60 }], h, [], z).map((c) => c.start + '-' + c.end).join(' ');
+  { // 音も球も拾えていない間も点が高ければ切らない
+    const q = beat(10, 14).concat([14.2, 14.4, 14.6, 14.8, 15, 19, 19.2, 19.4, 19.6, 19.8, 20, 20.2, 20.4]), f = (v) => D.endsAtSilence([{ start: 9.5, end: 21 }], q, [], Array.from({ length: 40 }, () => v)).map((c) => c.start + '-' + c.end).join(' ');
+    check('silence inside a rally that still looks alive does not end the point', f(1) === '9.5-21' && f(0.2) === '9.5-17', f(1) + ' / ' + f(0.2));
+  }
   check('a second point after a silent gap is kept', go(on(3)) === '9-16 19-30 50-60', go(on(3)));
   check('a quiet tail with a low score is still dropped', go(on(0)) === '9-16 50-60', go(on(0)));
 }

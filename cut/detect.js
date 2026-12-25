@@ -1560,8 +1560,9 @@
     return R;
   }
   /* 低い位置: 打球音も飛ぶ球も QUIET_GAP 秒途切れたら、ポイントはそこで終わり。最後の音・球のあとは QUIET_TAIL 秒まで。
-     ただし、ふだんから音も球も少ししか拾えない動画（区間の中で毎秒 QUIET_RATE 個未満）では、途切れても終わったとは言えないので何もしない */
-  const QUIET_GAP = 3.5, QUIET_TAIL = 2, QUIET_RATE = 1.5;
+     ただし、ふだんから音も球も少ししか拾えない動画（区間の中で毎秒 QUIET_RATE 個未満）では、途切れても終わったとは言えないので何もしない。
+     途切れている間も「ラリー中らしさ」の平均が QUIET_ALIVE 以上なら、拾えなかっただけなので切らない */
+  const QUIET_GAP = 3.5, QUIET_TAIL = 2, QUIET_RATE = 1.5, QUIET_ALIVE = 0.8;
   const NEXT_HITS = 3, NEXT_SEC = 5, NEXT_SCORE = 1;
   function endsAtSilence(R, hits, F, z) {
     const all = hits.concat.apply(hits, F.map(function (f) { return [f[0], f[1]]; })).sort(function (a, b) { return a - b; });
@@ -1570,11 +1571,15 @@
     R.forEach(function (c) { n += within(c.start, c.end).length; len += c.end - c.start; });
     if (!len || n / len < QUIET_RATE) return R;
     const next = [];
+    const alive = function (a, b) {
+      const w = z ? z.slice(Math.floor(a), Math.ceil(b)) : [];
+      return w.length > 0 && w.reduce(function (p, q) { return p + q; }, 0) >= QUIET_ALIVE * w.length;
+    };
     const cut = function (c) {
       const e = within(c.start, c.end), end = c.end;
       if (e.length < 2) return;
       let i = 0;
-      while (i + 1 < e.length && !(e[i + 1] - e[i] > QUIET_GAP && e[i] - c.start > 2)) i++;
+      while (i + 1 < e.length && !(e[i + 1] - e[i] > QUIET_GAP && e[i] - c.start > 2 && !alive(e[i], e[i + 1]))) i++;
       c.end = Math.min(c.end, e[i] + QUIET_TAIL);
       // 途切れた後ろに、らしさの高い所が続いていれば次のポイント。一緒に捨てずに別の区間として残す
       if (!z || e.length - i - 1 < NEXT_HITS) return;
