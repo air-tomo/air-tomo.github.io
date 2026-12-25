@@ -453,7 +453,7 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       { // 作り直した区間のあと、同じ所からもう一度サーブ → 1st サーブのフォルト
         const sv = (t, x) => [t, t + 0.8, true, x, 0.9], f = run([], [sv(58, 0.4), sv(61, 0.4), sv(74, 0.4), sv(100, 0.6)]), g = run([], [sv(61, 0.4), sv(74, 0.6), sv(100, 0.4)]);
         { // モデルが強く確信しているラリーは、次のサーブが同じ所からに見えても外さない
-          const sp = [{ start: 20, end: 26 }, { start: 40, end: 46 }], ar = [[20.5, 21, 1, 0.5, 0.8], [40.5, 41, 1, 0.5, 0.8]];
+          const sp = [{ start: 20, end: 26 }, { start: 40, end: 46 }], ar = [[20.5, 21, 1, 0.4, 0.8], [40.5, 41, 1, 0.4, 0.8], [70, 71, 1, 0.7, 0.8]];
           const lo = [new Float64Array(120).fill(1)], hi = [new Float64Array(120).fill(1)]; hi[0][44] = 3.8;
           const x = D.netFaults(sp, ar, true, null, lo), y = D.netFaults(sp, ar, true, null, hi);
           check('net: a rally the net is sure about is not called a fault', x.length === 1 && x[0] === sp[0] && y.length === 0, x.length + ' / ' + y.length);
