@@ -916,8 +916,14 @@
   }
   const SIDE_MIN = 0.05, SIDE_SEC = 25;
   // 次の手前のサーブ（25 秒以内）が同じ側なら 1（フォルトの打ち直し）、反対側なら -1（ポイントが終わった）、分からなければ 0
+  // コートの中（ネットから SERVE_BACK m より近く）で手を上げただけの所は、サーブではないので数えない
+  const SERVE_BACK = 10;
+  function atBase(court) {
+    const dist = court && netDistance(court);
+    return function (q) { return !dist || !(q[4] > 0) || dist(q[3], q[4]) >= SERVE_BACK; };
+  }
   function nextSide(a, S, court) {
-    const b = S.filter(function (q) { return q[2] && q[0] > a[0] + 4; })[0];
+    const base = atBase(court), b = S.filter(function (q) { return q[2] && q[0] > a[0] + 4 && base(q); })[0];
     return b && b[0] - a[0] < SIDE_SEC ? serveSide(a, court) * serveSide(b, court) : 0;
   }
   // サーブの後の短い区間で、次のサーブが同じ側から: 1st サーブのフォルト。
@@ -925,11 +931,12 @@
   // 公開の試合 11 本の手前のサーブで、フォルトの次は 53 回中 49 回が同じ側、ポイントの次は 126 回中 121 回が反対側だった
   function sideFaults(clips, arms, court) {
     if (!clips || !arms || !court) return clips;
+    const base = atBase(court);
     return clips.map(function (c) {
       if (c.fault || c.end - c.start > 9) return c;
       const m = arms.filter(function (a) { return a[2] && a[0] > c.start - 1 && a[0] < c.end - 1; });
       if (!m.length || m[0][0] > c.start + 4) return c;
-      const a = m[m.length - 1], next = arms.filter(function (q) { return q[2] && q[0] > a[0] + 4; })[0];
+      const a = m[m.length - 1], next = arms.filter(function (q) { return q[2] && q[0] > a[0] + 4 && base(q); })[0];
       return next && next[0] > c.end - 1 && nextSide(a, arms, court) > 0 ? Object.assign({}, c, { fault: true }) : c;
     });
   }

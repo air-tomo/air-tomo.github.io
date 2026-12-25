@@ -91,6 +91,11 @@ check('same side again: first one is a fault', sr[0].fault === true && !sr[1].fa
 check('other side 12 s later: a short point is added', sr.some((c) => c.start === 159 && !c.fault), 'ok');
 const one = D.addNearServes([{ start: 99, end: 104 }, { start: 117, end: 125 }], sa.map((a) => [a[0], a[1], 1, R8, 0.92]), sf, court);
 check('all serves on one side: sides are not trusted', !one[0].fault, 'ok');
+{ // ポイントの後、コートの中で手を上げただけの所は「同じ側からの打ち直し」に数えない
+  const c1 = [{ start: 99, end: 104 }], a1 = at(100, R8), inside = [115, 115.4, 1, 0.55, 0.65], again = at(115, R8);
+  check('raising a hand inside the court is not a second serve', !D.sideFaults(c1, [a1, inside], court)[0].fault, 'ok');
+  check('serving again from the same side is still a fault', D.sideFaults(c1, [a1, inside, again], court)[0].fault === true, 'ok');
+}
 // 9) ラリー中かを当てるモデル: いつもの区間が合っていない動画だけ切り替える
 const RM = require('../cut/rally_model.js');
 check('model size matches the features', RM.w.length === 55 && RM.mu.length === 55 && RM.sd.length === 55, RM.w.length);
