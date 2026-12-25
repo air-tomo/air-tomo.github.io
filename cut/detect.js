@@ -2399,7 +2399,7 @@
     return out;
   }
   // 点から区間を作る。区間の切り替えには手間賃（turn）をかけ、始まり・終わりらしい所だけ安くする
-  const NET = { turn: 3.5, bias: 2.25, pre: 0.5, post: 0.75, head: -1.5, tail: -1.5, peak: -0.5, end: 0.5, start: 0.5, save: -1.5, sure: 3.2, wide: [0.25, 0.5] };
+  const NET = { turn: 3.5, bias: 2.25, pre: 0.5, post: 0.75, head: -1.5, tail: -1.5, peak: -0.5, end: 0.5, start: 0.5, save: -1.5, sure: 3.5, wide: [0.25, 0.5] };
   // wide: コートが分からない動画。始まりと終わりがぼやけるので、余白を少し広くとる
   function netSpans(P, dur, wide) {
     const n = P[0].length, back = new Uint8Array(2 * n), on = new Uint8Array(n), C = [];
@@ -2446,7 +2446,7 @@
   }
   /* モデルの区間のうち、1st サーブのフォルト。次のサーブが同じ所（同じ側）からなら打ち直しなので、前の短い区間はポイントではない。
      ただし、モデルがラリーだと強く確信している区間（NET.sure 以上）は、立ち位置の読み違いとみて外さない
-     （調整用: 正しく外したフォルトは 2.7 以下、間違えて外した本物は 3.7 と 3.8）。
+     （調整用: 正しく外したフォルトは 3.3 以下、間違えて外した本物は 3.8 以上が多い。例外は 2 か所）。
      arms は高い位置なら longServes を通したもの。返り値は spans のうちフォルトのもの */
   function netFaults(spans, arms, low, court, P) {
     const tag = spans.map(function (s, i) { return { start: s.start, end: s.end, of: i }; });
