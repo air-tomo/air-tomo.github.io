@@ -1953,23 +1953,26 @@
      目の高さ（1.5 m 未満）の動画は、手前の選手が画面の外で打つことがあるので使わない（src.near）。
      公開の試合と自分の試合で、当てはまったのは余計な区間 14 本・本物 0 本（本物は 491 本）。
      始まりの 4 秒の立ち位置（中央値）がサービスライン（ネットから box m）より前の区間も選ぶ。ポイントは後ろで始まるので、
-     そこにいるのはボールを拾う・握手をする・歩いている場面（余計 7 本・本物 0 本。本物で一番前は 7.8 m） */
-  const ABSENT = { back: 5, side: 8.8, head: 8, few: 1, most: 0.7, usual: 0.7, clips: 4, box: 6.4 };
+     そこにいるのはボールを拾う・握手をする・歩いている場面（余計 7 本・本物 0 本。本物で一番前は 7.8 m）。
+     外すのは len 秒以下の区間だけ。iPhone の体の検出（Vision）は手前の選手を見失うことが多く、ダブルスでは前衛を手前の選手と見るので、
+     長さを見ないと iPhone の値で本物（9〜20 秒）が 3 本消えた。「いない」の方は、選手が見えているコマが seen 以上の動画だけで使う */
+  const ABSENT = { back: 5, side: 8.8, head: 8, few: 1, most: 0.7, usual: 0.7, clips: 4, box: 6.4, len: 7, seen: 0.75 };
   function absentClips(clips, src) {
     const none = clips.map(function () { return false; }), A = ABSENT;
     if (!src || !src.court || !src.spots || src.near) return none;
     const back = netDistance(src.court), side = netDistance(src.court, true);
     const inBox = clips.map(function (c) {
       const k = Math.floor(c.start * 2), d = src.spots.slice(k, k + A.head).filter(function (p) { return p && p[2] > 0; }).map(function (p) { return back(p[0] * 9 / 16, p[1]); }).sort(function (a, b) { return a - b; });
-      return !c.fault && d.length >= A.head / 2 && d[d.length >> 1] < A.box;
+      return !c.fault && c.end - c.start <= A.len && d.length >= A.head / 2 && d[d.length >> 1] < A.box;
     });
     const here = src.spots.map(function (p) { return p && p[2] > 0 && back(p[0] * 9 / 16, p[1]) >= A.back && Math.abs(side(p[0] * 9 / 16, p[1])) <= A.side ? 1 : 0; });
     const sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
     const w = clips.map(function (c) { return here.slice(Math.floor(c.start * 2), Math.floor(c.end * 2)); });
     const live = w.filter(function (_, i) { return !clips[i].fault; });
     if (live.length < A.clips) return none;
+    if (src.spots.filter(function (p) { return p && p[2] > 0; }).length < A.seen * src.spots.length) return inBox;
     if (live.filter(function (x) { return sum(x.slice(0, A.head)) >= 3; }).length < A.usual * live.length) return inBox;
-    return clips.map(function (c, i) { return inBox[i] || !c.fault && w[i].length > 0 && sum(w[i].slice(0, A.head)) <= A.few && sum(w[i]) <= A.most * w[i].length; });
+    return clips.map(function (c, i) { return inBox[i] || !c.fault && c.end - c.start <= A.len && w[i].length > 0 && sum(w[i].slice(0, A.head)) <= A.few && sum(w[i]) <= A.most * w[i].length; });
   }
   function deadScores(clips, src, motion, M) {
     const K = M.dead, F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full);
