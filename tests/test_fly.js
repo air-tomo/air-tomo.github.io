@@ -363,6 +363,11 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('same spot: the next clip near the net or a walking player proves nothing', go(turn, { y: { 1: 0.6 } }) === '000000' && go(turn, { move: 0.5 }) === '000000', '');
   // 中央の線（この高さでは x = 0.89）をまたいで替わったら次のポイント。サーブは線のすぐ右と左から打つので、体の大きさで測ると近い
   check('same spot: a server moving across the centre mark is a new point', go([0.99, 0.79, L, R, L, R]) === '000000' && go([0.99, 1.04, L, R, L, R]) === '100000', go([0.99, 0.79, L, R, L, R]) + ' ' + go([0.99, 1.04, L, R, L, R]));
+  // 割れたラリーの後ろ半分（前の区間とつながって始まる）は、次も同じ所でもフォルトとみなさない
+  const half = (gap) => { const spots = [], move = []; for (let k = 0; k < 160; k++) { spots[k] = [k < 100 ? R : L, 0.92, 0.2]; move[k] = 0.05; }
+    return D.sameSpotFaults([[4, 14 - gap], [14, 20], [30, 45], [52, 58]].map((q) => ({ start: q[0], end: q[1], hits: 2 })), [], spots, ct, move).map((c) => (c.fault ? 1 : 0)).join(''); };
+  check('same spot: the second half of a split rally is kept', half(0) === '1000' && half(3) === '1100', half(0) + ' ' + half(3));
+  check('same spot: one change of sides is enough to use it', go([R, R, L, R, L, L]).slice(0, 2) === '10' && go([R, R, L, L, L, L]) === '000000', go([R, R, L, R, L, L]) + ' ' + go([R, R, L, L, L, L]));
   check('same spot: without the court nothing changes', go(turn, { court: null }) === '000000', '');
   const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
   check('app drops the far first-serve faults before showing the ends', /clips = Detect\.sameSpotFaults\(clips, armsNow\(\), nearNow\(\)\.spots,[\s\S]{0,200}Detect\.fromSecondServe/.test(app), 'cut/app.js');

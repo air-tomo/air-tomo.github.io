@@ -1045,11 +1045,13 @@
   /* 区間の始まりに手前の選手がいた所と、次の区間（25 秒以内）の始まりにいた所がほぼ同じなら、相手の 1st サーブのフォルト。
      ポイントの後は構える側が左右で替わる。returnFaults と違い、完全に止まっていなくてもよい。
      距離は体の高さを 1 とする。調整用の動画で、フォルトなど要らない区間は 1.3 以下、本物のポイントは 2.2 以上に分かれた。
-     いつも同じ所で打つ動画（練習など）で外さないよう、続く 2 区間で離れて構えたのが SPOT_TURNS 回以上ある動画だけで使う。
+     いつも同じ所で打つ動画（練習など）で外さないよう、続く 2 区間で離れて構えたのが SPOT_TURNS 回以上あり、
+     同じ所だったのがその SPOT_MOST 倍以下の動画だけで使う。
      - どちらもネットから SPOT_BACK m 以上離れていること。次の区間がポイントの後に歩いているだけの所だと、たまたま近くて本物を 2 本外した
      - 区間の途中で手前の選手がネットから SPOT_IN m（サービスライン付近）より前へ出ていたら、ラリーをしているので外さない
+     - 前の区間の終わりから SPOT_GAP 秒たたずに始まる区間は外さない。1 つのラリーが割れた後ろ半分で、始まりの位置は構えた所ではない
      - 次が手前のサーブなら SPOT_GAME 秒以内だけ。ゲームの最後のポイントと次のゲームの最初は、同じ側になることがある */
-  const SPOT_SAME = 1.5, SPOT_APART = 2, SPOT_LONG = 10, SPOT_TURNS = 3, SPOT_BACK = 9, SPOT_GAME = 15, SPOT_STILL = 0.25, SPOT_IN = 7;
+  const SPOT_SAME = 1.5, SPOT_APART = 2, SPOT_LONG = 10, SPOT_TURNS = 1, SPOT_MOST = 3, SPOT_BACK = 9, SPOT_GAME = 20, SPOT_GAP = 1, SPOT_STILL = 0.25, SPOT_IN = 7;
   function sameSpotFaults(clips, arms, spots, court, move) {
     if (!clips || !spots || !court || !move) return clips;
     const dist = netDistance(court), wide = netDistance(court, true), right = function (p) { return wide(p[0] * 9 / 16, p[1]) > 0; };
@@ -1073,13 +1075,15 @@
       const p = pos[i], q = pos[i + 1];
       return p && q && real[i + 1].start - c.start < SIDE_SEC ? Math.hypot(q[0] - p[0], q[1] - p[1]) / ((p[2] + q[2]) / 2) : null;
     });
-    if (far.filter(function (d) { return d !== null && d > SPOT_APART; }).length < SPOT_TURNS) return clips;
+    const turns = far.filter(function (d) { return d !== null && d > SPOT_APART; }).length;
+    if (turns < SPOT_TURNS || far.filter(function (d) { return d !== null && d < SPOT_SAME; }).length > SPOT_MOST * turns) return clips;
     return clips.map(function (c) {
       const i = real.indexOf(c);
       if (i < 0 || far[i] === null || far[i] >= SPOT_SAME || c.end - c.start > SPOT_LONG || !back(pos[i]) || !back(pos[i + 1])) return c;
       if (right(pos[i]) !== right(pos[i + 1])) return c;   // 中央の線をまたいで替わったら、次のポイント（サーブは中央の線のすぐ右と左から打つので、体の大きさで測ると近く見える）
       if (serve(c.start - 1, c.end)) return c;   // 手前のサーブは footFaults / sideFaults で見る
       for (let k = Math.ceil(c.start * 2); k <= c.end * 2; k++) if (spots[k] && spots[k][2] > 0 && dist(spots[k][0] * 9 / 16, spots[k][1]) < SPOT_IN) return c;
+      if (i > 0 && c.start - real[i - 1].end < SPOT_GAP) return c;
       const n = real[i + 1].start;
       if (n - c.start > SPOT_GAME && serve(n - 1, n + 4)) return c;
       return Object.assign({}, c, { fault: true });
