@@ -2,7 +2,7 @@
 // アプリの中身はページと同じなので、cut/ を直せばアプリも同じように直る。
 const fs = require('fs'), path = require('path');
 const SRC = path.join(__dirname, '..', '..', 'cut'), OUT = path.join(__dirname, 'www');
-const FILES = ['index.html', 'app.js', 'detect.js', 'mp4.js', 'worker.js', 'ball.js', 'motion.js', 'overlay.js', 'play.js', 'play_model.js', 'rally_model.js', 'play_model_ball.js', 'golftrace.js', 'golfpose.js'];
+const FILES = ['index.html', 'app.js', 'detect.js', 'mp4.js', 'worker.js', 'ball.js', 'motion.js', 'overlay.js', 'courtview.js', 'play.js', 'play_model.js', 'rally_model.js', 'play_model_ball.js', 'golftrace.js', 'golfpose.js'];
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 for (const f of FILES) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f));
@@ -31,6 +31,9 @@ const POSE_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarke
 let html = fs.readFileSync(path.join(OUT, 'index.html'), 'utf8');
 if (!html.includes('native.js')) html = html.replace('<script src="mp4.js"></script>', '<script src="capacitor.js"></script>\n<script src="native.js"></script>\n<script src="mp4.js"></script>');
 if (!html.includes('capacitor.js') || !html.includes('native.js')) throw new Error('index.html: could not insert capacitor.js / native.js');
+// アプリの画面は、2 回続けて触っても・つまんでも拡大しない（ページ版は拡大できるまま）
+html = html.replace('viewport-fit=cover">', 'viewport-fit=cover, maximum-scale=1, user-scalable=no">');
+if (!html.includes('user-scalable=no')) throw new Error('index.html: could not set the viewport');
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 (async function () {
   if (!fs.existsSync(POSE_MODEL)) {

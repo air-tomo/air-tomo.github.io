@@ -468,6 +468,17 @@
   }
 
   // ---- 動画から（ブラウザ: WebCodecs でキーフレームだけデコード） ----
+  // 角が画面の外にあるなどで見つからなかったコートと、白線に合っていないコートを読み取り直す（cut/courtview.js）。
+  // 正解のある動画のうちコートが変わる 6 本・38 ポイントで、正しく切れた数 34 → 34、余計な区間 4 → 2（2026-12-24）
+  async function viewCourt(frames, best) {
+    if (!root.CourtView) return best;
+    try {
+      const f = frames.filter(Boolean), had = best && best.corners;
+      const r = await root.CourtView.read(f.length > 5 ? [0, 1, 2, 3, 4].map(function (k) { return f[Math.round(k * (f.length - 1) / 4)]; }) : f, had || null);
+      return r.sure && !r.kept ? { corners: r.corners, score: r.score, low: root.Overlay.isLow(r.corners), view: true } : best;
+    } catch (e) { console.warn('viewCourt', e); return best; }
+  }
+
   /* opts: reader, info, prep（打球音の解析結果）, corners（無ければ映像から探す）, onCourt, onProgress, cancelled */
   async function analyze(opts) {
     const reader = opts.reader, info = opts.info, v = info && info.video;
@@ -514,6 +525,7 @@
           if (opts.onProgress) opts.onProgress(0.02 * k / 6);
         }
         if (root.Overlay.betterCourt) best = root.Overlay.betterCourt(seen, 480, 270, best);   // 斜めから撮った動画・ずれたコートの見直し
+        best = await viewCourt(seen, best);
         corners = best && best.corners;
         if (corners && opts.onCourt) opts.onCourt(corners, !!best.low);
       }
@@ -589,6 +601,7 @@
           if (r && r.corners && (!best || r.score > best.score)) best = r;
         });
         if (root.Overlay.betterCourt) best = root.Overlay.betterCourt(fr, 480, 270, best);   // 斜めから撮った動画・ずれたコートの見直し
+        best = await viewCourt(fr, best);
         corners = best && best.corners;
         if (corners && opts.onCourt) opts.onCourt(corners, !!best.low);
       }

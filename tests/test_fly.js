@@ -51,6 +51,10 @@ check('first-serve fault is dropped, far clip is kept', !!nw && !nw.some((c) => 
 check('good clips are left alone', D.byNearServes(good, arms, F2, court, [], false) === null, 'null');
 check('low camera: used whenever the ball is visible', !!D.byNearServes(good, arms, F2, court, [], true), 'ok');
 check('ball not visible: left alone', D.byNearServes(off, arms, F2.slice(0, 12), court, [], true) === null, 'null');
+// サーブ集: ポイントの始まり（腕 → 打球音 → 始まり+1.5 秒）と、ベースラインの後ろで腕を上げた所。ネット際のスマッシュは入れない
+const sCourt = [[0.1, 0.9], [0.9, 0.9], [0.7, 0.4], [0.3, 0.4]];
+const shots = D.serveShots([{ start: 10, end: 20 }, { start: 40, end: 50 }, { start: 70, end: 80 }], [43, 45], [], [[11, 12, 1, 0.5, 0.92], [30, 30.5, 1, 0.5, 0.95], [60, 60.5, 1, 0.5, 0.6], [90, 90.5, 0, 0.5, 0.95]], sCourt, 100).clips.map(function (c) { return +c.at.toFixed(1); });
+check('serve collection: arms, sound, start, extra serve; no smash', JSON.stringify(shots) === JSON.stringify([12.2, 30.7, 43, 71.5]), JSON.stringify(shots));
 // 5) 球が見えない動画: いつもの区間が長すぎて合わないときだけ、サーブと打球音の続きで区切る
 const snd = [], long = [];
 T2.forEach((t) => { for (let j = 0; j < 4; j++) snd.push(t + 0.7 + j * 2); long.push({ start: t - 9, end: t + 15, hits: 4 }); });
@@ -87,6 +91,11 @@ check('same side again: first one is a fault', sr[0].fault === true && !sr[1].fa
 check('other side 12 s later: a short point is added', sr.some((c) => c.start === 159 && !c.fault), 'ok');
 const one = D.addNearServes([{ start: 99, end: 104 }, { start: 117, end: 125 }], sa.map((a) => [a[0], a[1], 1, R8, 0.92]), sf, court);
 check('all serves on one side: sides are not trusted', !one[0].fault, 'ok');
+{ // ポイントの後、コートの中で手を上げただけの所は「同じ側からの打ち直し」に数えない
+  const c1 = [{ start: 99, end: 104 }], a1 = at(100, R8), inside = [115, 115.4, 1, 0.55, 0.65], again = at(115, R8);
+  check('raising a hand inside the court is not a second serve', !D.sideFaults(c1, [a1, inside], court)[0].fault, 'ok');
+  check('serving again from the same side is still a fault', D.sideFaults(c1, [a1, inside, again], court)[0].fault === true, 'ok');
+}
 // 9) ラリー中かを当てるモデル: いつもの区間が合っていない動画だけ切り替える
 const RM = require('../cut/rally_model.js');
 check('model size matches the features', RM.w.length === 55 && RM.mu.length === 55 && RM.sd.length === 55, RM.w.length);
@@ -121,6 +130,14 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
     const mean = (a, b) => a.map((v, i) => (v + b[i]) / 2), raw = (m, x) => D.rallyScores(x, Object.assign({}, m, { bias: 0 }));
     const got = raw(D.mixRally(RM, RM.full), X), want = mean(raw(RM, A), raw(RM.full, X));
     check('mixed weights give the average score', got.every((v, i) => Math.abs(want[i]) > 4 || Math.abs(v - want[i]) < 1e-6), got[10].toFixed(3) + ' / ' + want[10].toFixed(3));
+    { // カメラの高さ 1.5 m 未満: いつもの重みと低い動画向けの重みの平均。体の形が無ければいつもの重みのまま
+      const N = RM.near, nr = Object.assign({}, rsrc, { low: true, near: true, extra: z }), c0 = [{ start: 92, end: 120 }];
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), only = Object.assign({}, RM, D.mixRally(RM, N), { full: RM.full, near: null, nearMix: null });
+      check('near weights: sizes are right', N.w.length === 20 * (N.shift.length + 1) && N.mu.length === N.w.length && N.sd.length === N.w.length && N.sd.every((v) => v > 0), N.w.length);
+      check('a camera below 1.5 m uses the average of the two models', same(D.rallyClips([], nr, RM), D.rallyClips([], Object.assign({}, nr, { near: false }), Object.assign({}, only, { full: D.mixRally(RM, N) }))), 'ok');
+      check('below 1.5 m the idle trim is off, and without body data nothing changes', D.trimIdle(c0, nr, RM) === c0 && same(D.rallyClips([], Object.assign({}, nr, { extra: null }), RM), D.rallyClips([], Object.assign({}, rsrc, { low: true }), RM)), 'ok');
+      check('app marks low videos below 1.5 m', /near: lowCam\(\) && Overlay\.cameraHeight\(state\.courtPx\) < 1\.5, extra: extraNow\(\)/.test(fs.readFileSync(path.join(__dirname, '../cut/app.js'), 'utf8')), 'cut/app.js');
+    }
     const nc = Object.assign({}, rsrc, { court: null, extra: z }), r = D.noCourtClips(nc, RM);
     check('no court found: clips are made without the court', Array.isArray(r) && r.length >= 3 && r.every((c) => c.end > c.start), r && r.length);
     check('no court and no body data: back to hit sounds', D.noCourtClips(Object.assign({}, nc, { extra: null }), RM) === null && D.noCourtClips(Object.assign({}, nc, { dur: 60 }), RM) === null, 'null');
@@ -133,9 +150,51 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
     const go = (low, c, e) => D.trimIdle([c], Object.assign({}, rsrc, { low: low, extra: e === undefined ? ex2 : e }), M1)[0];
     const L = go(true, { start: 92, end: 120 }), H = go(false, { start: 92, end: 120 }), V = go(true, { start: 92, end: 120, serve: 95 }), N = go(true, { start: 92, end: 120 }, null), F = go(true, { start: 92, end: 120, fault: true }), E = go(true, { start: 200, end: 210 });
     check('idle seconds around a point are cut, the serve is kept, nothing without the extra values', L.start === 99 && L.end === 111 && H.start === 98 && H.end === 112 && V.start === 94 && N.start === 92 && N.end === 120 && F.end === 120 && E.start === 200 && E.end === 210, [L, H, V].map((c) => c.start + '-' + c.end).join(' '));
-    check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = showEnds\(trimIdle\(list\)\);/.test(app), 'cut/app.js');
+    { // 頭に付いた 1st サーブのフォルトを谷で切り離す。高い位置は、2 つのモデルが続いていると見ている間は終えない
+      const lev = (o) => Array.from({ length: 600 }, (v, i) => Array(9).fill(0).map((q, j) => j === 0 ? (o[i] === undefined ? 0 : o[i]) : 0));
+      const base = (b) => Object.assign({ w0: b, bias: 0, sw: 1.5, k: 11, shift: [], w: Array(11).fill(0), mu: Array(11).fill(0), sd: Array(11).fill(1) }, M1);
+      const at = (o, c, low, b, more) => D.trimIdle([c].concat(more || []), Object.assign({}, rsrc, { low: !!low, extra: lev(o) }), base(b === undefined ? 3 : b))[0];
+      const two = (gap) => { const o = {}; o[100] = o[101] = 1; for (let t = 102 + gap; t < 110 + gap; t++) o[t] = 2; return o; };
+      const c = { start: 99, end: 119, serve: 100, core: [100, 119] };
+      const A = at(two(6), c, true), B = at(two(6), c), near2 = at(two(2), c, true), same2 = at({ 100: 2, 101: 2, 108: 2, 109: 2, 110: 2 }, c, true);
+      check('a first serve at the head is cut off at the dip', A.start === 108 && B.start === 108 && A.serve === undefined && !A.core && c.serve === 100, A.start + ' ' + B.start);
+      check('a dip right after the serve or an equal second peak is kept', near2.start === 99 && same2.start === 99, near2.start + ' ' + same2.start);
+      const on = {}; for (let t = 100; t < 120; t++) on[t] = 2;
+      const s = { start: 100, end: 110 };
+      check('high camera: a clip does not end while both models see play', at(on, s).end === 120 && at(on, s, true).end === 110 && at(on, s, false, -1).end === 110 && at(on, s, false, 3, [{ start: 116, end: 125 }]).end === 115 && at(on, Object.assign({ fault: true }, s)).end === 110,
+        [at(on, s).end, at(on, s, true).end, at(on, s, false, -1).end, at(on, s, false, 3, [{ start: 116, end: 125 }]).end].join(' '));
+    }
+    { // 点数が 0 の少し上に残り続ける後ろを切る。2 つのモデルの両方が下がった時だけ
+      const flat = (z0) => ({ w0: z0, bias: 0, sw: 1.5, k: 11, shift: [], w: Array(11).fill(0), mu: Array(11).fill(0), sd: Array(11).fill(1) });
+      const full = { w0: 0.5, bias: 0, sw: 1.5, k: 20, shift: [], w: w.map((v, i) => i === 11 ? 5 : 0), mu: Array(20).fill(0), sd: Array(20).fill(1) };
+      const ct = (z0, c, e) => D.cutTails([c], Object.assign({}, rsrc, { low: true, extra: e === undefined ? ex2 : e }), Object.assign(flat(z0), { full: full }))[0].end;
+      const c1 = { start: 98, end: 125 };
+      check('a long weak tail is cut 3 s after the play', ct(-5, c1) === 113, ct(-5, c1));
+      check('the tail stays when the other model still sees play, for faults, short tails and without the extra values', ct(4, c1) === 125 && ct(-5, Object.assign({ fault: true }, c1)) === 125 && ct(-5, { start: 98, end: 112 }) === 112 && ct(-5, c1, null) === 125 && ct(-5, { start: 200, end: 220 }) === 220, 'そのまま');
+      { // 何も起きていない区間: 点数がずっとマイナスで、打球音も球も無い
+        const dead = (hits, fly, c, z0) => D.cutTails([c || { start: 50, end: 58 }], Object.assign({}, rsrc, { low: false, extra: rsrc.move && Array.from({ length: Math.ceil(rsrc.dur) }, () => Array(9).fill(0)), hits: hits, weak: [], fly: fly }), Object.assign(flat(z0 === undefined ? -3 : z0), { full: Object.assign({}, full, { w0: -3 }) })).length;
+        const ball = [fl(53)], many = [];
+        for (let t = 150; t < 240; t += 3) many.push(fl(t));
+        check('a clip with no play, no hit and no ball is dropped', dead([], many) === 0, dead([], many));
+        check('a hit, a flying ball, a fault or a good score keeps it', dead([54], many) === 1 && dead([], many.concat(ball)) === 1 && dead([], many, { start: 50, end: 58, fault: true }) === 1 && dead([], many, null, 2) === 1,
+          [dead([54], many), dead([], many.concat(ball)), dead([], many, { start: 50, end: 58, fault: true }), dead([], many, null, 2)].join(' '));
+      }
+      { // 球がもう飛んでいない後ろを切る
+        const lv = Array.from({ length: 600 }, () => Array(9).fill(0));
+        for (let t = 40; t < 560; t += 40) for (let j = 0; j < 22; j++) lv[t + j][0] = j < 9 ? 1 : 0.4;
+        const m2 = Object.assign(flat(0), { full: Object.assign({}, full, { w0: 0, w: full.w.map((v, i) => i === 11 ? 5 : 0) }) });
+        const cs = rt.map((t) => ({ start: t - 1, end: t + 18 })), ea = (o, c) => D.endsAfterBall(c || cs, Object.assign({}, rsrc, { low: true, extra: lv }, o), m2);
+        const lastEnd = Math.max(...rf.filter((f) => f[0] > 40 && f[0] < 58).map((f) => f[1])), A = ea({});
+        check('the clip ends a few seconds after the last ball', A.every((c, i) => c.end < cs[i].end && c.start === cs[i].start) && A[0].end >= lastEnd + 2.5 && A[0].end <= lastEnd + 6, A[0].end + ' last ball ' + lastEnd);
+        for (let t = 40; t < 560; t += 40) for (let j = 9; j < 22; j++) lv[t + j][0] = 1;
+        check('a high score after the last ball, a high camera or a fault keeps the end', ea({}).every((c, i) => c.end === cs[i].end) && ea({ low: false })[0].end === cs[0].end && ea({}, cs.map((c) => Object.assign({ fault: true }, c)))[0].end === cs[0].end, ea({})[0].end);
+      }
+      check('app cuts after the last ball only at 1.5 m or higher', /return src \? Detect\.endsAfterBall\(quiet, src, RallyModel\) : quiet;/.test(app), 'cut/app.js');
+      check('app does not cut the tails below 1.5 m', /const src = near \? null : rallySrc\(\);\s+const done = src \? Detect\.cutTails/.test(app), 'cut/app.js');
+      check('app cuts the long tails after showing the ends', /const done = src \? Detect\.cutTails\(cut, /.test(app), 'cut/app.js');
+    }
+    check('app cuts the idle seconds in both paths', /return showEnds\(trimIdle\(list\)\)\.map/.test(app) && /list = trimIdle\(fillReturns\(list\)\);[\s\S]{0,400}list = showEnds\(list\);/.test(app), 'cut/app.js');
   }
-  check('app gives the extra values only from 1.5 m up', /extra: Overlay\.cameraHeight\(state\.courtPx\) >= 1\.5 \? extraNow\(\) : null/.test(app), 'cut/app.js');
 }
 check('app keeps its own clips when the whole match was ball-tracked', /list = \(!pl\.ball && rallySwitch\(list\)\) \|\| trimHeads\(Detect\.joinShort\(list\)\)/.test(app), 'cut/app.js');
 const sh = D.startsByHits([{ start: 20, end: 26 }, { start: 40, end: 50 }, { start: 53, end: 60 }], [15.5, 17, 18.4, 19.8, 21, 30, 36, 40.5, 42, 51, 52.2, 53.5]);
@@ -195,11 +254,34 @@ const lsh = [10.4, 12, 50.3, 58.3, 60, 130.3, 160.3];
 const lsr = D.loneServes([{ start: 159, end: 166 }], ls, lsh, 200).map((c) => c.start + '-' + c.end + '/' + c.hits).join(' ');
 check('low camera: a serve without a clip is added (second serve after a fault, not a neighbour court)', lsr === '8.5-14/2 56.5-62/2 159-166/undefined', lsr);
 check('app adds lone serves only for a low camera', /lowCam\(\) \? Detect\.loneServes\(/.test(app), 'cut/app.js');
+{ // 高い位置でも、リターンだけの短いポイントを足す
+  const M = (z) => ({ w0: z, bias: 0, w: Array(55).fill(0), mu: Array(55).fill(0), sd: Array(55).fill(1) });
+  const mv = Array.from({ length: 240 }, (_, k) => rmv[k] === undefined ? 0.02 : rmv[k]), sp = mv.map((_, k) => rsp(1.2)[Math.min(k, 79)]);
+  const src = (o) => Object.assign({ low: false, fly: [fl(11), fl(60), fl(80), fl(100), fl(110), fl(115)], move: mv, spots: sp, court: [[0.1, 0.9], [0.9, 0.9], [0.7, 0.15], [0.3, 0.15]], arms: [], hits: [], weak: [], dur: 120 }, o);
+  const n = (z, o) => D.fillReturns([], src(o), M(z)).length;
+  const got = [n(1), n(0.1), n(-0.1), n(1, { low: true }), n(1, { spots: null }), n(1, { court: null }), n(1, { dur: 60 }), D.fillReturns([{ start: 9, end: 14 }], src(), M(1)).length].join(' ');
+  check('high camera: a short return point is added only where play is likely', got === '1 1 0 0 0 0 0 1', got);
+}
+{ // 高さ 1.5 m 未満: らしさが低く音も無い尻尾を切る
+  const M = (z) => ({ w0: z, bias: 0, w: Array(55).fill(0), mu: Array(55).fill(0), sd: Array(55).fill(1) });
+  const src = (weak) => ({ low: true, fly: [], move: Array(240).fill(0.1), court: [[0.1, 0.9], [0.9, 0.9], [0.7, 0.15], [0.3, 0.15]], arms: [], hits: [], weak: weak, dur: 120 });
+  const go = (z, weak, c) => D.cutDead([Object.assign({ start: 10, end: 30 }, c)], src(weak), M(z))[0].end;
+  const got = [go(-3, [12, 20]), go(-3, [12, 29]), go(-1, [12, 20]), go(-3, [12, 20], { fault: true }), D.cutDead([{ start: 10, end: 30 }], null, M(-3))[0].end].join(' ');
+  check('low camera: a tail with no sound and little sign of play is cut', got === '22 30 30 30 30', got);
+}
 const sil = [undefined, true].map((q) => D.addReturns([], Array(40).fill(-1.2), [[11, 11.4]], rmv.map((x) => Math.min(x, 0.3)), rsp(1.2), q).length).join(' ');
 check('low camera: without sound, a return needs less evidence', sil === '0 1', sil);
 const shp = (j, z, f) => D.addReturns([], Array(40).fill(z), f, rmv.map((x) => (x === 0.4 ? j : x)), rsp(1.2)).length;
 const shr = [shp(0.5, -1.2, [[11, 11.4]]), shp(0.3, -1.2, [[11, 11.4]]), shp(4, -1.2, [[11, 11.4]]), shp(0.5, -1.2, []), shp(0.5, -1.5, [[11, 11.4]])].join(' ');
 check('low camera: a sharp move after a long wait needs less evidence, but not a tracking jump or no ball', shr === '1 0 0 0 0', shr);
+// 球がほとんど見えない動画: 球を使わずに学習した blind で切る。高さ 1.5 m 未満・体の手がかりが無い動画・球が見えている動画では使わない
+{
+  const zero = Array.from({ length: Math.ceil(rsrc.dur) }, () => Array(RM.blind.k - 11).fill(0));
+  const RB = Object.assign({}, RM, { full: null, high: null, near: null }), noFly = Object.assign({}, rsrc, { fly: [], low: true, extra: zero });
+  const use = (o) => { let n = 0; const b = Object.assign({}, RM.blind); Object.defineProperty(b, 'w', { get() { n++; return RM.blind.w; } }); D.rallyClips([], Object.assign({}, noFly, o), Object.assign({}, RM, { blind: b, unseen: null })); return n > 0; };
+  const got = [use({}), use({ near: true }), use({ extra: null }), use({ fly: rsrc.fly })].join(' ');
+  check('few balls seen: the model trained without the ball is used, only from 1.5 m up', got === 'true false false false', got);
+}
 const quietSrc = (h) => JSON.stringify(D.rallyClips([], Object.assign({}, rsrc, { low: true, hits: h, weak: h }), RM));
 // 打球音が 1 分に 2〜8 回しか入っていない低い動画は「らしさ」に 1.5 足す（高い位置では足さない）
 {
@@ -218,10 +300,75 @@ check('net distance on the court plane', Math.abs(nd(0.5, 0.9) - 11.885) < 1e-6 
 const ns = (a) => Array.from({ length: 40 }, (_, k) => [0.9, a(k / 2) ? ny + 0.01 : 0.9, 0.3]);
 const ne = (a) => D.endsAtNet([{ start: 2, end: 14 }], ns(a), nc, [3, 6, 12]).map((c) => c.end + '/' + c.hits).join(' ');
 const ner = [ne((t) => t >= 9), ne((t) => t >= 6 && t < 9), ne(() => true), ne(() => false)].join(' ');
-check('low camera: the point ends when the player walks up to the net and stays, not when coming back or starting there', ner === '9.5/2 14/undefined 14/undefined 14/undefined', ner);
-const nev = D.endsAtNet([{ start: 2, end: 14 }], ns((t) => t >= 9), nc, [3, 6, 10, 11, 12, 13, 13.8])[0].end;
+check('low camera: the point ends when the player walks up to the net and stays, not when coming back or starting there', ner === '11.5/2 14/undefined 14/undefined 14/undefined', ner);
+const nev = D.endsAtNet([{ start: 2, end: 14 }], ns((t) => t >= 9), nc, [3, 6, 10, 11, 12, 12.2, 12.6, 13, 13.4, 13.8])[0].end;
 check('low camera: volleys at the net are not cut', nev === 14, nev);
+{ // 奥の選手を手前の選手と取り違えたコマは「見えない」。ネット際の手前の選手（誤差で少し奥に見える）は残す
+  const far = ny - 0.05, edge = nd(0.5, ny - 0.012), sp = [0.9, far, far, ny - 0.012, 0.9].map((y) => [0.9, y, 0.3]);
+  const src = { spots: sp, move: [0.1, 0.2, 0.3, 0.4, 0.5], body: Array.from({ length: 20 }, () => [1, 1, 1, 1, 1, 1]), wsp: Array(20).fill(0.5) }, o = D.nearOnly(nc, src, 8);
+  const got = [o.spots.map((p) => (p ? 1 : 0)).join(''), o.move.join(' '), o.body.map((b) => (b[0] === -9 ? 0 : 1)).join(''), o.wsp.filter((x) => x < 0).length].join(' | ');
+  check('low camera: frames where the far player was taken for the near one are dropped', edge < 0 && edge > -4 && nd(0.5, far) < -4 && got === '10011 | -1 -1 -1 0.4 0.5 | 11000000001111111111 | 8' && src.move[1] === 0.2 && D.nearOnly(null, src, 8) === src, edge.toFixed(1) + ' ' + got);
+}
+check('app drops far-player frames only for a low camera', /Detect\.nearOnly\(k\[0\] && state\.courtPx/.test(app) && /const k = \[lowCam\(\),/.test(app), 'cut/app.js');
 check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\.courtPx\) list = Detect\.endsAtNet\(/.test(app), 'cut/app.js');
+{ // 1st サーブのフォルトが頭に付いた区間は 2nd サーブから
+  const ct = [[0.1, 0.9], [0.9, 0.9], [0.7, 0.4], [0.3, 0.4]], a = (t, y, x) => [t, t + 1, 1, x || 0.5, y];
+  const go = (arms, hits, c, k) => D.fromSecondServe([Object.assign({ start: 10, end: 30, hits: 9 }, c)], arms, k === undefined ? ct : k, hits)[0];
+  const f = [a(11, 0.92), a(18, 0.92)], h = [12, 19, 21, 23];
+  const r = go(f, h, { serve: 12, core: [10, 30] });
+  check('second serve: starts at the retry', r.start === 17 && r.end === 30 && r.hits === 3 && r.serve === 18 && !r.core, JSON.stringify(r));
+  check('second serve: no court, no change', go(f, h, {}, null).start === 10, '');
+  check('second serve: feet inside the court is a rally shot', go([a(11, 0.92), a(18, 0.7)], h).start === 10, '');
+  check('second serve: long rally before it is kept', go(f, [12, 13, 14, 15, 16, 17, 19]).start === 10, '');
+  check('second serve: a hit just before it is kept', go(f, [12, 17.7, 19]).start === 10, '');
+  check('second serve: hands on head without a hit or a first serve', go([a(18, 0.92)], [12]).start === 10 && go([a(18, 0.92)], [12, 19]).start === 17, '');
+  // カメラが低いと足がコートの中に見える（ここでは -0.1）。1 本目と同じ立ち位置なら打ち直し、違う位置なら使わない
+  check('second serve: low camera, same spot as the first serve', go([a(11, 0.85, 0.4), a(18, 0.85, 0.42)], h).start === 17, '');
+  check('second serve: low camera, another spot is kept', go([a(11, 0.85, 0.4), a(18, 0.85, 0.6)], h).start === 10, '');
+  check('second serve: arms up at another spot after the first serve is not a retry', go([a(11, 0.92, 0.43), a(18, 0.92, 0.55)], h).start === 10 && go([a(11, 0.92, 0.43), a(18, 0.92, 0.47)], h).start === 17, '');
+  check('second serve: faults are left alone', go(f, h, { fault: true }).start === 10, '');
+  const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
+  check('app starts clips at the second serve', /clips = Detect\.fromSecondServe\(clips, armsNow\(\)/.test(app), 'cut/app.js');
+}
+
+{ // 相手の 1st サーブのフォルト: 次の区間でも手前の選手が同じ所でレシーブしている
+  const ct = [[0.1, 0.9], [0.9, 0.9], [0.7, 0.4], [0.3, 0.4]], T = [10, 22, 45, 68, 91, 114];
+  // 区間ごとの立ち位置（x は 540 で割った値）。既定は 1・2 本目だけ同じで、あとは左右が替わる
+  const go = (xs, o) => {
+    o = o || {};
+    const spots = [], move = [];
+    T.forEach((t, i) => { for (let k = (t - 2) * 2; k <= (t + 8) * 2; k++) { spots[k] = [xs[i], (o.y || {})[i] || 0.92, 0.2]; move[k] = o.move === undefined ? 0.05 : o.move; } });
+    if (o.run) for (let k = 27; k < 30; k++) spots[k] = [xs[0], 0.5, 0.1];
+    for (let k = 0; k < 260; k++) { spots[k] = spots[k] || null; move[k] = move[k] === undefined ? -1 : move[k]; }
+    return D.sameSpotFaults(T.map((t, i) => ({ start: t, end: t + (i === 0 && o.long ? 11 : 6), hits: 2 })), o.arms || [], spots, o.court === undefined ? ct : o.court, move).map((c) => (c.fault ? 1 : 0)).join('');
+  };
+  const R = 1.4, L = 0.4, turn = [R, R, L, R, L, R];
+  check('same spot: the first of two receives is a fault', go(turn) === '100000', go(turn));
+  check('same spot: a player who never changes sides is practising', go([R, R, R, R, R, R]) === '000000', '');
+  check('same spot: a long rally, a run to the net and a near serve are kept', go(turn, { long: true }) === '000000' && go(turn, { run: true }) === '000000' && go(turn, { arms: [[11, 12, 1, 0.8, 0.92]] }) === '000000', '');
+  check('same spot: the next clip near the net or a walking player proves nothing', go(turn, { y: { 1: 0.6 } }) === '000000' && go(turn, { move: 0.5 }) === '000000', '');
+  // 中央の線（この高さでは x = 0.89）をまたいで替わったら次のポイント。サーブは線のすぐ右と左から打つので、体の大きさで測ると近い
+  check('same spot: a server moving across the centre mark is a new point', go([0.99, 0.79, L, R, L, R]) === '000000' && go([0.99, 1.04, L, R, L, R]) === '100000', go([0.99, 0.79, L, R, L, R]) + ' ' + go([0.99, 1.04, L, R, L, R]));
+  check('same spot: without the court nothing changes', go(turn, { court: null }) === '000000', '');
+  const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
+  check('app drops the far first-serve faults before showing the ends', /clips = Detect\.sameSpotFaults\(clips, armsNow\(\), nearNow\(\)\.spots,[\s\S]{0,200}Detect\.fromSecondServe/.test(app), 'cut/app.js');
+}
+
+{ // 終わった後に選手も音も球も無い尻尾を切る
+  const mv = (from) => Array.from({ length: 80 }, (_, i) => i / 2 >= from ? -1 : 0.3), F = (t) => [[t, t + 0.5, 9, [0.1, 0.5, 0.5, 0.3, 0.9, 0.5]]];
+  const go = (src, c) => D.endsWhenQuiet([Object.assign({ start: 10, end: 30, hits: 4 }, c)], Object.assign({ hits: [12, 20], weak: [12, 20], fly: [], move: mv(99), court: null }, src))[0].end;
+  check('quiet: player gone is cut 2 s later', go({ move: mv(22), weak: [12, 20, 28] }) === 24, String(go({ move: mv(22), weak: [12, 20, 28] })));
+  check('quiet: player gone but the ball still flies', go({ move: mv(22), weak: [12, 20, 28], fly: F(26) }) === 30, '');
+  check('quiet: player gone but a clear hit later', go({ move: mv(22), hits: [12, 20, 29], weak: [12, 20, 29] }) === 30, '');
+  check('quiet: six silent seconds are cut 2.5 s after the last sound', go({}) === 22.5, String(go({})));
+  check('quiet: silent but the ball still flies', go({ fly: F(26) }) === 30, '');
+  check('quiet: a clip without any sound is kept', go({ hits: [], weak: [] }) === 30, '');
+  check('quiet: a fault is left alone', go({}, { fault: true }) === 30, '');
+  const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
+  check('app trims quiet tails', /const quiet = Detect\.endsWhenQuiet\(done,[\s\S]{0,300}if \(near && [^\n]*return Detect\.cutDead\(quiet, rallySrc\(\), RallyModel\);/.test(app), 'cut/app.js');
+  check('app looks for first-serve faults again after the rally model', /list = trimIdle\(fillReturns\(list\)\);[\s\S]{0,300}Detect\.sideFaults\(list, armsNow\(\)/.test(app), 'cut/app.js');
+}
+
 { // 区間の終わりを、ポイントの終わりが映るところまで延ばす
   const go = (snd, arms, c, dur) => D.showEnds(c || [{ start: 2, end: 10 }], snd, arms || [], 1, dur || 60).map((x) => x.end).join(' ');
   const g = [go([]), go([9.8, 10.4]), go([11.2]), go([10.4], [[11, 11.3, 1]]), go([10.4], [], [{ start: 2, end: 10 }, { start: 11.2, end: 20 }]), go([], [], null, 10.3), go([10.4], [], [{ start: 2, end: 10, fault: true }])].join(' / ');
@@ -233,13 +380,14 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
 { // ポイントが入っていない区間（奥の選手のあたりの動きも見る）
   const RM = require('../cut/rally_model.js'), n = 200, all = (v) => Array.from({ length: n }, () => v), court = [[0.1, 0.95], [0.9, 0.95], [0.65, 0.4], [0.35, 0.4]];
   const live = (t) => t >= 20 && t < 32, K = RM.dead;
-  const hits = [21, 22.4, 23.9, 25.2, 26.6, 28, 29.4], F = hits.map((t) => [t + 0.1, t + 1, 0.5, 0.7, 0.5, 0.45, 0.5, 0.45]);
+  const hits = [21, 22.4, 23.9, 25.2, 26.6, 28, 29.4], F = hits.concat([150, 151.5, 153, 154.5, 156, 157.5]).map((t) => [t + 0.1, t + 1, 30, [0.5, 0.7, 0.5, 0.6, 0.5, 0.45]]);   // 別のラリーの球も入れて、球が見えている動画にする
   const src = { low: true, court, fly: F, arms: [[20, 2, true]], move: Array.from({ length: n * 2 }, (_, i) => (live(i / 2) ? 0.4 : 0.1)), extra: Array.from({ length: n }, (_, i) => RM.full.mu.slice(11, 20).map((m, k) => m + (live(i) ? RM.full.sd[11 + k] * Math.sign(RM.full.w[11 + k]) : 0))), dur: n, hits, weak: hits };
   const far = Array.from({ length: n }, (_, i) => (live(i) ? 0.2 : 0.01)), mo = { steps: Array.from({ length: n }, (_, i) => i), far: [far, far] };
   const c = [{ start: 19, end: 32 }, { start: 100, end: 106 }, { start: 100, end: 106, fault: true }];
   const z = D.deadScores(c, src, mo, RM), d = D.deadClips(c, src, mo, RM);
   check('a clip without play scores lower than a rally', z[0] > z[1] + 2 && !d[0], z.map((x) => x.toFixed(2)).join(' '));
   check('dead clip rule follows the threshold and never touches faults', d[1] === (z[1] < K.th) && d[2] === false, d.join(' '));
+  check('few balls seen: clips are not judged dead', !D.deadClips(c, Object.assign({}, src, { fly: [] }), mo, RM).some(Boolean), 'そのまま');
   check('no far-player motion (old matches): nothing is dropped', !D.deadClips(c, src, { steps: mo.steps }, RM).some(Boolean) && !D.deadClips(c, Object.assign({}, src, { extra: null }), mo, RM).some(Boolean), 'ok');
   check('model sizes', K.w.length === 29 && K.mu.length === 29 && K.sd.length === 29 && K.sd.every((x) => x > 0), K.w.length);
   check('play keeps the far-player motion, app keeps dead clips in the list', /far: \[16, 20\]/.test(fs.readFileSync(path.join(__dirname, '../cut/play.js'), 'utf8')) && /c\.on = false; c\.dead = true/.test(app), 'cut/play.js, cut/app.js');
@@ -279,6 +427,13 @@ const rq = [{ start: 9, end: 14 }, { start: 22, end: 30 }];
 const rfa = (c, a, sp) => D.returnFaults(c, a, rmv, sp).map((x) => (x.fault ? 'F' : '-')).join('');
 const rfr = [rfa(rq, [], rsp(0.52)), rfa(rq, [], rsp(1.2)), rfa(rq.slice(0, 1), [], rsp(0.52)), rfa(rq, [[10, 10.4, 1, 0.5, 0.8]], rsp(0.52)), rfa(rq, [], null)].join(' ');
 check('low camera: receiver lines up again at the same spot = first-serve fault', rfr === 'F- -- - -- --', rfr);
+// 同じ所で少し立ち止まっても、次の区間で反対側に構えていれば、ポイントは終わっている（フォルトではない）
+const rpass = Array.from({ length: 80 }, (_, k) => [k < 20 ? 0.5 : k < 36 ? 0.52 : 1.2, 0.8, 0.3]);
+check('low camera: a stop at the same spot is not a fault when the next clip starts from the other side', rfa(rq, [], rpass) === '--', rfa(rq, [], rpass));
+// 足が 5 秒以上止まっていて、後ろにはっきりしたラリーがあれば、そこで区間を分ける。無い・短い・見えていない（-1）・後ろにラリーが無いなら分けない
+const rest = (stop, v, late) => D.splitAtRest([{ start: 10, end: 40, hits: 5 }], Array.from({ length: 100 }, (_, k) => (k >= 32 && k < 32 + stop * 2 ? v : 0.4)), Array.from({ length: 50 }, (_, t) => (t >= 12 && t < 16) || (late && t >= 28 && t < 36) ? 3 : -2)).map((c) => c.start + '-' + c.end).join(' ');
+const rst = [rest(10, 0.03, true), rest(3, 0.03, true), rest(10, -1, true), rest(10, 0.03, false)].join(' / ');
+check('a long stand-still between a fault and the next serve splits the clip', rst === '10-17 22-40 / 10-40 / 10-40 / 10-40', rst);
 const js = D.joinShort([{ start: 10, end: 13, hits: 1 }, { start: 13.5, end: 20, hits: 4 }, { start: 21, end: 30, hits: 3 }]);
 check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[0].hits === 5, js.map((c) => c.start + '-' + c.end).join(' '));
 // 高い位置: ベースラインのすぐ後ろで長く腕を上げていれば、足が止まっていなくてもサーブ。コートの中や短い腕上げは変えない
@@ -288,4 +443,11 @@ check('a point cut in two is joined', js.length === 2 && js[0].end === 20 && js[
   if (ls.join() !== '1,0,0,0,1') throw new Error('longServes ' + ls.join());
 }
 console.log(bad ? 'test_fly: NG' : 'test_fly: OK');
+{
+  // サーブからたどった打球が、すぐ後ろの区間まで続いていたら 1 つにつなぐ（同じラリーを 2 回流さない）
+  const c = D.withServes([{ start: 106.2, end: 119.2, hits: 8 }], [101.5], [102.4, 106, 107.7, 109.7, 111.7, 113.9, 115.6], null);
+  check('a serve that runs into the next clip joins it', c.length === 1 && c[0].start === 100.5 && c[0].end === 119.2 && c[0].hits === 7, JSON.stringify(c));
+  const d = D.withServes([{ start: 130, end: 140, hits: 4 }], [101.5], [102.4, 104, 107], null);
+  check('a serve far from the next clip stays its own clip', d.length === 2 && d[0].end === 109, JSON.stringify(d));
+}
 process.exit(bad ? 1 : 0);

@@ -14,8 +14,8 @@ self.onmessage = async function (e) {
   try {
     try {
       const root = await navigator.storage.getDirectory();
-      // 前回の書き出し結果は消してから使う（容量の節約）
-      await root.removeEntry(OUTPUT_DIR, { recursive: true }).catch(function () {});
+      // 前回の書き出し結果は消してから使う（容量の節約）。ベスト3 などを作るときは、元のハイライトに戻れるよう残す（keep）
+      if (!e.data.keep) await root.removeEntry(OUTPUT_DIR, { recursive: true }).catch(function () {});
       const dir = await root.getDirectoryHandle(OUTPUT_DIR, { create: true });
       fileHandle = await dir.getFileHandle(name, { create: true });
       handle = await fileHandle.createSyncAccessHandle();
