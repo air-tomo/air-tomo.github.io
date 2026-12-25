@@ -837,12 +837,14 @@
       .sort(function (a, b) { return a.parts[0].start - b.parts[0].start; });
   }
 
-  // ポイントが終わった後の待ち時間を切る（Detect.overEnds）
+  // サーブの前と、ポイントが終わった後の待ち時間を切る（Detect.beginStarts・overEnds）。どちらも切る前の区間から決める
   function cutOver() {
     if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || !state.motion || !state.motion.far) return;
     const src = rallySrc(), live = state.clips.filter(function (c) { return c.on && !c.fault; });
     if (!src || !live.length) return;
-    Detect.overEnds(live, state.clips, Object.assign(src, { extra: extraNow() }), state.motion, RallyModel).forEach(function (e, i) { live[i].end = e; });
+    Object.assign(src, { extra: extraNow() });
+    const heads = Detect.beginStarts(live, state.clips, src, state.motion, RallyModel), ends = Detect.overEnds(live, state.clips, src, state.motion, RallyModel);
+    live.forEach(function (c, i) { if (ends[i] - heads[i] >= 2) { c.start = heads[i]; c.end = ends[i]; } else c.end = ends[i]; });
   }
 
   // ポイントが入っていなさそうな区間（歩き・ボール拾い・ボール出し）は外しておく（Detect.deadClips）。一覧には残るので戻せる。

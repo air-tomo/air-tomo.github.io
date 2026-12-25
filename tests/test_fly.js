@@ -458,6 +458,10 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       check('over: the quiet tail is cut but the rally is kept', e > 31 && e < 37, String(e));
       K.th = 1.1; const same = D.overEnds(E, E, src3, mo, RM)[0]; K.th = th;
       check('over: nothing is cut when the point never looks finished, or clues are missing', same === 48 && D.overEnds(E, E, Object.assign({}, src3, { fly: [] }), mo, RM)[0] === 48 && D.overEnds(E, E, src3, { steps: mo.steps }, RM)[0] === 48, '');
+      const G = [{ start: 12, end: 36 }], b = D.beginInputs(G, G, src3, mo, RM)[0], N = RM.begin, h0 = D.beginStarts(G, G, src3, mo, RM)[0];
+      check('begin: 69 clues for the first 10 seconds', b.t[0] === 12 && b.t[b.t.length - 1] === 22 && b.x.every((x) => x.length === 69) && N.med.length === 69 && b.x[0][57] === 9, b.t.length + ' 個');
+      check('begin: the wait before the serve is cut but the serve (20 s) is kept', h0 > 14 && h0 < 20, String(h0));
+      check('begin: without the balls nothing is cut', D.beginStarts(G, G, Object.assign({}, src3, { fly: [] }), mo, RM)[0] === 12, '');
       const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
       check('app cuts the tails after dropping empty clips', /applyDead\(\);\s+cutOver\(\);/.test(app), 'cut/app.js');
     }
