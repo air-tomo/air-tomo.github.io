@@ -1422,7 +1422,8 @@
   }
   // 使う重み: 体の形と音の強さもある時は全部使うもの、無ければカメラが高い時だけ、いろいろな会場で学習したもの
   // コートの白線を見つけられなかった動画: コートの広さで球を絞れないので、画面全体を「コート」とみなす。
-  // 打球音中心のモデルと、体の形も使うモデルを半分ずつ混ぜる（片方だけだと、低い位置か高い位置のどちらかで崩れる）
+  // 隣のコートの球や揺れる木も「飛んでいる球」に数えてしまうので、球を使うモデル（full）と使わないモデル（blind）を半分ずつ混ぜる。
+  // コートが見つからなかったことにした調整用 36 本・384 ポイントで、余計な区間 67→41、正しく切れた数 358→364
   const NO_COURT = [[-1, 1], [2, 1], [2, 0], [-1, 0]];
   function mixRally(A, B) {
     const K = B.k, KA = A.k || 11, sa = [0].concat(A.shift || RALLY_SHIFT), sb = [0].concat(B.shift || RALLY_SHIFT);
@@ -1448,7 +1449,7 @@
     return M.unseen || (M.unseen = Object.assign({}, M, { full: M.blind, high: M.blind, blind: null, any: null, nearMix: null, noBalls: true }));
   }
   function rallyModel(M, src) {
-    if (src.nocourt) return M.any || (M.any = mixRally(M, M.full));
+    if (src.nocourt) return M.any || (M.any = M.blind ? mixRally(M.full, Object.assign({}, M.blind, { bias: M.full.bias })) : mixRally(M, M.full));
     if (src.near) return src.extra && M.near ? M.nearMix || (M.nearMix = mixRally(M, M.near)) : M;   // 高さ 1.5 m 未満
     return (src.extra && M.full) || (!src.low && M.high) || M;
   }
