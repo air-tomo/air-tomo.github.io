@@ -897,6 +897,10 @@
       const from = most(live, s), n = src.hits.filter(function (t) { return t >= s.start && t <= s.end; }).length;
       return Object.assign({}, from || { found: true }, { start: s.start, end: s.end, hits: n, on: true, detail: n + ' 打' });
     });
+    // 作り直した区間で、もう一度サーブの打ち直しを見る（テスト専用の公開試合で余計な区間 13→11、正しく切れた数は同じ）
+    Detect.netFaults(made.concat(m.keep), armsNow(), lowCam(), courtRel()).forEach(function (c) {
+      Object.assign(c, { fault: true, on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' });
+    });
     // 置き換えた区間は一覧から消す。モデルが「プレーではない」とみた区間は、外して残す
     const rest = old.filter(function (c) {
       if (m.keep.indexOf(c) >= 0) return true;

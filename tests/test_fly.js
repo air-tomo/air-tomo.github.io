@@ -437,14 +437,18 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
     const old = [{ start: 22, end: 27 }, { start: 148, end: 153 }, { start: 170, end: 175 }], M = D.netMerge(old, [p, z, z], n, [{ start: 59, end: 66 }]);
     { // アプリの applyNet をそのまま動かす
       const code = app.slice(app.indexOf('  function applyNet() {'), app.indexOf('  // ポイントが入っていなさそうな区間（歩き'));
-      const run = function (clips) {
+      const run = function (clips, arms) {
         const state = { mode: 'tennis', motion: mo, prep: { duration: n }, clips: clips, points: [], count: 0 };
-        new Function('state', 'rallySrc', 'netNow', 'RallyNet', 'Detect', code + '\napplyNet();')(state, () => ({ hits: [21, 23, 150] }), () => [p, z, z], N, D);
+        new Function('state', 'rallySrc', 'netNow', 'RallyNet', 'Detect', 'armsNow', 'lowCam', 'courtRel', code + '\napplyNet();')(state, () => ({ hits: [21, 23, 150] }), () => [p, z, z], N, D, () => arms || [], () => true, () => null);
         return state;
       };
       const C = (a, b, o) => Object.assign({ start: a, end: b, on: true, hits: 1, label: 'ポイント 1', detail: '1 打' }, o);
       const r = run([C(22, 27), C(59, 66, { on: false, fault: true }), C(100, 105), C(148, 153)]);
       check('app: clips follow the net, faults stay, a very low clip is only switched off', r.clips.length === 4 && r.clips[0].start < 20 && r.clips[0].hits === 2 && r.clips[0].detail === '2 打' && r.clips[1].fault && !r.clips[1].on && r.clips[2].dead && !r.clips[2].on && r.clips[3].on && r.count === 2 && r.points.length === 2, JSON.stringify(r.clips.map((c) => [c.start, c.end, c.on])));
+      { // 作り直した区間のあと、同じ所からもう一度サーブ → 1st サーブのフォルト
+        const sv = (t, x) => [t, t + 0.8, true, x, 0.9], f = run([], [sv(58, 0.4), sv(61, 0.4), sv(74, 0.4), sv(100, 0.6)]), g = run([], [sv(61, 0.4), sv(74, 0.6), sv(100, 0.4)]);
+        check('app: a remade clip followed by a serve from the same spot is a first-serve fault', f.clips.length === 2 && f.clips[1].fault && !f.clips[1].on && f.count === 1 && g.count === 2, JSON.stringify(f.clips) + ' / ' + g.count);
+      }
       const q = run([C(22, 27), C(50, 58, { on: false, practice: true }), C(148, 153)]);
       check('app: nothing is added next to practice', q.clips.filter((c) => c.on).length === 2, JSON.stringify(q.clips.map((c) => [c.start, c.end, c.on])));
     }
