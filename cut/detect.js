@@ -944,11 +944,29 @@
   // 低い位置: コートの推定に頼らず、足の横の位置（画面の割合）が次のサーブとほぼ同じなら 1st サーブのフォルト。
   // ポイントごとに立つ側が入れ替わるので、ポイントの次は離れた位置から打つ。入れ替わりが見えない動画（離れた位置の組が 3 回未満）では使わない
   const FOOT_SAME = 0.05, FOOT_APART = 0.1;
+  // 2 つのサーブの立ち位置の横の差。コートが分かれば実際の距離で比べ、0.7 m を FOOT_SAME（画面の幅の 5%）と同じとみなす。
+  // 打ち直しは 75 組中 71 組が 0.5 m 以内、次のポイントは 40 組すべてが 0.9 m 以上。画面の割合だと、手前と奥の足の位置やカメラの横ずれで 0.065〜0.1 になる打ち直しがあった
+  // コートの幅（ダブルスの線の 1 m 外）より外なら、となりのコートを見つけている動画なので、画面の割合で比べる
+  const FOOT_M = 0.7, FOOT_WIDE = 6.5;
+  function footGap(court) {
+    const side = court && netDistance(court, true);
+    return function (a, b) {
+      if (side && a[4] > 0 && b[4] > 0) {
+        const p = side(a[3], a[4]), q = side(b[3], b[4]);
+        if (Math.abs(p) <= FOOT_WIDE && Math.abs(q) <= FOOT_WIDE) return Math.abs(p - q) * FOOT_SAME / FOOT_M;
+      }
+      return Math.abs(a[3] - b[3]);
+    };
+  }
+  // 2 本目のサーブになりうるか。ポイントの途中や後に、コートの中で一瞬だけ手を上げた所（スマッシュなど）は、
+  // 前後の位置もずれているので数えない（サーブのトスは 0.4 秒以上手が上がる）
+  const RAISE_MIN = 0.4;
+  function mayServe(a, q) { return !(a[4] > 0 && q[4] > 0) || Math.abs(q[4] - a[4]) < FOOT_SAME || q[1] - q[0] >= RAISE_MIN; }
   // low（低い位置）では、立つ側が替わるのを 1 回見ていれば使う。3 回要ると、10 分に数回しか手前のサーブが無い動画（ダブルスなど）で働かない
-  function footFaults(clips, arms, low) {
-    const S = (arms || []).filter(function (a) { return a[2] && a[3] > 0; });
+  function footFaults(clips, arms, low, court) {
+    const gap = footGap(court), S = (arms || []).filter(function (a) { return a[2] && a[3] > 0; });
     let apart = 0;
-    for (let i = 1; i < S.length; i++) if (S[i][0] - S[i - 1][0] > 4 && S[i][0] - S[i - 1][0] < 60 && Math.abs(S[i][3] - S[i - 1][3]) > FOOT_APART) apart++;
+    for (let i = 1; i < S.length; i++) if (S[i][0] - S[i - 1][0] > 4 && S[i][0] - S[i - 1][0] < 60 && gap(S[i], S[i - 1]) > (court ? FOOT_SAME * 0.9 / FOOT_M : FOOT_APART)) apart++;
     if (!clips || apart < (low ? 1 : 3)) return clips;
     const second = [], out = clips.map(function (c) {
       if (c.fault) return c;
@@ -957,9 +975,9 @@
       if (!m.length || m[0][0] > c.start + (low ? 10 : 4.5) || (low ? c.end - m[0][0] > 8 : c.end - c.start > 9)) return c;
       const a = m[m.length - 1], b = (low ? arms : S).filter(function (q) {
         // 2 本目は足が動いていても、同じ所からならサーブとみる（低い位置だけ）
-        return q[0] > a[0] + 4 && q[0] > c.end - 1 && q[3] > 0 && (q[2] || Math.abs(q[3] - a[3]) < FOOT_SAME);
+        return q[0] > a[0] + 4 && q[0] > c.end - 1 && q[3] > 0 && mayServe(a, q) && (q[2] || gap(q, a) < FOOT_SAME);
       })[0];
-      if (!b || b[0] - a[0] >= SIDE_SEC || Math.abs(a[3] - b[3]) >= FOOT_SAME) return c;
+      if (!b || b[0] - a[0] >= SIDE_SEC || gap(a, b) >= FOOT_SAME) return c;
       second.push(b[0]);
       return Object.assign({}, c, { fault: true });
     });
@@ -974,8 +992,9 @@
      打球音が無ければサーブの前の素振りやトスのやり直し。音がほとんど入っていない動画では、手を上げていた長さで見る。
      足がいつもの所（中央値）よりかなり上に見えるのは、隣や奥のコートの選手 */
   function isSilent(hits, dur) { return hits.length < dur / 60 * 2; }   // 打球音が 1 分に 2 回も無い: 音がほとんど入っていない動画
-  function loneServes(clips, arms, hits, dur) {
+  function loneServes(clips, arms, hits, dur, court) {
     if (!clips || !arms) return clips;
+    const gap = footGap(court);
     const S = arms.filter(function (a) { return a[2] && a[3] > 0; }), out = clips.slice();
     if (S.length < 4) return clips;
     const ys = S.map(function (a) { return a[4]; }).sort(function (x, y) { return x - y; }), y0 = ys[ys.length >> 1];
@@ -984,7 +1003,7 @@
       if (a[4] < y0 - 0.08) return;
       // 打ち直していれば、最後の 1 本を見る
       let l = a;
-      arms.forEach(function (q) { if (q[3] > 0 && q[0] > l[0] + 2 && q[0] < l[0] + SIDE_SEC && Math.abs(q[3] - a[3]) < FOOT_SAME) l = q; });
+      arms.forEach(function (q) { if (q[3] > 0 && q[0] > l[0] + 2 && q[0] < l[0] + SIDE_SEC && gap(q, a) < FOOT_SAME && mayServe(a, q)) l = q; });
       const t = l[0];
       if (out.some(function (c) { return c.end > a[0] - 1 && c.start < t + 4; })) return;
       const n = hits.filter(function (h) { return h > t - 0.3 && h < t + 4; });
@@ -1142,16 +1161,16 @@
   const SECOND_MIN = 3, SECOND_MAX = 12, SECOND_HITS = 5, SECOND_QUIET = 0.6, SECOND_FOOT = -0.02;
   // 1 本目のサーブが見えていて、同じ立ち位置（画面の幅の 5% 以内）からの打ち直しなら、足の高さの条件はゆるくてよい。
   // カメラが低いと、足の位置が少しずれるだけでコートの中に見える（自分たちの試合で、打ち直し 2 回が -0.09・-0.12 になった）
-  const SECOND_SAME = 0.05, SECOND_FOOT_SAME = -0.15, SECOND_APART = 0.08;
+  const SECOND_SAME = 0.05, SECOND_FOOT_SAME = -0.15, SECOND_APART = 0.05;
   function fromSecondServe(clips, arms, court, hits) {
     if (!clips || !court || !arms) return clips;
-    const l = court[0], r = court[1], tall = Math.max(l[1], r[1]) - Math.min(court[2][1], court[3][1]);
+    const gap = footGap(court), l = court[0], r = court[1], tall = Math.max(l[1], r[1]) - Math.min(court[2][1], court[3][1]);
     const foot = function (a) {
       return (a[4] - (l[1] + (r[1] - l[1]) * Math.min(1, Math.max(0, (a[3] - l[0]) / ((r[0] - l[0]) || 1))))) / tall;
     };
     const all = arms.filter(function (a) { return a[2] && a[4] > 0 && foot(a) >= SECOND_FOOT_SAME; });
     const S = all.filter(function (a) {
-      return foot(a) >= SECOND_FOOT || all.some(function (b) { return a[0] - b[0] >= SECOND_MIN && a[0] - b[0] <= SECOND_MAX && Math.abs(a[3] - b[3]) < SECOND_SAME; });
+      return foot(a) >= SECOND_FOOT || all.some(function (b) { return a[0] - b[0] >= SECOND_MIN && a[0] - b[0] <= SECOND_MAX && gap(a, b) < SECOND_SAME; });
     });
     return clips.map(function (c) {
       if (c.fault) return c;
@@ -1161,7 +1180,7 @@
         const h = hits.filter(function (t) { return t >= s && t < a[0] - 0.2; });
         if (h.length > SECOND_HITS || (h.length && a[0] - h[h.length - 1] < SECOND_QUIET)) return;
         // 1 本目のサーブが見えていて、立ち位置が違うなら打ち直しではない（ポイントの後に手を上げただけ）
-        if (all.some(function (b) { return b !== a && b[0] > c.start - 1.5 && b[0] < c.start + 2.5 && b[0] < a[0] - 2 && Math.abs(a[3] - b[3]) >= SECOND_APART; })) return;
+        if (all.some(function (b) { return b !== a && b[0] > c.start - 1.5 && b[0] < c.start + 2.5 && b[0] < a[0] - 2 && gap(a, b) >= SECOND_APART; })) return;
         if (!hits.some(function (t) { return t > a[1] - 0.4 && t < a[1] + 1.2; }) &&
           !all.some(function (b) { return b !== a && b[0] > c.start - 1.5 && b[0] < c.start + 2.5 && b[0] < a[0] - 2; })) return;
         s = a[0] - 1; moved = true;
@@ -1466,7 +1485,7 @@
     src = Object.assign({}, src, { low: true, nocourt: true, court: NO_COURT });
     let c = rallyClips([], src, M);
     if (!c || !c.length) return null;
-    c = footFaults(loneServes(c, src.arms, src.hits, src.dur), src.arms, true);
+    c = footFaults(loneServes(c, src.arms, src.hits, src.dur, src.court), src.arms, true, src.court);
     c = startsAtMove(returnFaults(c, src.arms, src.move, src.spots), src.move, src.arms, src.hits);
     return endsAtRhythm(c, src.hits, src.weak, src.arms);
   }
@@ -1874,8 +1893,9 @@
   /* 球がもう飛んでいないのに、選手の動きや物音だけで点数が高いまま続く後ろを切る（高さ 1.5〜2.7 m）。
      最後に飛んだ球から何秒待つかは動画ごとに決める: ラリー中（点数 BALL_Z より上）に球が途切れていた長さの 95% の所。球が見えにくい動画では長く待つ。
      その後に、区間の一番高い点数の BALL_TOP 倍を超える所があれば切らない。
+     切る所の直前・直後に大きい打球音があれば、球を見失っただけでまだ続いているので、音のたびに BALL_HIT[2] 秒待つ。
      調整用 119 ポイントで、ポイントの後が 301 → 251 秒、正しく切れた数・見逃しは同じ。2.7 m 以上は奥の球を見失いやすく、減るのは 15 秒だけで本物を 1 つ欠いたので使わない */
-  const BALL_Z = 2, BALL_Q = 0.95, BALL_MIN = 2.5, BALL_MAX = 6, BALL_TOP = 0.6, BALL_CUT = 1;
+  const BALL_Z = 2, BALL_Q = 0.95, BALL_MIN = 2.5, BALL_MAX = 6, BALL_TOP = 0.6, BALL_CUT = 1, BALL_HIT = [0.5, 1, 2];
   function endsAfterBall(clips, src, M) {
     if (!M || !M.full || !src || !src.low || !src.extra || !src.fly || !src.move || !src.court || !(src.dur >= RALLY_MIN) || fewBalls(src)) return clips;
     const F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full), gap = [];
@@ -1893,7 +1913,9 @@
     return clips.map(function (c) {
       const l = c.fault ? null : last(c, c.end);
       if (l === null) return c;
-      const e = l + wait, s = Math.max(0, Math.floor(c.start)), top = Math.max.apply(null, z.slice(s, Math.floor(c.end) + 1));
+      let e = l + wait;
+      (src.hits || []).forEach(function (h) { if (h > l && h < c.end && h > e - BALL_HIT[1] && h <= e + BALL_HIT[0]) e = Math.max(e, h + BALL_HIT[2]); });
+      const s = Math.max(0, Math.floor(c.start)), top = Math.max.apply(null, z.slice(s, Math.floor(c.end) + 1));
       if (c.end - e < BALL_CUT) return c;
       if (z.slice(Math.ceil(e), Math.floor(c.end) + 1).some(function (v) { return v > BALL_TOP * top; })) return c;
       return Object.assign({}, c, { end: e });
@@ -1924,6 +1946,33 @@
     if (!K || !M.full || !src || !src.extra || !src.fly || !src.move || !src.court || !motion || !motion.far || !motion.steps.length || !(src.dur >= RALLY_MIN) || fewBalls(src)) return none;
     const z = deadScores(clips, src, motion, M);
     return clips.map(function (c, i) { return !c.fault && z[i] < K.th; });
+  }
+  /* 手前のコートに選手がいない区間（チェンジコート・ポイントのあと・となりのコートの打ち合い）の印。区間ごとに true / false。
+     手前の選手がネットから ABSENT.back m 以上手前・コートの中央から side m 以内に見えたコマ（0.5 秒ごと）を数え、
+     始まりの 4 秒に 1 コマ以下で、区間全体でも 7 割以下のものを選ぶ。ふだん（7 割以上の区間）は始まりに見えている動画でだけ使う。
+     目の高さ（1.5 m 未満）の動画は、手前の選手が画面の外で打つことがあるので使わない（src.near）。
+     公開の試合と自分の試合で、当てはまったのは余計な区間 14 本・本物 0 本（本物は 491 本）。
+     始まりの 4 秒の立ち位置（中央値）がサービスライン（ネットから box m）より前の区間も選ぶ。ポイントは後ろで始まるので、
+     そこにいるのはボールを拾う・握手をする・歩いている場面（余計 7 本・本物 0 本。本物で一番前は 7.8 m）。
+     外すのは len 秒以下の区間だけ。iPhone の体の検出（Vision）は手前の選手を見失うことが多く、ダブルスでは前衛を手前の選手と見るので、
+     長さを見ないと iPhone の値で本物（9〜20 秒）が 3 本消えた。「いない」の方は、選手が見えているコマが seen 以上の動画だけで使う */
+  const ABSENT = { back: 5, side: 8.8, head: 8, few: 1, most: 0.7, usual: 0.7, clips: 4, box: 6.4, len: 7, seen: 0.75 };
+  function absentClips(clips, src) {
+    const none = clips.map(function () { return false; }), A = ABSENT;
+    if (!src || !src.court || !src.spots || src.near) return none;
+    const back = netDistance(src.court), side = netDistance(src.court, true);
+    const inBox = clips.map(function (c) {
+      const k = Math.floor(c.start * 2), d = src.spots.slice(k, k + A.head).filter(function (p) { return p && p[2] > 0; }).map(function (p) { return back(p[0] * 9 / 16, p[1]); }).sort(function (a, b) { return a - b; });
+      return !c.fault && c.end - c.start <= A.len && d.length >= A.head / 2 && d[d.length >> 1] < A.box;
+    });
+    const here = src.spots.map(function (p) { return p && p[2] > 0 && back(p[0] * 9 / 16, p[1]) >= A.back && Math.abs(side(p[0] * 9 / 16, p[1])) <= A.side ? 1 : 0; });
+    const sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
+    const w = clips.map(function (c) { return here.slice(Math.floor(c.start * 2), Math.floor(c.end * 2)); });
+    const live = w.filter(function (_, i) { return !clips[i].fault; });
+    if (live.length < A.clips) return none;
+    if (src.spots.filter(function (p) { return p && p[2] > 0; }).length < A.seen * src.spots.length) return inBox;
+    if (live.filter(function (x) { return sum(x.slice(0, A.head)) >= 3; }).length < A.usual * live.length) return inBox;
+    return clips.map(function (c, i) { return inBox[i] || !c.fault && c.end - c.start <= A.len && w[i].length > 0 && sum(w[i].slice(0, A.head)) <= A.few && sum(w[i]) <= A.most * w[i].length; });
   }
   function deadScores(clips, src, motion, M) {
     const K = M.dead, F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full);
@@ -1963,7 +2012,7 @@
   }
 
   const Detect = {
-    deadClips: deadClips, deadScores: deadScores,
+    deadClips: deadClips, absentClips: absentClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
     detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,

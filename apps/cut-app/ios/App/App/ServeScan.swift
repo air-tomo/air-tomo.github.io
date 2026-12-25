@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import Vision
 import CoreVideo
+import CoreImage
 
 /// 低い位置から撮った動画で、手前の選手のサーブの時刻を探す（cut/detect.js withServes で区間を直す）。
 /// 1 秒に 8 回、iPhone の体の向き検出（VNDetectHumanBodyPoseRequest）で手前の選手の手首と頭を見て、
@@ -12,6 +13,11 @@ import CoreVideo
 final class ServeScan {
     struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool; let wrists: [(Double, Double)?]; let midX: Double; let bottom: Double; let shape: [Double] }
     var cancelled = false
+    /// 見失ったコマを拡大して探し直すか（比べるときだけ切る）
+    var rescue = true
+    /// 1 コマごとの見つけ方（0 なし・1 画面全体・2 直前の選手の周り・3 人の枠を拡大・4 人の枠だけ）。確かめるときに見る
+    var how: [Int] = []
+    private let ctx = CIContext(options: [.useSoftwareRenderer: false])
     let fps: Double = 8
 
     /// 最後に調べた動画の、1 コマごとの手首の速さ（体の高さ/コマ、-1 は不明）。cut/detect.js dropTaps がボールつきを外すのに使う
@@ -49,6 +55,7 @@ final class ServeScan {
         var frames: [Frame?] = []
         var next = 0.0
         flights = []
+        how = []
         // 横向きの動画だけ（縦向きは使わない）。60 コマの動画も 1 秒 30 コマにそろえる
         let useFly = orient == .up || orient == .down
         var fly: OpaquePointer? = nil
@@ -68,9 +75,9 @@ final class ServeScan {
             }
             if t + 1e-6 < next { continue }
             next += 1 / fps
-            while next <= t { frames.append(nil); next += 1 / fps }
-            guard let pb = CMSampleBufferGetImageBuffer(sb) else { frames.append(nil); continue }
-            frames.append(autoreleasepool { ServeScan.nearPlayer(pb, orient: orient, t: t, aspect: Double(W / max(H, 1))) })
+            while next <= t { frames.append(nil); how.append(0); next += 1 / fps }
+            guard let pb = CMSampleBufferGetImageBuffer(sb) else { frames.append(nil); how.append(0); continue }
+            frames.append(autoreleasepool { find(pb, orient: orient, t: t, aspect: Double(W / max(H, 1)), last: frames.suffix(12).reversed().compactMap { $0 }.first) })
             if dur > 0 && frames.count % 40 == 0 { progress?(min(1, t / dur)) }
         }
         if let f = fly { flights = ServeScan.collect(f, flip: orient == .down) }
@@ -99,10 +106,59 @@ final class ServeScan {
         return out
     }
 
-    /// 画面下側（足が画面の 46% より下）にいる一番大きい人の、手首・頭・足
-    static func nearPlayer(_ pb: CVPixelBuffer, orient: CGImagePropertyOrientation, t: Double, aspect: Double) -> Frame? {
+    /// 手前の選手を探す。画面全体で見て、いなければ（または直前の選手から急に離れた小さい人しかいなければ）拡大して探し直す。
+    /// 公開の試合 4 本で、手前の選手が見えるコマは 58〜84% → 86〜99%（パソコンの姿勢推定では 94〜100%。金網ごしの 1 本は 17% → 37%、パソコン 48%）
+    private func find(_ pb: CVPixelBuffer, orient: CGImagePropertyOrientation, t: Double, aspect: Double, last: Frame?) -> Frame? {
+        let all = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let f = ServeScan.nearPlayer(VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:]), in: all, t: t, aspect: aspect, near: nil)
+        // l は直前（1.5 秒以内）の選手。f がそこから体 1 つ半より離れていて、しかも小さければ別の人とみる
+        let l = last.flatMap { t - $0.t <= 1.5 ? $0 : nil }
+        func gone(_ f: Frame, _ l: Frame) -> Bool { return abs(f.midX - l.midX) * aspect > 1.5 * l.h && f.h < 0.75 * l.h }
+        if let f = f, l == nil || !gone(f, l!) { how.append(1); return f }
+        if !rescue { how.append(f == nil ? 0 : 1); return f }
+        let im = CIImage(cvPixelBuffer: pb).oriented(orient)
+        // 1. 直前の選手の周り
+        if let l = l {
+            let w = 3.2 * l.h / aspect, top = l.bottom - 1.7 * l.h, bot = l.bottom + 0.5 * l.h
+            if let (h, r) = zoom(im, CGRect(x: l.midX - w / 2, y: 1 - bot, width: w, height: bot - top)), let g = ServeScan.nearPlayer(h, in: r, t: t, aspect: aspect, near: l) { how.append(2); return g }
+        }
+        if let f = f { how.append(1); return f }
+        // 2. 人の枠を探して拡大。1.5 秒以上だれも見えていない間（コートチェンジなど）は 0.5 秒に 1 回だけ。見つかれば次のコマからは 1 で追える
+        if l == nil && how.count % 4 != 0 { how.append(0); return nil }
+        let req = VNDetectHumanRectanglesRequest()
+        req.upperBodyOnly = false
+        do { try VNImageRequestHandler(ciImage: im, options: [:]).perform([req]) } catch { how.append(0); return nil }
+        var box: CGRect? = nil
+        for o in req.results ?? [] where o.confidence >= 0.4 {
+            let q = o.boundingBox, foot = 1 - Double(q.minY), tall = Double(q.height)
+            guard tall > 0.055, foot > 0.46 || tall > 0.22 else { continue }
+            if box == nil || q.height > box!.height { box = q }
+        }
+        guard let b = box else { how.append(0); return nil }
+        let bh = Double(b.height), w = max(1.6 * bh / aspect, Double(b.width) * 1.6)
+        if let (h, r) = zoom(im, CGRect(x: Double(b.midX) - w / 2, y: Double(b.minY) - 0.2 * bh, width: w, height: 1.7 * bh)), let g = ServeScan.nearPlayer(h, in: r, t: t, aspect: aspect, near: nil) { how.append(3); return g }
+        // 3. 姿勢が取れなければ、位置と大きさだけ。枠は頭のてっぺんから靴底までなので、鼻〜足首の点に合わせて縮める
+        how.append(4)
+        let hh = 0.9 * bh
+        return Frame(t: t, h: hh, footX: .nan, footY: .nan, up: false, wrists: [nil, nil], midX: Double(b.midX), bottom: 1 - Double(b.minY) - 0.04 * bh, shape: [-9, -9, -9, -9, -9, (hh * 1000).rounded() / 1000])
+    }
+
+    /// 画面の一部（Vision の座標: 下が 0・上が 1）を切り出して拡大する。返すのは画像と、実際に切り出した範囲
+    private func zoom(_ im: CIImage, _ want: CGRect) -> (VNImageRequestHandler, CGRect)? {
+        let r = want.intersection(CGRect(x: 0, y: 0, width: 1, height: 1)), e = im.extent
+        guard !r.isNull, r.width > 0.01, r.height > 0.01 else { return nil }
+        let q = CGRect(x: e.minX + r.minX * e.width, y: e.minY + r.minY * e.height, width: r.width * e.width, height: r.height * e.height).integral
+        let k = min(4, max(1, 448 / max(q.width, q.height)))
+        let c = im.cropped(to: q).transformed(by: CGAffineTransform(translationX: -q.minX, y: -q.minY)).transformed(by: CGAffineTransform(scaleX: k, y: k))
+        guard let g = ctx.createCGImage(c, from: CGRect(x: 0, y: 0, width: (q.width * k).rounded(.down), height: (q.height * k).rounded(.down))) else { return nil }
+        return (VNImageRequestHandler(cgImage: g, options: [:]), CGRect(x: (q.minX - e.minX) / e.width, y: (q.minY - e.minY) / e.height, width: q.width / e.width, height: q.height / e.height))
+    }
+
+    /// 画面下側（足が画面の 46% より下）にいる一番大きい人の、手首・頭・足。
+    /// 1.5 m より低いカメラでは、手前の選手の足が 46% より上に来ることがある（足元が金網やネットで隠れたときも）。背が画面の 2 割を超える人は奥の選手ではないので、足の位置によらず入れる
+    /// r は h の画像が画面のどこか（Vision の座標）。near があれば、その選手の近くにいる同じくらいの大きさの人だけ
+    static func nearPlayer(_ h: VNImageRequestHandler, in r: CGRect, t: Double, aspect: Double, near: Frame?) -> Frame? {
         let req = VNDetectHumanBodyPoseRequest()
-        let h = VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:])
         do { try h.perform([req]) } catch { return nil }
         var best: Frame? = nil
         for o in req.results ?? [] {
@@ -110,17 +166,18 @@ final class ServeScan {
             // Vision の座標は下が 0・上が 1。画面の座標（上が 0）に直す
             func y(_ k: VNHumanBodyPoseObservation.JointName) -> Double? {
                 guard let p = pts[k], p.confidence >= 0.3 else { return nil }
-                return 1 - Double(p.location.y)
+                return 1 - Double(r.minY + p.location.y * r.height)
             }
             func x(_ k: VNHumanBodyPoseObservation.JointName) -> Double? {
                 guard let p = pts[k], p.confidence >= 0.3 else { return nil }
-                return Double(p.location.x)
+                return Double(r.minX + p.location.x * r.width)
             }
-            let ys = pts.values.filter { $0.confidence >= 0.3 }.map { 1 - Double($0.location.y) }
-            guard let top = ys.min(), let bottom = ys.max(), bottom > 0.46 else { continue }
+            let ys = pts.values.filter { $0.confidence >= 0.3 }.map { 1 - Double(r.minY + $0.location.y * r.height) }
+            guard let top = ys.min(), let bottom = ys.max(), bottom > 0.46 || bottom - top > 0.2 else { continue }
             let height = bottom - top
             guard height > 0.05 else { continue }
-            let xs = pts.values.filter { $0.confidence >= 0.3 }.map { Double($0.location.x) }
+            let xs = pts.values.filter { $0.confidence >= 0.3 }.map { Double(r.minX + $0.location.x * r.width) }
+            if let l = near, let a = xs.min(), let b = xs.max(), abs((a + b) / 2 - l.midX) * aspect > 1.5 * l.h || height < 0.5 * l.h || height > 2 * l.h { continue }
             let heads = [VNHumanBodyPoseObservation.JointName.nose, .leftEye, .rightEye, .leftEar, .rightEar].compactMap { y($0) }
             let wrists = [VNHumanBodyPoseObservation.JointName.leftWrist, .rightWrist].compactMap { y($0) }
             var up = false

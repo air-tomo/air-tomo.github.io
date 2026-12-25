@@ -624,7 +624,7 @@
     if (state.fly) clips = Detect.withFlights(clips, state.fly, state.courtPx && state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }));
     clips = nearServeClips(clips, hits, true) || clips;
     const faults = function (list) {   // 次のサーブが同じ足の位置から: 1st サーブのフォルト。外して一覧に残す（押せば戻せる）
-      list = Detect.footFaults(list, armsNow(), lowCam());
+      list = Detect.footFaults(list, armsNow(), lowCam(), courtRel());
       if (lowCam()) list = Detect.returnFaults(list, armsNow(), nearNow().move, nearNow().spots);
       if (lowCam()) list = Detect.startsAtFarServe(list, state.far, hits, armsNow());   // 相手のサーブに始まりを合わせる
       if (lowCam()) list = Detect.startsAtMove(list, nearNow().move, armsNow(), hits);   // 構えて待っている時間を切る
@@ -634,7 +634,7 @@
         return c.fault ? Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' }) : c;
       });
     };
-    const lone = function (list) { return lowCam() ? Detect.loneServes(list, armsNow(), Detect.detectHits(state.prep, 7, 0.3).times, state.prep.duration) : list; };
+    const lone = function (list) { return lowCam() ? Detect.loneServes(list, armsNow(), Detect.detectHits(state.prep, 7, 0.3).times, state.prep.duration, courtRel()) : list; };
     let rally = rallySwitch(clips);
     if (rally) {
       rally = lone(rally);
@@ -698,6 +698,8 @@
     }
     return nearMemo.v;
   }
+  // 手前左・手前右・奥右・奥左（画面に対する割合）。コートが分からなければ null
+  function courtRel() { return state.courtPx ? state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }) : null; }
   function rallySrc() {
     if (!state.arms || !state.fly || !state.move || !state.courtPx || typeof RallyModel === 'undefined') return null;
     // 高さ 1.5 m 未満は、低い動画に合わせて学習したモデルといつものモデルの平均を使う（near）
@@ -818,13 +820,17 @@
 
   // ポイントが入っていなさそうな区間（歩き・ボール拾い・ボール出し）は外しておく（Detect.deadClips）。一覧には残るので戻せる。
   // 4 割以上が当てはまる動画は、カメラの位置などが想定と違うとみて使わない
+  // 手前のコートに選手がいない区間（Detect.absentClips）も同じ扱い
   function applyDead() {
-    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes' || !state.motion || !state.motion.far) return;
+    if (state.mode !== 'tennis' || state.cutKind === 'serves' || state.cutKind === 'strokes') return;
     const src = rallySrc();
     if (!src) return;
-    const dead = Detect.deadClips(state.clips, Object.assign(src, { extra: extraNow(), arms: state.arms }), state.motion, RallyModel);
-    if (dead.filter(Boolean).length > 0.4 * state.clips.length) return;
-    state.clips.forEach(function (c, i) { if (dead[i]) { c.on = false; c.dead = true; } });
+    const drop = function (dead) {
+      if (dead.filter(Boolean).length > 0.4 * state.clips.length) return;
+      state.clips.forEach(function (c, i) { if (dead[i]) { c.on = false; c.dead = true; } });
+    };
+    drop(Detect.absentClips(state.clips, src));
+    if (state.motion && state.motion.far) drop(Detect.deadClips(state.clips, Object.assign(src, { extra: extraNow(), arms: state.arms }), state.motion, RallyModel));
   }
 
   // 試合前のラリー練習（ウォームアップ）: 45 秒以上つづく打ち合い。試合のポイントは公開の試合 322 本で最長 38 秒だった
@@ -1085,7 +1091,7 @@
       card.appendChild(b);
     }
     const foot = el('div', 'latest-foot');
-    foot.appendChild(el('span', '', fmt(x.duration || 0) + ' → ' + fmt(x.highlight || 0)));
+    foot.appendChild(el('span', '', fmt(x.duration || 0) + ' の動画を ' + fmt(x.highlight || 0) + ' に'));
     const sh = el('button', '', '共有画像');
     sh.type = 'button';
     sh.addEventListener('click', function () { openShare(x); });
@@ -1291,7 +1297,7 @@
     const gb = el('div', 'block');
     gb.appendChild(el('div', 'section-title', 'バッジ'));
     const badges = el('div', 'badges');
-    [['10', 'ラリー10打', best.longest >= 10], ['20', 'ラリー20打', best.longest >= 20], ['4W', '4週連続', bestStreak >= 4],
+    [['10', 'ラリー10打', best.longest >= 10], ['20', 'ラリー20打', best.longest >= 20], ['4', '4週連続', bestStreak >= 4],
      ['10', '10試合', list.length >= 10]].forEach(function (g) {
       const b = el('div', 'badge' + (g[2] ? ' got' : ''));
       b.appendChild(el('div', '', g[0]));

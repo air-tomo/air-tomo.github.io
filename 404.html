@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ページが見つかりません</title>
+<script>
+// J-REIT のページは /output/ から /jreit/output/ に移した。古い URL で来た人を新しい場所へ送る
+if (location.pathname.indexOf('/output/') === 0) location.replace('/jreit' + location.pathname + location.search + location.hash);
+</script>
+</head>
+<body>
+<p>ページが見つかりません。</p>
+<ul>
+<li><a href="/tennis/">Tennis Replay</a></li>
+<li><a href="/golf/">Golf Replay</a></li>
+<li><a href="/jreit/output/">J-REIT 利回りランキング</a></li>
+</ul>
+</body>
+</html>

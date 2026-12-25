@@ -379,12 +379,7 @@
   .caret::after { content: ""; position: absolute; left: 3px; top: 0; width: 3px; height: 100%; background: var(--accent); animation: caret 1s steps(1) infinite; }
   @keyframes caret { 50% { opacity: 0; } }
   .hero-sub { font-size: 15px; line-height: 1.6; color: var(--muted); margin: 0 0 32px; }
-  .bands { margin: 0 -16px; padding: 14px 0; border-top: 1px solid var(--line); overflow: hidden; white-space: nowrap; }
-  .bands div { display: flex; width: max-content; font: 800 22px/1.3 var(--num); letter-spacing: .12em; color: var(--accent); animation: band 26s linear infinite; }
-  .bands div + div { font-size: 14px; letter-spacing: .24em; color: #4A4A4A; animation-direction: reverse; animation-duration: 34s; }
-  .bands span::after { content: "•"; margin: 0 .8em; }
-  @keyframes band { to { transform: translateX(-50%); } }
-  @media (prefers-reduced-motion: reduce) { .bands div, .caret::after { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .caret::after { animation: none; } }
   /* ホーム: 直近の試合 → 今週 → ラリーの伸び → これまでの試合 */
   .home-head { min-height: 74px; }
   .home-head h1 { display: flex; align-items: center; gap: 9px; font: 800 20px/1 var(--num); letter-spacing: .06em; }
@@ -408,10 +403,10 @@
   .latest .bars { height: 56px; margin: 10px 0 0; }
   .latest-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 13px; color: var(--muted); }
   .latest-foot button { min-height: 44px; border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
-  #homeLog .bands { padding: 10px 0; border-bottom: 1px solid var(--line); }
   .soon { font-size: 40px; font-weight: 900; color: var(--dim); margin: 0; }
   .ic { width: 18px; height: 18px; flex: none; }
   #playAllBtnTop .ic, #playAllBtn .ic { width: 16px; height: 16px; margin-right: 8px; vertical-align: -2px; color: var(--accent); }
+  #homeLog { border-top: 1px solid var(--line); margin-top: 8px; }
   .week .days { margin: 0 0 14px; }
   .week { margin: 0; padding: 0; border: 0; }
   .trend { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; align-items: end; height: 130px; }
@@ -454,15 +449,8 @@
         <button type="button" class="primary" id="heroStart">試合動画を選ぶ</button>
         <button type="button" class="secondary" id="heroGuide">撮り方を見る</button>
       </div>
-      <div class="bands" aria-hidden="true">
-        <div><span>TENNIS REPLAY</span><span>EVERY POINT</span><span>EVERY RALLY</span><span>TENNIS REPLAY</span><span>EVERY POINT</span><span>EVERY RALLY</span></div>
-        <div><span>SERVE</span><span>RALLY</span><span>HIGHLIGHT</span><span>IN / OUT</span><span>SERVE</span><span>RALLY</span><span>HIGHLIGHT</span><span>IN / OUT</span></div>
-      </div>
     </div>
     <div id="homeLog" hidden>
-      <div class="bands" aria-hidden="true">
-        <div><span>TENNIS REPLAY</span><span>EVERY POINT</span><span>EVERY RALLY</span><span>TENNIS REPLAY</span><span>EVERY POINT</span><span>EVERY RALLY</span></div>
-      </div>
       <div class="sec-head"><h2>今週</h2><span id="weekNote"></span></div>
       <div class="week">
         <div class="days" id="weekDays"></div>

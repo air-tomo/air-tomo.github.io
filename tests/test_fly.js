@@ -96,6 +96,12 @@ check('all serves on one side: sides are not trusted', !one[0].fault, 'ok');
   check('raising a hand inside the court is not a second serve', !D.sideFaults(c1, [a1, inside], court)[0].fault, 'ok');
   check('serving again from the same side is still a fault', D.sideFaults(c1, [a1, inside, again], court)[0].fault === true, 'ok');
 }
+{ // 低い位置: ポイントの後に一瞬だけ手を上げた所（スマッシュなど）は打ち直しに数えない。トスのように長く上げていれば、位置が少しずれても打ち直し
+  const S1 = [[10, 10.5, 1, 0.4, 0.92], [40, 40.5, 1, 0.6, 0.92], [100, 100.5, 1, 0.6, 0.92]], c1 = [{ start: 99, end: 104 }];
+  const f = (q) => D.footFaults(c1, S1.concat([q]), true)[0].fault === true;
+  check('a quick reach inside the court is not a second serve', !f([115, 115.2, 0, 0.61, 0.78]), 'ok');
+  check('a serve from the same spot is a second serve', f([115, 115.2, 1, 0.61, 0.91]) && f([115, 115.8, 0, 0.61, 0.83]), 'ok');
+}
 // 9) ラリー中かを当てるモデル: いつもの区間が合っていない動画だけ切り替える
 const RM = require('../cut/rally_model.js');
 check('model size matches the features', RM.w.length === 55 && RM.mu.length === 55 && RM.sd.length === 55, RM.w.length);
@@ -186,6 +192,10 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
         const cs = rt.map((t) => ({ start: t - 1, end: t + 18 })), ea = (o, c) => D.endsAfterBall(c || cs, Object.assign({}, rsrc, { low: true, extra: lv }, o), m2);
         const lastEnd = Math.max(...rf.filter((f) => f[0] > 40 && f[0] < 58).map((f) => f[1])), A = ea({});
         check('the clip ends a few seconds after the last ball', A.every((c, i) => c.end < cs[i].end && c.start === cs[i].start) && A[0].end >= lastEnd + 2.5 && A[0].end <= lastEnd + 6, A[0].end + ' last ball ' + lastEnd);
+        { // 切る所の直前に大きい打球音があれば、もう少し待つ。球のずっと後の音では延ばさない
+          const e0 = A[0].end, near = ea({ hits: [e0 - 0.3] })[0].end, far = ea({ hits: [e0 + 1.5] })[0].end;
+          check('a loud hit right at the cut keeps the clip going', Math.abs(near - Math.min(cs[0].end, e0 + 1.7)) < 0.01 && far <= e0 + 0.01, [e0, near, far].join(' '));
+        }
         for (let t = 40; t < 560; t += 40) for (let j = 9; j < 22; j++) lv[t + j][0] = 1;
         check('a high score after the last ball, a high camera or a fault keeps the end', ea({}).every((c, i) => c.end === cs[i].end) && ea({ low: false })[0].end === cs[0].end && ea({}, cs.map((c) => Object.assign({ fault: true }, c)))[0].end === cs[0].end, ea({})[0].end);
       }
@@ -376,6 +386,24 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
   check('app shows the ends without a court too', /list = showEnds\(list\);/.test(app), 'cut/app.js');
   const same = rt.map((t) => ({ start: t - 1, end: t + 11 })), ex = Array.from({ length: 600 }, () => Array(9).fill(0));
   check('low camera with body data always uses the model', D.rallyClips(same, Object.assign({}, rsrc, { low: true }), RM) === null && Array.isArray(D.rallyClips(same, Object.assign({}, rsrc, { low: true, extra: ex }), RM)), 'モデル');
+}
+{ // 立ち位置は実際の距離で比べる: 斜めから撮った動画で後ろに下がって打ち直すと、画面では横に 5% 以上ずれるが、コートの上では動いていない
+  const court = [[0.35, 0.8], [1, 0.8], [0.4, 0.3], [0.25, 0.3]], C = [{ start: 9, end: 14 }, { start: 18, end: 26 }, { start: 38, end: 46 }];
+  const side = D.netDistance(court, true), at = function (m, y) { let a = 0, b = 1; for (let i = 0; i < 40; i++) { const x = (a + b) / 2; if (side(x, y) < m) a = x; else b = x; } return a; };
+  const A = [[10, 10.6, 1, at(-0.9, 0.82), 0.82], [19, 19.6, 1, at(-0.9, 0.92), 0.92], [39, 39.6, 1, at(0.9, 0.82), 0.82]], dx = Math.abs(A[0][3] - A[1][3]);
+  const f = function (ct) { return D.footFaults(C, A, true, ct).map(function (c) { return c.fault ? 1 : 0; }).join(''); };
+  check('serve repeated from the same spot on the court is a fault, even when it moved on screen', dx > 0.05 && f(court) === '100' && f(null) === '000', dx.toFixed(3) + ' ' + f(court) + ' ' + f(null));
+}
+{ // 手前のコートに選手がいない区間（チェンジコート・となりのコートの打ち合い）
+  const court = [[0.05, 0.9], [0.95, 0.9], [0.64, 0.3], [0.36, 0.3]], C = [10, 30, 50, 70, 90].map(function (t) { return { start: t, end: t + 7 }; });
+  const at = function (gone, x) { return Array.from({ length: 240 }, function (_, k) { return k / 2 >= gone[0] && k / 2 < gone[1] ? x : [0.9, 0.9, 0.4]; }); };
+  const go = function (spots, near) { return D.absentClips(C, { court: court, spots: spots, near: near }).map(Number).join(''); };
+  check('nobody on the near side: that clip is dropped', go(at([48, 60], null)) === '00100', go(at([48, 60], null)));
+  check('player walking on the next court counts as nobody', go(at([48, 60], [1.75, 0.5, 0.2])) === '00100', go(at([48, 60], [1.75, 0.5, 0.2])));
+  check('player comes back after 4 s and rallies: kept when seen most of the time', go(at([50, 52], null)) === '00000', go(at([50, 52], null)));
+  check('clip starts with the player inside the service box (picking up a ball): dropped', go(at([50, 54], [0.9, 0.36, 0.2])) === '00100' && go(at([52.5, 54], [0.9, 0.36, 0.2])) === '00000', go(at([50, 54], [0.9, 0.36, 0.2])));
+  check('a long clip is never dropped for a missing player (the detector may have lost them)', D.absentClips(C.map(function (c) { return { start: c.start, end: c.end + 2 }; }), { court: court, spots: at([48, 60], null) }).every(function (x) { return !x; }), 'ok');
+  check('eye-level camera, or player rarely seen: nothing is dropped', go(at([48, 60], null), true) === '00000' && go(at([0, 80], null)) === '00000', 'ok');
 }
 { // ポイントが入っていない区間（奥の選手のあたりの動きも見る）
   const RM = require('../cut/rally_model.js'), n = 200, all = (v) => Array.from({ length: n }, () => v), court = [[0.1, 0.95], [0.9, 0.95], [0.65, 0.4], [0.35, 0.4]];
