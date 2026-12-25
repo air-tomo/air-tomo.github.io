@@ -120,6 +120,7 @@
   .badge.got { opacity: 1; }
   .badge div { width: 56px; height: 56px; border-radius: 28px; border: 2px solid #555; display: grid; place-items: center; font-size: 15px; font-weight: 900; color: #777; }
   .badge.got div { border-color: var(--accent); color: var(--accent); }
+  .badge div { font-family: var(--num); font-size: 22px; }
   .badge span { font-size: 11px; color: var(--muted); text-align: center; }
 
   /* 動画を選ぶ */
@@ -182,12 +183,15 @@
   .g-dim { stroke: var(--accent); stroke-width: 1.2; } .g-txt { fill: var(--accent); font-size: 11px; font-weight: 700; }
   .g-small { fill: var(--muted); font-size: 8px; }
   .checks { list-style: none; padding: 0; margin: 0 0 4px; }
-  .checks li { position: relative; padding: 8px 0 8px 30px; border-bottom: 1px solid var(--line); font-size: .93rem; line-height: 1.45; }
+  .checks li { position: relative; padding: 8px 0 8px 30px; border-bottom: 1px solid var(--line); font-size: .93rem; line-height: 1.45; text-wrap: balance; }
   .checks li::before { content: "✓"; position: absolute; left: 4px; top: 8px; width: 20px; height: 20px; border-radius: 10px; background: var(--accent);
                        color: var(--accent-text); font-size: .75rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
   .sheet .primary { margin-top: 14px; }
   .again { display: flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--muted); margin-top: 12px; }
-  .again input { width: 20px; height: 20px; accent-color: var(--accent); }
+  .again input { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 24px; height: 24px; margin: 0; border: 2px solid var(--dim); border-radius: 12px; cursor: pointer; }
+  .again input:checked { background: var(--accent); border-color: var(--accent); }
+  .again input:checked::after { content: ""; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px; border: solid var(--accent-text); border-width: 0 2.4px 2.4px 0; transform: rotate(45deg); }
+  .again input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   .sheet .link { margin: 4px auto 0; }
 
   /* 処理中 */
@@ -253,15 +257,22 @@
   .trim button.before { flex-basis: 100%; border-style: dashed; color: var(--muted); font-size: .78rem; }
   .clip:not(.playing) details.adj:not([open]) { display: none; }   /* 行をタップして再生中のときだけ出す */
   .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
-  details.settings summary { cursor: pointer; font-weight: 800; padding: 2px 0; font-size: 15px; }
+  details.settings summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; list-style: none; cursor: pointer; font-weight: 800; font-size: 15px; }
+  details.settings summary::-webkit-details-marker { display: none; }
+  details.settings summary::after { content: ""; width: 8px; height: 8px; border: solid var(--dim); border-width: 0 2px 2px 0; transform: rotate(45deg); margin: -4px 6px 0 0; }
+  details.settings[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .row:last-child { border-bottom: 0; }
   .row label { font-size: .92rem; }
-  .row small { display: block; color: var(--muted); font-size: .74rem; margin-top: 2px; }
+  .row small { display: block; color: var(--muted); font-size: .74rem; margin-top: 2px; text-wrap: balance; }
   .row input[type=number] { width: 76px; font-size: 16px; padding: 7px; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg); color: var(--text); text-align: right; }
   .row > span { white-space: nowrap; flex: none; }
   .row input[type=range] { width: 130px; accent-color: var(--accent); }
-  .row input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--accent); }
+  .row input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 50px; height: 30px; margin: 0; border-radius: 15px; background: var(--off); cursor: pointer; transition: background .15s; }
+  .row input[type=checkbox]::before { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 12px; background: var(--text); transition: transform .15s; }
+  .row input[type=checkbox]:checked { background: var(--accent); }
+  .row input[type=checkbox]:checked::before { transform: translateX(20px); background: var(--accent-text); }
+  .row input[type=checkbox]:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   .bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; background: rgba(10,10,10,.95); border-top: 1px solid var(--line); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
   .bottom .inner { max-width: 600px; margin: 0 auto; }
 
@@ -290,8 +301,8 @@
   .share-sheet .btns .secondary { margin-top: 0; }
   @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
   .track-pick { list-style: none; padding: 0; margin: 0 0 4px; }
-  .track-pick li { padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .track-pick label { display: block; }
+  .track-pick li { border-bottom: 1px solid var(--line2); }
+  .track-pick label { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 0; font-size: 16px; font-weight: 800; line-height: 1.4; cursor: pointer; }
   #stepReview { padding-bottom: 100px; }
   .hl-bar { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
   .hl-bar[hidden] { display: none; }
@@ -300,9 +311,11 @@
   .hl-btns .chip { margin: 0; justify-content: center; }
   #hlToggle.on { background: var(--accent); color: var(--accent-text); }
   .hl-start { padding-top: 0; }
-  .hl-start .primary { margin-top: 0; }
+  .hl-start .secondary { margin-top: 0; }
   .clip.playing { scroll-margin-top: 260px; }
-  .track-pick input { margin-right: 6px; accent-color: var(--accent); }
+  .track-pick input { appearance: none; -webkit-appearance: none; flex: none; width: 24px; height: 24px; margin: 0; border-radius: 12px; border: 2px solid var(--dim); }
+  .track-pick input:checked { border: 7px solid var(--accent); }
+  .track-pick input:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 
   /* ---- 数字の書体・線での区切り ---- */
   h1 { font-size: 30px; letter-spacing: -.01em; }
@@ -379,21 +392,23 @@
   .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 28px 2px 10px; }
   .sec-head h2 { font-size: 18px; font-weight: 900; margin: 0; }
   .sec-head span { font-size: 12px; color: var(--muted); }
-  .latest { position: relative; border-radius: 24px; overflow: hidden; border: 1px solid var(--line); background: var(--raise); }
-  .latest-pic { position: relative; display: block; width: 100%; padding: 0; border: 0; aspect-ratio: 4 / 3; background: #161616; color: #fff; text-align: left; overflow: hidden; }
+  .now-head { padding: 14px 0 18px; }
+  .now-head .hero-title { font-size: clamp(36px, 11vw, 48px); margin: 0; overflow-wrap: anywhere; }
+  .now-head p { font-size: 13px; color: var(--muted); margin: 4px 0 0; }
+  .latest-pic { position: relative; margin: 0 -16px; border: 0; aspect-ratio: 16 / 9; background: #161616; overflow: hidden; }
   .latest-pic img, .latest-pic > svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .latest-pic::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,10,10,.35) 0%, rgba(10,10,10,0) 30%, rgba(10,10,10,.2) 50%, rgba(18,18,18,1) 100%); }
-  .latest-pic .ttl, .latest-pic .play { position: absolute; z-index: 1; }
-  .latest-pic .play { left: 50%; top: 44%; width: 68px; height: 68px; margin: -34px 0 0 -34px; padding: 0; border: 0; cursor: pointer; border-radius: 34px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; transition: transform .15s; }
+  .latest-pic .play { position: absolute; left: 50%; top: 50%; width: 68px; height: 68px; margin: -34px 0 0 -34px; padding: 0; border: 0; cursor: pointer; border-radius: 34px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; transition: transform .15s; }
   .latest-pic .play:active { transform: scale(.93); }
   .latest-pic .play svg { width: 28px; height: 28px; margin-left: 4px; }
-  .latest-pic .ttl { left: 16px; right: 16px; bottom: 4px; }
-  .latest-pic .ttl b { display: block; font-size: 21px; font-weight: 900; line-height: 1.3; }
-  .latest-pic .ttl span { display: block; font-size: 12px; color: var(--soft); }
-  .latest .stats { padding: 12px 16px 4px; }
-  .latest .bars { height: 40px; margin: 8px 16px 0; }
-  .latest-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 16px 10px; font-size: 12px; color: var(--muted); }
+  .latest .stats { padding: 18px 0 6px; }
+  .latest .stat b { font-size: 44px; }
+  .latest .bars { height: 56px; margin: 10px 0 0; }
+  .latest-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 13px; color: var(--muted); }
   .latest-foot button { min-height: 44px; border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+  #homeLog .bands { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .soon { font-size: 40px; font-weight: 900; color: var(--dim); margin: 0; }
+  .ic { width: 18px; height: 18px; flex: none; }
+  #playAllBtnTop .ic, #playAllBtn .ic { width: 16px; height: 16px; margin-right: 8px; vertical-align: -2px; color: var(--accent); }
   .week .days { margin: 0 0 14px; }
   .week { margin: 0; padding: 0; border: 0; }
   .trend { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; align-items: end; height: 130px; }
@@ -409,8 +424,8 @@
   .match .open { min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; }
   .match .pic { width: 84px; height: 56px; border-radius: 10px; overflow: hidden; background: #161616; }
   .match .pic img, .match .pic svg { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .match .t b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .match .t span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .match .t b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .match .t span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .match .t em { font: 800 15px/1 var(--num); color: var(--text); }
   .match .share { width: 36px; height: 44px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
   .match .share svg { width: 19px; height: 19px; }
@@ -424,6 +439,7 @@
   <section id="stepHome" hidden>
     <div class="head home-head"><h1>TENNIS REPLAY</h1><button type="button" class="chip" id="homeRecords">成績</button></div>
     <!-- 記録があるとき: 直近の試合が主役 -->
+    <div class="now-head" id="homeNow" hidden><h2 class="hero-title" id="homeTitle"></h2><p id="homeDate"></p></div>
     <div id="homeLatest" hidden></div>
     <!-- 記録がないとき -->
     <div id="homeHero">
@@ -439,6 +455,9 @@
       </div>
     </div>
     <div id="homeLog" hidden>
+      <div class="bands" aria-hidden="true">
+        <div><span>TENNIS REPLAY</span><span>EVERY POINT</span><span>EVERY RALLY</span><span>TENNIS REPLAY</span><span>EVERY POINT</span><span>EVERY RALLY</span></div>
+      </div>
       <div class="sec-head"><h2>今週</h2><span id="weekNote"></span></div>
       <div class="week">
         <div class="days" id="weekDays"></div>
@@ -458,7 +477,7 @@
   <!-- 友達の動画（準備中） -->
   <section id="stepFriends" hidden>
     <div class="head"><h1>友達</h1></div>
-    <p class="hint">準備中です。</p>
+    <p class="soon">準備中</p>
   </section>
 
   <!-- 成績 -->
@@ -584,12 +603,12 @@
     <div class="hl-bar" id="hlBar" hidden>
       <span id="hlPos"></span>
       <div class="hl-btns">
-        <button type="button" class="chip" id="hlPrev" aria-label="前のポイント">◀</button>
+        <button type="button" class="chip" id="hlPrev" aria-label="前のポイント"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
         <button type="button" class="chip" id="hlToggle">このポイントを外す</button>
-        <button type="button" class="chip" id="hlNext" aria-label="次のポイント">▶</button>
+        <button type="button" class="chip" id="hlNext" aria-label="次のポイント"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
       </div>
     </div>
-    <div class="panel tennis-only hl-start"><button type="button" class="primary" id="playAllBtnTop">▶ ハイライトを再生</button></div>
+    <div class="panel tennis-only hl-start"><button type="button" class="secondary" id="playAllBtnTop"><svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>ハイライトを再生</button></div>
     <div class="meta" id="matchMeta"></div>
     <div class="match-title" id="matchTitle"></div>
     <div class="stats" id="summary"></div>
@@ -606,7 +625,7 @@
     <div class="thead"><span id="theadName">ポイント</span><span class="col-shots">打数</span><span>長さ</span><span></span></div>
     <ol class="clips" id="clips"></ol>
     <div class="panel toolbar golf-only">
-      <button type="button" class="chip" id="playAllBtn">▶ つなげて再生</button>
+      <button type="button" class="chip" id="playAllBtn"><svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>つなげて再生</button>
       <button type="button" class="chip golf-only" id="formBtn">フォームチェック</button>
       <button type="button" class="chip golf-only" id="traceBtn">球筋をつける（β）</button>
       <button type="button" class="chip golf-only" id="traceImgBtn" hidden>球筋の画像を保存</button>
@@ -694,7 +713,7 @@
     <ul class="track-pick" id="trackPick">
       <li><label><input type="radio" name="trackScope" value="top" checked> ベスト3ラリー</label></li>
       <li><label><input type="radio" name="trackScope" value="one"> 最長ラリー</label></li>
-      <li><label><input type="radio" name="trackScope" value="all"> <span id="trackAllLabel">すべてのポイント（時間がかかります）</span></label></li>
+      <li><label><input type="radio" name="trackScope" value="all"> <span id="trackAllLabel">すべて（時間がかかります）</span></label></li>
     </ul>
     <button type="button" class="primary" id="trackGo">作る</button>
     <button type="button" class="link" id="trackClose">閉じる</button>

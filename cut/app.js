@@ -473,9 +473,9 @@
       if (state.play.clips.length < 0.3 * audioCount) { console.warn('Play: too few points', state.play.clips.length, audioCount); state.play = null; state.playReason = 'few'; }
     }
     state.playNote = !state.playReason || state.courtLow ? '' :
-      state.playReason === 'nocourt' ? 'コートの白線を自動で見つけられなかったため、打球音だけで切り出しています（ほかのコートの音やサーブ練習が混じりやすくなります）。' :
-      state.playReason === 'few' ? '映像での判定がこの撮り方に合わなかったため、打球音だけで切り出しています。' :
-      '映像を読めなかったため、打球音だけで切り出しています。';
+      state.playReason === 'nocourt' ? 'コートの線が見つからず、打球音だけで切り出しました。余計な場面が混じることがあります。' :
+      state.playReason === 'few' ? '映像からは判定できず、打球音だけで切り出しました。' :
+      '映像を読めず、打球音だけで切り出しました。';
   }
   // 高い位置からの動画: 映像で決めた区間の最後 8 秒で球を追い（10 秒と同じ 193 / 228・6 秒だと 188 に下がる）、球が速く飛んでいた最後の時刻を覚えておく（playClips で終わりを詰める）。
   // 終わりが 4〜7 秒遅れる区間が多かった。学習に使っていない公開の試合で厳しい採点 184 → 193 / 228（tests/public/play/README.md）
@@ -667,7 +667,7 @@
       if (c.fault) Object.assign(c, { on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' });
     });
     real.forEach(function (c, i) { c.label = 'ポイント ' + (i + 1); c.detail = c.hits + ' 打'; });
-    if (state.playReason === 'nocourt') state.playNote = 'コートの白線を自動で見つけられなかったため、選手の動き・ボール・打球音で切り出しています。コートの位置を指定すると、より正確になります。';
+    if (state.playReason === 'nocourt') state.playNote = 'コートの線が見つかりませんでした。線を合わせると、より正確になります。';
     return { clips: list, count: real.length, unit: 'ポイント', points: real.map(function (c) { return { hits: c.hits, parts: [{ start: c.start, end: c.end, hits: c.hits }] }; }) };
   }
   // いつもの方法が合っていない動画だけ、手前のサーブと球の軌跡で作り直した区間を返す（合っていれば null）
@@ -1018,10 +1018,17 @@
     const list = history();
     const has = !!list.length;
     $('homeHero').hidden = has; $('homeRecords').hidden = !has;
-    $('homeLatest').hidden = !has; $('homeLog').hidden = !has;
+    $('homeNow').hidden = !has; $('homeLatest').hidden = !has; $('homeLog').hidden = !has;
     $('homeLatest').innerHTML = ''; $('feed').innerHTML = '';
     const more = $('feedMore'); if (more) more.remove();
-    if (!has) { typeHero(); return; }
+    if (!has) { if (!heroTyped) { heroTyped = true; typeIn($('heroTitle')); } return; }
+    // 直近の試合の名前。開いたときと、新しい試合が入ったときだけ打ち込む
+    if ($('homeTitle').dataset.id !== String(list[0].id)) {
+      $('homeTitle').dataset.id = list[0].id;
+      $('homeTitle').textContent = list[0].title + '。';
+      typeIn($('homeTitle'));
+    }
+    $('homeDate').textContent = matchDate(list[0].date, true);
     renderLatest(list[0]);
     renderWeek(list);
     renderTrend(list);
@@ -1036,12 +1043,9 @@
       $('homePast').appendChild(b);
     }
   }
-  // 記録がないときの見出しを 1 文字ずつ打つ（開いて最初の 1 回だけ）。文字の場所は先に取っておくので、下のボタンは動かない
+  // 見出しを 1 文字ずつ打つ。文字の場所は先に取っておくので、下の物は動かない
   let heroTyped = false;
-  function typeHero() {
-    if (heroTyped) return;
-    heroTyped = true;
-    const h = $('heroTitle');
+  function typeIn(h) {
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     h.setAttribute('aria-label', h.textContent);
     const chars = [];
@@ -1071,10 +1075,6 @@
     play.setAttribute('aria-label', x.title + 'を開く');
     play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>';
     pic.appendChild(play);
-    const t = el('span', 'ttl');
-    t.appendChild(el('b', '', x.title));
-    t.appendChild(el('span', '', matchDate(x.date, true)));
-    pic.appendChild(t);
     play.addEventListener('click', function () { openMatch(x); });
     card.appendChild(pic);
     const st = el('div', 'stats');
@@ -1138,7 +1138,8 @@
     const pic = el('div', 'pic'); fillPic(pic, x); li.appendChild(pic);
     const t = el('div', 't');
     t.appendChild(el('b', '', x.title));
-    const s = el('span', '', matchDate(x.date) + '・');
+    t.appendChild(el('span', '', matchDate(x.date)));
+    const s = el('span', '');
     s.appendChild(el('em', '', String(x.points || 0))); s.appendChild(document.createTextNode(' ポイント・最長 '));
     s.appendChild(el('em', '', String(x.longest || 0))); s.appendChild(document.createTextNode(' 打'));
     t.appendChild(s); li.appendChild(t);
@@ -1619,7 +1620,7 @@
     $('moreLongest').hidden = !points || on.length < 2;
     $('moreLongestNote').textContent = top && top.hits ? top.hits + ' 打' : '';
     $('trackPick').hidden = !points;
-    $('trackAllLabel').textContent = points ? 'すべてのポイント（' + on.length + ' 本・時間がかかります）' : '';
+    $('trackAllLabel').textContent = points ? 'すべて（' + on.length + ' 本・時間がかかります）' : '';
   }
 
   // ---- 球の軌道・落下点・IN/OUT つき（β、cut/overlay.js） ----
@@ -2013,6 +2014,8 @@
     const W = 1080, H = 1920, cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
+    const NUM = '"Barlow Condensed", -apple-system, sans-serif';
+    try { await document.fonts.load('800 200px "Barlow Condensed"', '0123456789:'); } catch (e) { /* 読めなければ端末の書体 */ }
     const FONT = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif';
     g.fillStyle = '#0A0A0A';
     g.fillRect(0, 0, W, H);
@@ -2021,7 +2024,9 @@
       // 画面いっぱいに切り抜いて、文字が読めるよう暗くする
       const s = Math.max(W / img.width, H / img.height), w = img.width * s, h = img.height * s;
       g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
-      g.fillStyle = 'rgba(10,10,10,0.55)';
+      const shade = g.createLinearGradient(0, 0, W, 0);
+      shade.addColorStop(0, 'rgba(10,10,10,0.82)'); shade.addColorStop(1, 'rgba(10,10,10,0.42)');
+      g.fillStyle = shade;
       g.fillRect(0, 0, W, H);
     }
     const X = 84;
@@ -2038,12 +2043,12 @@
       g.font = '600 38px ' + FONT;
       g.fillText(label, X, y);
       g.fillStyle = '#FFFFFF';
-      g.font = '800 180px ' + FONT;
-      g.fillText(value, X - 6, y + 180);
+      g.font = '800 232px ' + NUM;
+      g.fillText(value, X - 6, y + 196);
       if (unit) {
         const w = g.measureText(value).width;
         g.font = '800 64px ' + FONT;
-        g.fillText(unit, X + w + 10, y + 180);
+        g.fillText(unit, X + w + 14, y + 196);
       }
     };
     big('ポイント', String(rec.points), '', 420);
@@ -2056,8 +2061,9 @@
     if (shots.length) {
       const max = Math.max.apply(null, shots.concat([1])), gap = shots.length > 60 ? 2 : 6;
       const w = Math.min(60, Math.max(2, (bw - gap * (shots.length - 1)) / shots.length));
-      g.fillStyle = '#C8F135';
+      const top = shots.indexOf(max);
       shots.forEach(function (s, k) {
+        g.fillStyle = k === top ? '#C8F135' : 'rgba(200,241,53,0.45)';
         const h = Math.max(8, s / max * bh);
         g.fillRect(bx + k * (w + gap), by - h, w, h);
       });
@@ -2066,7 +2072,7 @@
       g.fillText('ラリーの長さ', bx, by - bh - 24);
     }
     g.fillStyle = '#FFFFFF';
-    g.font = '900 40px ' + FONT;
+    g.font = '800 48px ' + NUM;
     g.textAlign = 'right';
     if ('letterSpacing' in g) g.letterSpacing = '6px';
     g.fillText('TENNIS REPLAY', W - X, by);
