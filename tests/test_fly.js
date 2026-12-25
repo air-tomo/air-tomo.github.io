@@ -96,6 +96,12 @@ check('all serves on one side: sides are not trusted', !one[0].fault, 'ok');
   check('raising a hand inside the court is not a second serve', !D.sideFaults(c1, [a1, inside], court)[0].fault, 'ok');
   check('serving again from the same side is still a fault', D.sideFaults(c1, [a1, inside, again], court)[0].fault === true, 'ok');
 }
+{ // 低い位置: ポイントの後に一瞬だけ手を上げた所（スマッシュなど）は打ち直しに数えない。トスのように長く上げていれば、位置が少しずれても打ち直し
+  const S1 = [[10, 10.5, 1, 0.4, 0.92], [40, 40.5, 1, 0.6, 0.92], [100, 100.5, 1, 0.6, 0.92]], c1 = [{ start: 99, end: 104 }];
+  const f = (q) => D.footFaults(c1, S1.concat([q]), true)[0].fault === true;
+  check('a quick reach inside the court is not a second serve', !f([115, 115.2, 0, 0.61, 0.78]), 'ok');
+  check('a serve from the same spot is a second serve', f([115, 115.2, 1, 0.61, 0.91]) && f([115, 115.8, 0, 0.61, 0.83]), 'ok');
+}
 // 9) ラリー中かを当てるモデル: いつもの区間が合っていない動画だけ切り替える
 const RM = require('../cut/rally_model.js');
 check('model size matches the features', RM.w.length === 55 && RM.mu.length === 55 && RM.sd.length === 55, RM.w.length);
@@ -186,6 +192,10 @@ check('no ball seen or no court: unchanged', D.rallyClips([], Object.assign({}, 
         const cs = rt.map((t) => ({ start: t - 1, end: t + 18 })), ea = (o, c) => D.endsAfterBall(c || cs, Object.assign({}, rsrc, { low: true, extra: lv }, o), m2);
         const lastEnd = Math.max(...rf.filter((f) => f[0] > 40 && f[0] < 58).map((f) => f[1])), A = ea({});
         check('the clip ends a few seconds after the last ball', A.every((c, i) => c.end < cs[i].end && c.start === cs[i].start) && A[0].end >= lastEnd + 2.5 && A[0].end <= lastEnd + 6, A[0].end + ' last ball ' + lastEnd);
+        { // 切る所の直前に大きい打球音があれば、もう少し待つ。球のずっと後の音では延ばさない
+          const e0 = A[0].end, near = ea({ hits: [e0 - 0.3] })[0].end, far = ea({ hits: [e0 + 1.5] })[0].end;
+          check('a loud hit right at the cut keeps the clip going', Math.abs(near - Math.min(cs[0].end, e0 + 1.7)) < 0.01 && far <= e0 + 0.01, [e0, near, far].join(' '));
+        }
         for (let t = 40; t < 560; t += 40) for (let j = 9; j < 22; j++) lv[t + j][0] = 1;
         check('a high score after the last ball, a high camera or a fault keeps the end', ea({}).every((c, i) => c.end === cs[i].end) && ea({ low: false })[0].end === cs[0].end && ea({}, cs.map((c) => Object.assign({ fault: true }, c)))[0].end === cs[0].end, ea({})[0].end);
       }

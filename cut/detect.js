@@ -944,6 +944,10 @@
   // 低い位置: コートの推定に頼らず、足の横の位置（画面の割合）が次のサーブとほぼ同じなら 1st サーブのフォルト。
   // ポイントごとに立つ側が入れ替わるので、ポイントの次は離れた位置から打つ。入れ替わりが見えない動画（離れた位置の組が 3 回未満）では使わない
   const FOOT_SAME = 0.05, FOOT_APART = 0.1;
+  // 2 本目のサーブになりうるか。ポイントの途中や後に、コートの中で一瞬だけ手を上げた所（スマッシュなど）は、
+  // 前後の位置もずれているので数えない（サーブのトスは 0.4 秒以上手が上がる）
+  const RAISE_MIN = 0.4;
+  function mayServe(a, q) { return !(a[4] > 0 && q[4] > 0) || Math.abs(q[4] - a[4]) < FOOT_SAME || q[1] - q[0] >= RAISE_MIN; }
   // low（低い位置）では、立つ側が替わるのを 1 回見ていれば使う。3 回要ると、10 分に数回しか手前のサーブが無い動画（ダブルスなど）で働かない
   function footFaults(clips, arms, low) {
     const S = (arms || []).filter(function (a) { return a[2] && a[3] > 0; });
@@ -957,7 +961,7 @@
       if (!m.length || m[0][0] > c.start + (low ? 10 : 4.5) || (low ? c.end - m[0][0] > 8 : c.end - c.start > 9)) return c;
       const a = m[m.length - 1], b = (low ? arms : S).filter(function (q) {
         // 2 本目は足が動いていても、同じ所からならサーブとみる（低い位置だけ）
-        return q[0] > a[0] + 4 && q[0] > c.end - 1 && q[3] > 0 && (q[2] || Math.abs(q[3] - a[3]) < FOOT_SAME);
+        return q[0] > a[0] + 4 && q[0] > c.end - 1 && q[3] > 0 && mayServe(a, q) && (q[2] || Math.abs(q[3] - a[3]) < FOOT_SAME);
       })[0];
       if (!b || b[0] - a[0] >= SIDE_SEC || Math.abs(a[3] - b[3]) >= FOOT_SAME) return c;
       second.push(b[0]);
@@ -984,7 +988,7 @@
       if (a[4] < y0 - 0.08) return;
       // 打ち直していれば、最後の 1 本を見る
       let l = a;
-      arms.forEach(function (q) { if (q[3] > 0 && q[0] > l[0] + 2 && q[0] < l[0] + SIDE_SEC && Math.abs(q[3] - a[3]) < FOOT_SAME) l = q; });
+      arms.forEach(function (q) { if (q[3] > 0 && q[0] > l[0] + 2 && q[0] < l[0] + SIDE_SEC && Math.abs(q[3] - a[3]) < FOOT_SAME && mayServe(a, q)) l = q; });
       const t = l[0];
       if (out.some(function (c) { return c.end > a[0] - 1 && c.start < t + 4; })) return;
       const n = hits.filter(function (h) { return h > t - 0.3 && h < t + 4; });
@@ -1874,8 +1878,9 @@
   /* 球がもう飛んでいないのに、選手の動きや物音だけで点数が高いまま続く後ろを切る（高さ 1.5〜2.7 m）。
      最後に飛んだ球から何秒待つかは動画ごとに決める: ラリー中（点数 BALL_Z より上）に球が途切れていた長さの 95% の所。球が見えにくい動画では長く待つ。
      その後に、区間の一番高い点数の BALL_TOP 倍を超える所があれば切らない。
+     切る所の直前・直後に大きい打球音があれば、球を見失っただけでまだ続いているので、音のたびに BALL_HIT[2] 秒待つ。
      調整用 119 ポイントで、ポイントの後が 301 → 251 秒、正しく切れた数・見逃しは同じ。2.7 m 以上は奥の球を見失いやすく、減るのは 15 秒だけで本物を 1 つ欠いたので使わない */
-  const BALL_Z = 2, BALL_Q = 0.95, BALL_MIN = 2.5, BALL_MAX = 6, BALL_TOP = 0.6, BALL_CUT = 1;
+  const BALL_Z = 2, BALL_Q = 0.95, BALL_MIN = 2.5, BALL_MAX = 6, BALL_TOP = 0.6, BALL_CUT = 1, BALL_HIT = [0.5, 1, 2];
   function endsAfterBall(clips, src, M) {
     if (!M || !M.full || !src || !src.low || !src.extra || !src.fly || !src.move || !src.court || !(src.dur >= RALLY_MIN) || fewBalls(src)) return clips;
     const F = courtFlights(src.fly, src.court), z = rallyScores(rallyInput(F, src, M.full), M.full), gap = [];
@@ -1893,7 +1898,9 @@
     return clips.map(function (c) {
       const l = c.fault ? null : last(c, c.end);
       if (l === null) return c;
-      const e = l + wait, s = Math.max(0, Math.floor(c.start)), top = Math.max.apply(null, z.slice(s, Math.floor(c.end) + 1));
+      let e = l + wait;
+      (src.hits || []).forEach(function (h) { if (h > l && h < c.end && h > e - BALL_HIT[1] && h <= e + BALL_HIT[0]) e = Math.max(e, h + BALL_HIT[2]); });
+      const s = Math.max(0, Math.floor(c.start)), top = Math.max.apply(null, z.slice(s, Math.floor(c.end) + 1));
       if (c.end - e < BALL_CUT) return c;
       if (z.slice(Math.ceil(e), Math.floor(c.end) + 1).some(function (v) { return v > BALL_TOP * top; })) return c;
       return Object.assign({}, c, { end: e });
