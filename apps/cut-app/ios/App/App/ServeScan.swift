@@ -11,7 +11,7 @@ import CoreImage
 /// をサーブとする。3 秒以内に続いたものは 1 回にまとめる。
 /// 公開の試合 1 本と自分たちの試合 4 本で、同じ決まり（別の姿勢推定モデル）がポイントの始まりの 41 本中 40 本を捉えた
 final class ServeScan {
-    struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool; let wrists: [(Double, Double)?]; let midX: Double; let bottom: Double; let shape: [Double] }
+    struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool; let wrists: [(Double, Double)?]; let midX: Double; let bottom: Double; let shape: [Double]; var joints: [Double] = [] }
     var cancelled = false
     /// 見失ったコマを拡大して探し直すか（比べるときだけ切る）
     var rescue = true
@@ -35,6 +35,10 @@ final class ServeScan {
 
     /// 1 コマごとの手前の選手の体の形 [両手の間, 肩の幅, 足の幅, 腰の低さ, 手の高さ, 体の高さ]（-9 は不明）。cut/detect.js rallyExtra が使う
     var body: [[Double]] = []
+
+    /// 1 コマごとの手前の選手の骨格 17 点（鼻・目・耳・肩・ひじ・手首・腰・ひざ・足首。左右の順）を [x, y, x, y, …] で。
+    /// x は横÷縦を掛けて画面の高さに対する割合にそろえる。はっきり見えない点は -1、選手が見えないコマは空
+    var joints: [[Double]] = []
 
     /// どこで時間がかかったか（秒）。read は動画を読む、poseWait / flyWait は体の検出・ボール探しの空きを待った時間、all は全体
     var prof: [String: Double] = [:]
@@ -121,6 +125,7 @@ final class ServeScan {
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
         move = ServeScan.bodyMove(frames, aspect: Double(W / max(H, 1)))
         body = frames.map { $0?.shape ?? [-9, -9, -9, -9, -9, -9] }
+        joints = frames.map { $0?.joints ?? [] }
         spots = ServeScan.bodySpots(frames, aspect: Double(W / max(H, 1)))
         return ServeScan.serves(frames, fps: fps, aspect: Double(W / max(H, 1)))
     }
@@ -222,10 +227,16 @@ final class ServeScan {
             let wr: [(Double, Double)?] = [VNHumanBodyPoseObservation.JointName.leftWrist, .rightWrist].map { k in
                 if let a = x(k), let b = y(k) { return (a, b) } else { return nil } }
             let shape = ServeScan.bodyShape(x, y, height: height, aspect: aspect)
-            if best == nil || height > best!.h { best = Frame(t: t, h: height, footX: fx, footY: fy, up: up, wrists: wr, midX: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, bottom: bottom, shape: shape) }
+            if best == nil || height > best!.h { best = Frame(t: t, h: height, footX: fx, footY: fy, up: up, wrists: wr, midX: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, bottom: bottom, shape: shape, joints: ServeScan.skeleton.flatMap { k -> [Double] in
+                guard let a = x(k), let b = y(k) else { return [-1, -1] }
+                return [(a * aspect * 10000).rounded() / 10000, (b * 10000).rounded() / 10000]
+            }) }
         }
         return best
     }
+
+    static let skeleton: [VNHumanBodyPoseObservation.JointName] = [.nose, .leftEye, .rightEye, .leftEar, .rightEar, .leftShoulder, .rightShoulder, .leftElbow, .rightElbow,
+        .leftWrist, .rightWrist, .leftHip, .rightHip, .leftKnee, .rightKnee, .leftAnkle, .rightAnkle]
 
     /// 体の形（長さは体の高さに対する割合。x は横÷縦を掛けて高さにそろえる）
     static func bodyShape(_ x: (VNHumanBodyPoseObservation.JointName) -> Double?, _ y: (VNHumanBodyPoseObservation.JointName) -> Double?, height: Double, aspect: Double) -> [Double] {
