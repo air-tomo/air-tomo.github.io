@@ -352,14 +352,14 @@
         band(0.3, 0.6);
         await analyzeVideo(function (r) { setProgress(r); }, null);
         if (state.cancelled) throw new Error('cancelled');
-        band(0.6, 0.85);
-        if (!await rescoreByBall(function (r) { setProgress(r); }) && !state.cancelled) await refineEndsByBall(function (r) { setProgress(r); });
-        if (state.cancelled) throw new Error('cancelled');
-        band(0.85, 0.95);
+        band(0.6, 0.9);
         serveShown = true; setProgress(serveP);
         await serveJob;
         if (state.cancelled) throw new Error('cancelled');
         if (state.serves === null) await scanServes(function (r) { setProgress(r); });   // 同時に走らせて失敗した端末では、単独でもう一度
+        if (state.cancelled) throw new Error('cancelled');
+        band(0.9, 0.95);
+        await ballIfNeeded(function (r) { setProgress(r); });
         if (state.cancelled) throw new Error('cancelled');
         await scanFar();
         if (state.cancelled) throw new Error('cancelled');
@@ -507,6 +507,13 @@
     }
     state.play.ballEnds = ends;
   }
+  // 前後の流れを見るモデル（applyNet）が使える動画では、試合全体の球は追わない。追っても切り出しは変わらず
+  // （公開の試合 11 本・187 ポイント: どちらも 182）、時間だけがかかる。使えない動画（ブラウザ版・サーブ探しに失敗した端末・サーブ集やストローク集）だけ追う
+  async function ballIfNeeded(onProgress) {
+    const src = state.motion && state.motion.far && rallySrc();
+    if (state.cutKind !== 'serves' && state.cutKind !== 'strokes' && src && state.body && typeof RallyNet !== 'undefined' && netNow(src)) return;
+    if (!await rescoreByBall(onProgress) && !state.cancelled) await refineEndsByBall(onProgress);
+  }
   // 高い位置からの動画（iPhone アプリ）: 試合全体の球を追い、球の動きも入力にしたモデルで判定し直す（Play.rescoreWithBall）。
   // 学習に使っていない公開の試合で厳しい採点 180 → 207 / 228（終わりを球で詰めるだけだと 193）。球が速く飛んでいるかは、ポイント中かどうかをいちばん直接示す
   // ブラウザは試合全体の球の検出が遅すぎるので、これまでどおり区間の最後だけ球で詰める
@@ -571,10 +578,10 @@
     startProgress(cutLabel(), false);
     band(0, 0.5);
     await analyzeVideo(function (r) { setProgress(r); }, c);
-    band(0.5, 0.8);
-    if (!await rescoreByBall(function (r) { setProgress(r); })) await refineEndsByBall(function (r) { setProgress(r); });
-    band(0.8, 1);
+    band(0.5, 0.9);
     await scanServes(function (r) { setProgress(r); });
+    band(0.9, 1);
+    await ballIfNeeded(function (r) { setProgress(r); });
     await scanFar();
     progBand = null;
     releaseWake();
