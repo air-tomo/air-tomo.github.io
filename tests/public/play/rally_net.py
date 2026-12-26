@@ -9,12 +9,16 @@ L=lambda n:json.load(open(S+'u'+n+'.json'))
 TR={n:L(n) for n in('to','ta','tb','tc','td','ti','tv')};TE={n:L(n) for n in('so','sa','sb','sc','sd','si','ad')}
 raw=lambda v:np.array([[np.nan if a is None else a for a in r] for r in v['X']],np.float32)
 R=np.vstack([raw(v) for v in TR['to']+TR['ti']]);med=np.nanmedian(R,0);mu=np.nanmean(R,0);sg=np.nanstd(R,0)+1e-3;C=R.shape[1]
+def mask(v,t):   # 学習に使う秒。mk = 正解を決められない区間（得点表示と合わない下書きなど）
+    m=((t>=v['A'])&(t<=v['E'])).astype(np.float32)
+    for a,b in v.get('mk',[]):m[(t>=a)&(t<=b)]=0
+    return m
 def prep(v):
     x=raw(v);n=np.isnan(x);z=np.clip((x-mu)/sg,-4,4);z[n]=0
     t=v['t0']+.25+np.arange(len(x))*.5;y=np.zeros(len(x),np.float32);
     for a,b in v['p']:y=np.maximum(y,np.clip((np.minimum(t+.25,b)-np.maximum(t-.25,a))/.5,0,1))
     h=v['h'];g=[float(h is None),float(h is not None and h<1.5),float(h is not None and 1.5<=h<2.7),float(h is not None and h>=2.7)]
-    return dict(id=v['id'],d=v['d'],g=grp(v['id']),t=t,x=np.concatenate([z,n[:,[6,12,15,16,19,22,23]].astype(np.float32),np.tile(np.array(g,np.float32),(len(x),1))],1).T,y=y,m=((t>=v['A'])&(t<=v['E'])).astype(np.float32))
+    return dict(id=v['id'],d=v['d'],g=v.get('grp') or grp(v['id']),t=t,x=np.concatenate([z,n[:,[6,12,15,16,19,22,23]].astype(np.float32),np.tile(np.array(g,np.float32),(len(x),1))],1).T,y=y,m=mask(v,t))
 NT={n:L('n'+n) for n in('to','ta','tb','tc','td','ti')};NE={'ns'+k:L('ns'+k) for k in 'di'}
 def noball(x):x=x.copy();x[4:11]=0;x[C]=1;return x
 P={n:[prep(v) for v in q] for q_ in(TR,TE) for n,q in q_.items()}
