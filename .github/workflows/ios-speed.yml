@@ -24,10 +24,10 @@ jobs:
           ln -s "$("$RUNNER_TEMP/v/bin/python" -c 'import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())')" "$RUNNER_TEMP/ffmpeg"
           A=apps/cut-app/ios/App/App; echo '#include "FlyScan.h"' > "$RUNNER_TEMP/b.h"; sysctl -n hw.ncpu
           clang -O2 -c $A/FlyScan.c -o "$RUNNER_TEMP/fly.o" -I $A
-          git show "$BASE:$A/ServeScan.swift" > "$RUNNER_TEMP/ServeScan.swift"
+          mkdir -p "$RUNNER_TEMP/o"; git show "$BASE:$A/ServeScan.swift" > "$RUNNER_TEMP/o/ServeScan.swift"; git show "$BASE:tests/native/serves/main.swift" > "$RUNNER_TEMP/o/main.swift"
           for k in old new; do
-            f=$A/ServeScan.swift; [ $k = old ] && f="$RUNNER_TEMP/ServeScan.swift"
-            swiftc -O -import-objc-header "$RUNNER_TEMP/b.h" -Xcc -I$A "$f" tests/native/serves/main.swift "$RUNNER_TEMP/fly.o" -o "$RUNNER_TEMP/$k"
+            f=$A/ServeScan.swift; m=tests/native/serves/main.swift; [ $k = old ] && { f="$RUNNER_TEMP/o/ServeScan.swift"; m="$RUNNER_TEMP/o/main.swift"; }
+            swiftc -O -import-objc-header "$RUNNER_TEMP/b.h" -Xcc -I$A "$f" "$m" "$RUNNER_TEMP/fly.o" -o "$RUNNER_TEMP/$k"
           done
       - name: Compare
         env: { U: '${{ inputs.url }}', T: '${{ inputs.t0 }}', L: '${{ inputs.len }}' }
