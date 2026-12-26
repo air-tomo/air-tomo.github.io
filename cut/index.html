@@ -225,6 +225,9 @@
   .match-title { font-size: 22px; font-weight: 900; margin: 2px 0 12px; }
   .match-title:empty { display: none; }
   #summary { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .took { margin-top: 18px; font-size: 12px; color: var(--dim); }
+  .took summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+  .took p { margin: 0; line-height: 1.7; }
   .panel { padding: 14px 0; border-bottom: 1px solid var(--line); }
   .panel .hint { margin-top: 8px; }
   .thead, .clip .top { display: grid; grid-template-columns: minmax(0, 1fr) 44px 48px 44px; align-items: center; gap: 4px; }
@@ -675,6 +678,7 @@
       <button type="button" id="fixBtn"><b>切り出した場面を直す</b><small>外す・足す・長さを変える</small></button>
     </div>
     <button type="button" class="secondary golf-only" id="newBtn">別の動画を処理する</button>
+    <details class="took" id="tookBox" hidden><summary id="tookAll"></summary><p id="tookParts"></p></details>
   </section>
 </main>
 

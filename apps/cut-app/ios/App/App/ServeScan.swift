@@ -36,6 +36,9 @@ final class ServeScan {
     /// 1 コマごとの手前の選手の体の形 [両手の間, 肩の幅, 足の幅, 腰の低さ, 手の高さ, 体の高さ]（-9 は不明）。cut/detect.js rallyExtra が使う
     var body: [[Double]] = []
 
+    /// どこで時間がかかったか（秒）。read は動画を読む、poseWait / flyWait は体の検出・ボール探しの空きを待った時間、all は全体
+    var prof: [String: Double] = [:]
+
     func scan(url: URL, progress: ((Double) -> Void)? = nil) throws -> [Double] {
         let asset = AVURLAsset(url: url)
         guard let vt = asset.tracks(withMediaType: .video).first else { return [] }
@@ -69,12 +72,16 @@ final class ServeScan {
         final class First { var f: Frame? = nil; let ready = DispatchSemaphore(value: 0) }
         func drain() { flyQ.sync {}; seq.sync {} }
         defer { drain(); fly_free(fly) }
-        while let sb = out.copyNextSampleBuffer() {
+        let began = CFAbsoluteTimeGetCurrent()
+        var readSec = 0.0, poseWait = 0.0, flyWait = 0.0
+        func timed(_ sum: inout Double, _ f: () -> Void) { let a = CFAbsoluteTimeGetCurrent(); f(); sum += CFAbsoluteTimeGetCurrent() - a }
+        func read() -> CMSampleBuffer? { let a = CFAbsoluteTimeGetCurrent(); defer { readSec += CFAbsoluteTimeGetCurrent() - a }; return out.copyNextSampleBuffer() }
+        while let sb = read() {
             if cancelled { reader.cancelReading(); return [] }
             let t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb))
             if useFly && t + 0.004 >= flyNext, let pb = CMSampleBufferGetImageBuffer(sb) {
                 flyNext = max(flyNext + 1.0 / 30, t)
-                flyRoom.wait()
+                timed(&flyWait) { flyRoom.wait() }
                 flyQ.async {
                     CVPixelBufferLockBaseAddress(pb, .readOnly)
                     if fly == nil { fly = fly_new(Int32(CVPixelBufferGetWidthOfPlane(pb, 0)), Int32(CVPixelBufferGetHeightOfPlane(pb, 0))) }
@@ -90,7 +97,7 @@ final class ServeScan {
             var skipped = 0
             while next <= t { skipped += 1; next += 1 / fps }
             guard let pb = CMSampleBufferGetImageBuffer(sb) else { skipped += 1; seq.async { for _ in 0..<skipped { frames.append(nil); self.how.append(0) } }; continue }
-            poseRoom.wait()
+            timed(&poseWait) { poseRoom.wait() }
             let first = First()
             poseQ.async {
                 autoreleasepool { first.f = self.cancelled ? nil : ServeScan.nearPlayer(VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:]), in: CGRect(x: 0, y: 0, width: 1, height: 1), t: t, aspect: aspect, near: nil) }
@@ -108,6 +115,7 @@ final class ServeScan {
         }
         drain()
         if cancelled { return [] }
+        prof = ["read": readSec, "poseWait": poseWait, "flyWait": flyWait, "all": CFAbsoluteTimeGetCurrent() - began]
         if let f = fly { flights = ServeScan.collect(f, flip: orient == .down) }
         arms = ServeScan.armsUp(frames, fps: fps, aspect: Double(W / max(H, 1)))
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))

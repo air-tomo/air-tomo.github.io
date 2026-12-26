@@ -321,6 +321,8 @@
     state.prep = null; state.mainOut = null;
     liveNext = Date.now() + 1500;
     startProgress(state.mode === 'tennis' ? cutLabel() : '動画を読み込んでいます', true);
+    const took = state.took = { t0: Date.now(), at: Date.now(), parts: [] };
+    const lap = function (name) { const n = Date.now(); took.parts.push([name, (n - took.at) / 1000]); took.at = n; };
     try {
       state.reader = MP4.fileReader(state.file);
       try {
@@ -348,9 +350,11 @@
       state.env = Detect.envelope(acc);
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
+      lap('音');
       if (tennisVideo) {
         band(0.3, 0.6);
         await analyzeVideo(function (r) { setProgress(r); }, null);
+        lap('映像');
         if (state.cancelled) throw new Error('cancelled');
         band(0.6, 0.9);
         serveShown = true; setProgress(serveP);
@@ -358,10 +362,12 @@
         if (state.cancelled) throw new Error('cancelled');
         if (state.serves === null) await scanServes(function (r) { setProgress(r); });   // 同時に走らせて失敗した端末では、単独でもう一度
         if (state.cancelled) throw new Error('cancelled');
+        lap('体と球の残り');
         band(0.9, 0.95);
         await ballIfNeeded(function (r) { setProgress(r); });
         if (state.cancelled) throw new Error('cancelled');
         await scanFar();
+        lap('奥のサーブ');
         if (state.cancelled) throw new Error('cancelled');
         setProgress(1);
       }
@@ -379,8 +385,10 @@
         if (state.cancelled) throw new Error('cancelled');
         const on = state.clips.filter(function (c) { return c.on; });
         if (on.length) {
+          lap('区間');
           const out = await cutVideo(on, '_cut');
           if (state.cancelled) throw new Error('cancelled');
+          lap('書き出し');
           progBand = null; releaseWake();
           showDone(out.file, Object.assign({ main: true, count: on.length }, out.stats));
           return;
@@ -549,6 +557,7 @@
       const r = await NativeBall.serves({ path: state.file.nativePath });
       if (state.serveRun !== run) return;   // 待っている間に別の動画の解析が始まった
       state.serves = r.t || [];
+      if (state.took) state.took.prof = r.prof || null;
       state.body = r.body || null; state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null; state.arms = r.arms || null; state.move = r.move || null; state.spots = r.spots ? r.spots.map(function (p) { return p.length === 3 ? p : null; }) : null;
       console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length, fly: (state.fly || []).length }));
     } catch (e) { console.warn('serves', e); }
@@ -2016,6 +2025,16 @@
     }
   }
 
+  // 作るのにかかった時間と内訳。iPhone のどの処理が遅いかを確かめるためのもの
+  function renderTook(on) {
+    const k = state.took, box = $('tookBox');
+    box.hidden = !on || !k || !k.parts.length;
+    if (box.hidden) return;
+    const sec = function (s) { s = Math.round(s); return s < 60 ? s + '秒' : Math.floor(s / 60) + '分' + (s % 60 ? s % 60 + '秒' : ''); };
+    const p = k.prof, line = k.parts.filter(function (q) { return q[1] >= 0.5; }).map(function (q) { return q[0] + ' ' + sec(q[1]); }).join('・');
+    $('tookAll').textContent = '作るのにかかった時間 ' + sec((k.at - k.t0) / 1000);
+    $('tookParts').textContent = line + (p ? '／体と球の検出 ' + sec(p.all) + '（読み込み ' + sec(p.read) + '・体の待ち ' + sec(p.poseWait) + '・球の待ち ' + sec(p.flyWait) + '）' : '');
+  }
   function showDone(file, stats) {
     state.outFile = file;
     if (stats.main) state.mainOut = { file: file, stats: stats };
@@ -2046,6 +2065,7 @@
     $('doneHead').hidden = tennis && !!stats.main;      // 最初に作った動画の画面からは、下のタブかボタンで移る
     $('backBtn').setAttribute('aria-label', tennis ? KINDS[state.cutKind || 'points'].name + 'に戻る' : '調整に戻る');
     if (tennis) { renderMore(); renderSummary(); }
+    renderTook(!!stats.main);
     show('stepDone');
   }
 
