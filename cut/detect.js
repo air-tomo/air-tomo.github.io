@@ -2440,6 +2440,31 @@
     });
     return { spans: spans, keep: keep };
   }
+  /* 高さ 1.5 m 未満: 手前の選手が画面の外に出たまま続くラリー。モデルは「選手がいない＝プレー中ではない」とみて落とすことがあるので、
+     大きい打球音が 2.6 秒以内の間で 8 回以上続き（真ん中の間隔は 1 秒以上。ボールつきはもっと速い）、その 7 割以上の時間で選手が見えない所を足す。
+     調整用 137 ポイントで正しく切れた数 129→131・余計な区間は増えない（回数を 7〜10 に変えても同じ）。もっと高いカメラでは隣のコートの打ち合いを拾うので使わない */
+  const HIDE = { low: 1.5, gap: 2.6, same: 0.45, hits: 8, away: 0.7, mid: 1, pre: 0.8, post: 1.2 };
+  function netHidden(spans, src) {
+    if (!(src.height > 0 && src.height < HIDE.low) || !src.spots) return [];
+    const out = []; let r = [];
+    const flush = function () {
+      const q = r; r = [];
+      if (q.length < HIDE.hits) return;
+      const g = q.slice(1).map(function (t, i) { return t - q[i]; }).sort(function (a, b) { return a - b; });
+      let n = 0, away = 0;
+      for (let k = Math.floor(q[0] / NET_STEP); k <= Math.floor(q[q.length - 1] / NET_STEP); k++) { const s = src.spots[k]; n++; if (!(s && s[2] > 0)) away++; }
+      const mid = g.length % 2 ? g[g.length >> 1] : (g[g.length / 2 - 1] + g[g.length / 2]) / 2;
+      if (mid >= HIDE.mid && away >= HIDE.away * n) out.push({ start: Math.max(0, q[0] - HIDE.pre), end: Math.min(src.dur, q[q.length - 1] + HIDE.post) });
+    };
+    src.hits.forEach(function (t) {
+      const d = r.length ? t - r[r.length - 1] : 1;
+      if (d <= HIDE.same) return;
+      if (d > HIDE.gap) flush();
+      r.push(t);
+    });
+    flush();
+    return out.filter(function (c) { return !spans.some(function (s) { return s.end > c.start && s.start < c.end; }); });
+  }
   function netPeak(P, c) {   // 区間の中でいちばん高い点
     const i = Math.max(0, Math.floor(c.start / NET_STEP)), j = Math.max(i + 1, Math.floor(c.end / NET_STEP));
     return Math.max.apply(null, Array.from(P[0].subarray(i, j)));
@@ -2515,7 +2540,7 @@
     deadClips: deadClips, absentClips: absentClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    netInputs: netInputs, canNet: canNet, netScores: netScores, netSpans: netSpans, netMerge: netMerge, netFaults: netFaults, netStarts: netStarts, walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, overInputs: overInputs, overEnds: overEnds, beginInputs: beginInputs, beginStarts: beginStarts, moreInputs: moreInputs, moreEnds: moreEnds, trimClips: trimClips, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    netInputs: netInputs, canNet: canNet, netScores: netScores, netSpans: netSpans, netMerge: netMerge, netHidden: netHidden, netFaults: netFaults, netStarts: netStarts, walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, overInputs: overInputs, overEnds: overEnds, beginInputs: beginInputs, beginStarts: beginStarts, moreInputs: moreInputs, moreEnds: moreEnds, trimClips: trimClips, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

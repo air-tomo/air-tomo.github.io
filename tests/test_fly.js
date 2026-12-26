@@ -241,6 +241,12 @@ check('silence means nothing when little is heard anyway', qe([11, 14, 20, 26, 5
 const run = (n, d) => Array.from({ length: n }, (_, i) => 10 + i * d), hid = Array(80).fill(-1), seen = Array(80).fill(0.1);
 const hr = [[run(9, 1.4), hid], [run(9, 1.4), seen], [run(9, 0.95), hid], [run(5, 1.4), hid]].map((q) => D.hiddenRallies(q[0], q[1], 40).length).join(' ');
 check('low camera: steady hits while the player is out of the picture are a rally', hr === '1 0 0 0', hr);
+{
+  const none = Array(80).fill([]), there = Array(80).fill([0.5, 0.8, 0.3]), odd = [10, 12, 12.8, 14.3, 15.8, 18.3, 19.3, 21, 22.8, 23.8];
+  const go = (hits, spots, height, spans) => D.netHidden(spans || [], { hits, spots, height, dur: 40 }).map((c) => c.start.toFixed(1) + '-' + c.end.toFixed(1)).join(' ');
+  const r = [go(odd, none, 1), go(odd, there, 1), go(odd, none, 2), go(odd, none, null), go(run(10, 0.6), none, 1), go(run(6, 1.4), none, 1), go(odd, none, 1, [{ start: 20, end: 30 }])].join(' | ');
+  check('very low camera: a rally played with the near player out of the picture is added', r === '9.2-25.0 |  |  |  |  |  | ', r);
+}
 const wh = [[hid, [[16, 16.4]]], [seen, [[16, 16.4]]], [hid, []]].map((q) => D.startsWhileHidden([{ start: 20, end: 30 }], [13, 15, 18, 21, 23], q[1], q[0])[0].start.toFixed(1)).join(' ');
 check('low camera: a rally that began while the player was out of the picture starts earlier', wh === '12.2 20.0 20.0', wh);
 const two = () => [{ start: 5, end: 12 }, { start: 16, end: 24 }], jh = [[[12, 14], hid], [[12, 14], seen], [[], hid]].map((q) => D.joinHidden(two(), q[0], q[1]).length).join(' ');
@@ -446,13 +452,15 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
     }
     { // アプリの applyNet をそのまま動かす
       const code = app.slice(app.indexOf('  function applyNet() {'), app.indexOf('  // ポイントが入っていなさそうな区間（歩き'));
-      const run = function (clips, arms, noCourt) {
+      const run = function (clips, arms, noCourt, more) {
         const state = { mode: 'tennis', courtPx: noCourt ? null : [[0, 1]], motion: noCourt ? null : mo, prep: { duration: n }, clips: clips, points: [], count: 0 };
-        new Function('state', 'rallySrc', 'netNow', 'RallyNet', 'Detect', 'armsNow', 'lowCam', 'courtRel', 'plainSrc', code + '\napplyNet();')(state, () => ({ hits: [21, 23, 150] }), () => [p, z, z], N, D, () => arms || [], () => true, () => null, () => ({ hits: [21, 23, 150] }));
+        new Function('state', 'rallySrc', 'netNow', 'RallyNet', 'Detect', 'armsNow', 'lowCam', 'courtRel', 'plainSrc', 'Overlay', code + '\napplyNet();')(state, () => Object.assign({ hits: [21, 23, 150] }, more), () => [p, z, z], N, D, () => arms || [], () => true, () => null, () => ({ hits: [21, 23, 150] }), { cameraHeight: () => 1 });
         return state;
       };
       const C = (a, b, o) => Object.assign({ start: a, end: b, on: true, hits: 1, label: 'ポイント 1', detail: '1 打' }, o);
       const r = run([C(22, 27), C(59, 66, { on: false, fault: true }), C(100, 105), C(148, 153)]);
+      const away = run([C(22, 27), C(101, 104)], [], false, { dur: n, spots: [], hits: Array.from({ length: 10 }, (_, i) => 100 + 1.5 * i) }).clips.filter((c) => c.on).map((c) => c.start.toFixed(1) + '-' + c.end.toFixed(1) + '/' + c.hits).join(' ');
+      check('app: a rally with the near player out of a very low picture is added once', /(^| )99\.2-114\.7\/10( |$)/.test(away) && !/ 101\.0-/.test(away), away);
       check('app: clips follow the net, faults stay, a very low clip is only switched off', r.clips.length === 4 && r.clips[0].start < 20 && r.clips[0].hits === 2 && r.clips[0].detail === '2 打' && r.clips[1].fault && !r.clips[1].on && r.clips[2].dead && !r.clips[2].on && r.clips[3].on && r.count === 2 && r.points.length === 2, JSON.stringify(r.clips.map((c) => [c.start, c.end, c.on])));
       { // 作り直した区間のあと、同じ所からもう一度サーブ → 1st サーブのフォルト
         const sv = (t, x) => [t, t + 0.8, true, x, 0.9], f = run([], [sv(58, 0.4), sv(61, 0.4), sv(74, 0.4), sv(100, 0.6)]), g = run([], [sv(61, 0.4), sv(74, 0.6), sv(100, 0.4)]);

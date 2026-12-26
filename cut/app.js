@@ -935,6 +935,12 @@
     Detect.netFaults(made.concat(m.keep), armsNow(), wide || lowCam(), courtRel(), P).forEach(function (c) {
       Object.assign(c, { fault: true, on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' });
     });
+    // 手前の選手が画面の外にいるままのラリー（低いカメラだけ）
+    Detect.netHidden(made.concat(m.keep), Object.assign({}, src, { height: wide ? null : Overlay.cameraHeight(state.courtPx) })).forEach(function (s) {
+      if (next(s).some(function (c) { return c && c.practice; })) return;
+      const n = src.hits.filter(function (t) { return t >= s.start && t <= s.end; }).length;
+      made.push(Object.assign({}, most(live, s) || { found: true }, { start: s.start, end: s.end, hits: n, on: true, detail: n + ' 打' }));
+    });
     // 置き換えた区間は一覧から消す。モデルが「プレーではない」とみた区間は、外して残す
     const rest = old.filter(function (c) {
       if (m.keep.indexOf(c) >= 0) return true;
