@@ -2338,16 +2338,33 @@
     });
   }
   // x: 手がかり × 時刻を 1 列に並べたもの。返り値: [プレー中, 終わりの直後, 始まりの前後] の点（ロジット）
-  function netRun(net, C, x, inputs, T) {
-    const mix = function (w, b, a, n, m) { // 幅 1 の畳み込み（m 本 → n 本）
-      const o = new Float32Array(n * T);
+  /* 1 次元の畳み込み（m 本 → n 本、幅 K = 1・3・5、間隔 d）。両端は 0 とみなす。a の前後に 0 を足しておき、
+     時刻を 512 ずつに区切って、2 本分をまとめて足す（1 つずつ足すより数倍速い。値は丸めの差しか変わらない） */
+  function conv1d(w, b, a, n, m, K, d, T) {
+    const pad = (K >> 1) * d, L = T + 2 * pad, o = new Float32Array(n * T), A = pad ? new Float32Array(m * L) : a;
+    if (pad) for (let j = 0; j < m; j++) A.set(a.subarray(j * T, (j + 1) * T), j * L + pad);
+    for (let s = 0; s < T; s += 512) {
+      const e = Math.min(T, s + 512), len = e - s;
       for (let c = 0; c < n; c++) {
-        const at = c * T;
-        for (let t = 0; t < T; t++) o[at + t] = b[c];
-        for (let j = 0; j < m; j++) { const v = w[c * m + j], p = j * T; for (let t = 0; t < T; t++) o[at + t] += v * a[p + t]; }
+        const at = c * T + s, B = b[c];
+        for (let t = 0; t < len; t++) o[at + t] = B;
+        for (let j = 0; j < m; j += 2) {
+          const two = j + 1 < m, i = (c * m + j) * K, p = j * L + s, q = two ? p + L : p;
+          const a0 = w[i], b0 = two ? w[i + K] : 0;
+          if (K === 1) { for (let t = 0; t < len; t++) o[at + t] += a0 * A[p + t] + b0 * A[q + t]; continue; }
+          const a1 = w[i + 1], a2 = w[i + 2], b1 = two ? w[i + K + 1] : 0, b2 = two ? w[i + K + 2] : 0, p1 = p + d, p2 = p1 + d, q1 = q + d, q2 = q1 + d;
+          for (let t = 0; t < len; t++) o[at + t] += a0 * A[p + t] + a1 * A[p1 + t] + a2 * A[p2 + t] + b0 * A[q + t] + b1 * A[q1 + t] + b2 * A[q2 + t];
+          if (K === 5) {
+            const a3 = w[i + 3], a4 = w[i + 4], b3 = two ? w[i + 8] : 0, b4 = two ? w[i + 9] : 0, p3 = p2 + d, p4 = p3 + d, q3 = q2 + d, q4 = q3 + d;
+            for (let t = 0; t < len; t++) o[at + t] += a3 * A[p3 + t] + a4 * A[p4 + t] + b3 * A[q3 + t] + b4 * A[q4 + t];
+          }
+        }
       }
-      return o;
-    };
+    }
+    return o;
+  }
+  function netRun(net, C, x, inputs, T) {
+    const mix = function (w, b, a, n, m) { return conv1d(w, b, a, n, m, 1, 1, T); };   // 幅 1
     const h = mix(net.iw, net.ib, x, C, inputs);
     net.b.forEach(function (B) {
       const g = new Float32Array(C * T), G = C / 4;
@@ -2359,19 +2376,8 @@
         const s = 1 / Math.sqrt(v / (G * T) + 1e-5);
         for (let c = q * G; c < (q + 1) * G; c++) for (let t = 0; t < T; t++) g[c * T + t] = (h[c * T + t] - m) * s * B.nw[c] + B.nb[c];
       }
-      const two = [0, 1].map(function (s) {
-        const o = new Float32Array(C * T);
-        for (let c = 0; c < C; c++) {
-          const at = c * T, r = s * C + c;
-          for (let t = 0; t < T; t++) o[at + t] = B.ab[r];
-          for (let j = 0; j < C; j++) for (let k = 0; k < 5; k++) {
-            const v = B.aw[(r * C + j) * 5 + k], sh = (k - 2) * B.d, p = j * T + sh;
-            for (let t = Math.max(0, -sh), e = Math.min(T, T - sh); t < e; t++) o[at + t] += v * g[p + t];
-          }
-        }
-        return o;
-      });
-      const u = two[0], w = two[1];
+      const two = conv1d(B.aw, B.ab, g, 2 * C, C, 5, B.d, T);
+      const u = two.subarray(0, C * T), w = two.subarray(C * T);
       for (let i = 0; i < u.length; i++) u[i] = Math.tanh(u[i]) / (1 + Math.exp(-w[i]));
       const o = mix(B.bw, B.bb, u, C, C);
       for (let i = 0; i < h.length; i++) h[i] += o[i];
@@ -2451,19 +2457,7 @@
     });
   }
   function poseRun(net, C, x, T) {
-    // 幅 3 の畳み込み（m 本 → n 本）
-    const conv = function (w, b, a, n, m, d, T) {
-      const o = new Float32Array(n * T);
-      for (let c = 0; c < n; c++) {
-        const at = c * T;
-        for (let t = 0; t < T; t++) o[at + t] = b[c];
-        for (let j = 0; j < m; j++) for (let k = 0; k < 3; k++) {
-          const v = w[(c * m + j) * 3 + k], sh = (k - 1) * d, p = j * T + sh;
-          for (let t = Math.max(0, -sh), e = Math.min(T, T - sh); t < e; t++) o[at + t] += v * a[p + t];
-        }
-      }
-      return o;
-    };
+    const conv = function (w, b, a, n, m, d, T) { return conv1d(w, b, a, n, m, 3, d, T); };
     const block = function (B, h, T) {
       const g = new Float32Array(C * T), G = C / 4;
       for (let q = 0; q < 4; q++) {

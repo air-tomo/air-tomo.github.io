@@ -18,12 +18,17 @@ def feat(x):   # 骨格の形・見えるか・形の速さ・体の中心の速
     c=np.concatenate([x[:,51:52]*960/540/h,x[:,52:53]/h],1);w=np.concatenate([vis,vis],1)
     d[1:,:34]=np.clip((x[1:,:34]-x[:-1,:34])*4*w[1:]*w[:-1]*both,-2,2);d[1:,34:]=np.clip((c[1:]-c[:-1])*4,-2,2)*both
     return np.concatenate([x[:,:34]*2,vis,d,on,h*3],1).T
+def half(x):   # 1 枚おきに見て、間は前後の真ん中で埋めた形（アプリの ServeScan.fill と同じ）
+    x=x.copy();a=x[:-2:2];b=x[2::2];n=min(len(a),len(b));a=a[:n];b=b[:n];on=a[:,54:55]*b[:,54:55];v=a[:,34:51]*b[:,34:51];w=np.concatenate([v,v],1)
+    c=np.zeros((n,55),np.float32);c[:,:34]=(a[:,:34]+b[:,:34])/2*w;c[:,34:51]=v;c[:,51:54]=(a[:,51:54]+b[:,51:54])/2;c[:,54:]=1;x[1:2*n:2]=c*on
+    if len(x)%2==0:x[-1]=0
+    return x
 def aug(x,rs):
-    x=x.copy();j=x[:,34:51]
+    x=half(x) if rs.rand()<.6 else x.copy();j=x[:,34:51]
     if rs.rand()<.5:
         x[:,:17]=-x[:,SW];x[:,17:34]=x[:,[17+k for k in SW]];x[:,34:51]=j[:,SW];x[:,51]=np.where(x[:,54]>0,1-x[:,51],0)
     x[:,:17]*=np.exp(rs.randn()*.1);x[:,17:34]*=np.exp(rs.randn()*.07);x[:,53]*=np.exp(rs.randn()*.3);x[:,:34]+=rs.randn(len(x),34)*rs.uniform(0,.02)
-    z=rs.rand(len(x),17)<rs.choice([0,.05,.15]);z|=(rs.rand(17)<rs.choice([0,0,.1]))[None];x[:,34:51][z]=0;x[:,:17][z]=0;x[:,17:34][z]=0
+    z=rs.rand(len(x),17)<rs.choice([0,.1,.2,.3]);z|=(rs.rand(17)<rs.choice([0,.1,.2]))[None];x[:,34:51][z]=0;x[:,:17][z]=0;x[:,17:34][z]=0
     if rs.rand()<.3:
         a=rs.randint(len(x));x[a:a+rs.randint(4,40)]=0
     return x

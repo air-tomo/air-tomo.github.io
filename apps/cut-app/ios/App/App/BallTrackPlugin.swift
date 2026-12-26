@@ -94,7 +94,7 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
                 self.serveScan = nil
                 if s.cancelled { call.reject("cancelled", "CANCELLED"); return }
-                call.resolve(["t": t, "w": s.wristSpeed, "fps": s.fps, "fly": s.flights, "arms": s.arms, "move": s.move, "spots": s.spots, "body": s.body, "prof": s.prof])
+                call.resolve(["t": t, "w": s.wristSpeed, "fps": s.fps, "fly": s.flights, "arms": s.arms, "move": s.move, "spots": s.spots, "body": s.body, "joints": s.joints, "prof": s.prof])
             } catch {
                 self.serveScan = nil
                 call.reject("サーブを探せませんでした: " + error.localizedDescription)
