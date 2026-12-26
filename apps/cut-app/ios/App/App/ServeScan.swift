@@ -19,6 +19,10 @@ final class ServeScan {
     var how: [Int] = []
     private let ctx = CIContext(options: [.useSoftwareRenderer: false])
     let fps: Double = 8
+    /// 体の向きを何枚おきに見るか。2 なら 1 秒に 4 回だけ見て、間のコマは前後の真ん中で埋める（fill）。
+    /// パソコンの体の検出で間引いて試した結果: テスト専用 30 本（228 ポイント・5 回の平均）で正しく切れた数は 221.4 → 220.8、
+    /// 丸ごと見逃しは 5.4 → 6.0。ほかのテスト 179 ポイントは 172 → 174
+    var every = 2
 
     /// 最後に調べた動画の、1 コマごとの手首の速さ（体の高さ/コマ、-1 は不明）。cut/detect.js dropTaps がボールつきを外すのに使う
     var wristSpeed: [Double] = []
@@ -60,7 +64,7 @@ final class ServeScan {
         reader.startReading()
         let orient = ServeScan.orientation(vt.preferredTransform)
         var frames: [Frame?] = []
-        var next = 0.0
+        var next = 0.0, slot = 0
         flights = []
         how = []
         // 横向きの動画だけ（縦向きは使わない）。60 コマの動画も 1 秒 30 コマにそろえる
@@ -100,7 +104,9 @@ final class ServeScan {
             next += 1 / fps
             var skipped = 0
             while next <= t { skipped += 1; next += 1 / fps }
-            guard let pb = CMSampleBufferGetImageBuffer(sb) else { skipped += 1; seq.async { for _ in 0..<skipped { frames.append(nil); self.how.append(0) } }; continue }
+            let at = slot + skipped   // このコマの番号
+            slot = at + 1
+            guard at % max(1, every) == 0, let pb = CMSampleBufferGetImageBuffer(sb) else { skipped += 1; seq.async { for _ in 0..<skipped { frames.append(nil); self.how.append(0) } }; continue }
             timed(&poseWait) { poseRoom.wait() }
             let first = First()
             poseQ.async {
@@ -112,7 +118,7 @@ final class ServeScan {
                 for _ in 0..<skipped { frames.append(nil); self.how.append(0) }
                 if !self.cancelled {
                     frames.append(autoreleasepool { self.find(pb, first: first.f, orient: orient, t: t, aspect: aspect, last: frames.suffix(12).reversed().compactMap { $0 }.first) })
-                    if dur > 0 && frames.count % 40 == 0 { progress?(min(1, t / dur)) }
+                    if dur > 0 && at % 40 == 0 { progress?(min(1, t / dur)) }
                 }
                 poseRoom.signal()
             }
@@ -121,6 +127,7 @@ final class ServeScan {
         if cancelled { return [] }
         prof = ["read": readSec, "poseWait": poseWait, "flyWait": flyWait, "all": CFAbsoluteTimeGetCurrent() - began]
         if let f = fly { flights = ServeScan.collect(f, flip: orient == .down) }
+        if every == 2 { ServeScan.fill(&frames, fps: fps, aspect: aspect) }
         arms = ServeScan.armsUp(frames, fps: fps, aspect: Double(W / max(H, 1)))
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
         move = ServeScan.bodyMove(frames, aspect: Double(W / max(H, 1)))
@@ -233,6 +240,32 @@ final class ServeScan {
             }) }
         }
         return best
+    }
+
+    /// 見ていない奇数番目のコマを、前後のコマの真ん中で埋める。どちらかに骨格が無ければ空のまま
+    static func fill(_ F: inout [Frame?], fps: Double, aspect: Double) {
+        guard F.count > 2 else { return }
+        for i in stride(from: 1, to: F.count - 1, by: 2) {
+            guard F[i] == nil, let a = F[i - 1], let b = F[i + 1], a.joints.count == 34, b.joints.count == 34 else { continue }
+            var j = [Double](repeating: -1, count: 34)
+            for k in 0..<17 where a.joints[2 * k + 1] > -0.99 && b.joints[2 * k + 1] > -0.99 && a.joints[2 * k] > -0.99 && b.joints[2 * k] > -0.99 {
+                j[2 * k] = (a.joints[2 * k] + b.joints[2 * k]) / 2
+                j[2 * k + 1] = (a.joints[2 * k + 1] + b.joints[2 * k + 1]) / 2
+            }
+            func at(_ n: VNHumanBodyPoseObservation.JointName) -> (Double, Double)? {
+                guard let k = skeleton.firstIndex(of: n), j[2 * k + 1] > -0.99 else { return nil }
+                return (j[2 * k] / aspect, j[2 * k + 1])
+            }
+            let h = (a.h + b.h) / 2
+            let heads = [VNHumanBodyPoseObservation.JointName.nose, .leftEye, .rightEye, .leftEar, .rightEar].compactMap { at($0)?.1 }
+            let hands: [(Double, Double)?] = [at(.leftWrist), at(.rightWrist)], feet = [at(.leftAnkle), at(.rightAnkle)].compactMap { $0 }
+            var up = false
+            if let head = heads.min(), let w = hands.compactMap({ $0?.1 }).min() { up = head - w > 0.05 * h }
+            let n = Double(feet.count)
+            F[i] = Frame(t: (a.t + b.t) / 2, h: h, footX: feet.isEmpty ? .nan : feet.map { $0.0 }.reduce(0, +) / n, footY: feet.isEmpty ? .nan : feet.map { $0.1 }.reduce(0, +) / n,
+                         up: up, wrists: hands, midX: (a.midX + b.midX) / 2, bottom: (a.bottom + b.bottom) / 2,
+                         shape: bodyShape({ at($0)?.0 }, { at($0)?.1 }, height: h, aspect: aspect), joints: j)
+        }
     }
 
     static let skeleton: [VNHumanBodyPoseObservation.JointName] = [.nose, .leftEye, .rightEye, .leftEar, .rightEar, .leftShoulder, .rightShoulder, .leftElbow, .rightElbow,
