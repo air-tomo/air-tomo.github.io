@@ -442,6 +442,13 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       check('net: without a court the court clues are unknown and the scores are still finite', D.canNet(nc, body, null, N) && Y.every((x) => x.length === 38 && [12, 13, 23, 24, 25, 26].every((i) => x[i] === null)) && Q.every((p) => p.length === 2 * n && p.every(isFinite)), '');
       check('net: works when almost no ball is seen', D.canNet(nb, body, m2, N) && Z.every((p) => p.every(isFinite)) && Math.abs(Z[0][50] - P[0][50]) > 1e-6, '');
     }
+    { // 手前の選手の骨格の動きも使うモデル（cut/pose_net.js）
+      const E = require('../cut/pose_net.js'), J = Array.from({ length: 8 * n }, (_, i) => (i % 80 < 8 ? [] : Array.from({ length: 34 }, (_, k) => (k % 2 ? 0.6 + 0.02 * (k >> 1) : 0.9 + 0.01 * Math.sin(i * (live(i / 8) ? 1.5 : 0.1) + k)))));
+      const z = D.poseScores(J, E), Q = D.netScores(Object.assign({}, src, { joints: J }), body, prep, m2, N, E), R = D.netScores(src, body, prep, m2, N, E), T = D.netScores(Object.assign({}, src, { joints: J.slice(0, 800) }), body, prep, m2, N, E);
+      check('pose: one finite score every half second', z.length === 2 * n && z.every(isFinite) && D.poseScores([], E).length === 0, z.length + '');
+      check('pose: the joints change the scores, and without joints nothing changes', Q.every((p) => p.length === 2 * n && p.every(isFinite)) && Math.abs(Q[0][50] - P[0][50]) > 1e-6 && R[0].every((v, i) => v === P[0][i]), '');
+      check('pose: works when the joints end before the video', T.every((p) => p.length === 2 * n && p.every(isFinite)), '');
+    }
     const p = new Float64Array(2 * n).fill(-5), z = new Float64Array(2 * n).fill(-6); for (let i = 40; i < 56; i++) p[i] = 4; for (let i = 120; i < 130; i++) p[i] = 3; p[300] = -1.2;
     const S = D.netSpans([p, z, z], n);
     check('net: scores become clips with a little room', S.length === 2 && Math.abs(S[0].start - 19.5) < 0.6 && Math.abs(S[0].end - 28.75) < 0.6, JSON.stringify(S));

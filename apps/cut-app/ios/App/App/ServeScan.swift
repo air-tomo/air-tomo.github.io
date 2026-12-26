@@ -262,6 +262,7 @@ final class ServeScan {
             var up = false
             if let head = heads.min(), let w = hands.compactMap({ $0?.1 }).min() { up = head - w > 0.05 * h }
             let n = Double(feet.count)
+            j = j.map { ($0 * 10000).rounded() / 10000 }
             F[i] = Frame(t: (a.t + b.t) / 2, h: h, footX: feet.isEmpty ? .nan : feet.map { $0.0 }.reduce(0, +) / n, footY: feet.isEmpty ? .nan : feet.map { $0.1 }.reduce(0, +) / n,
                          up: up, wrists: hands, midX: (a.midX + b.midX) / 2, bottom: (a.bottom + b.bottom) / 2,
                          shape: bodyShape({ at($0)?.0 }, { at($0)?.1 }, height: h, aspect: aspect), joints: j)
