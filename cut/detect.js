@@ -2385,18 +2385,116 @@
   function canNet(src, body, motion, N) {
     return !!(N && src && src.extra && src.move && src.spots && src.wsp && body && body.length && src.dur >= RALLY_MIN && (!src.court || (motion && motion.far && motion.steps.length)));
   }
-  function netScores(src, body, prep, motion, N) {
-    const X = netInputs(src, body, prep, src.court ? motion : null), T = X.length, D = X[0].length, x = new Float32Array(N.inputs * T);
+  /* E は骨格の点も使うモデル（cut/pose_net.js）。骨格（src.joints）が分かるときだけ N と平均する。
+     調整用で、正しく切れた数といらない秒をそろえて比べると、丸ごとの見逃しと余計な区間が減った（docs/tennis-plan.md） */
+  function netScores(src, body, prep, motion, N, E) {
+    const X = netInputs(src, body, prep, src.court ? motion : null), T = X.length, D = X[0].length;
     if (netBlind(src)) X.forEach(function (r) { for (let i = 4; i < 11; i++) r[i] = null; });
     const h = src.court ? src.height : 0, kind = !(h > 0) ? 0 : h < 1.5 ? 1 : h < 2.7 ? 2 : 3;
+    const run = function (N, miss, D) {
+      const x = new Float32Array(N.inputs * T), out = [0, 1, 2].map(function () { return new Float64Array(T); }), nets = netTensors(N);
+      X.forEach(function (r, t) {
+        for (let i = 0; i < D; i++) { const v = r[i]; if (v !== null && v === v) x[i * T + t] = Math.max(-4, Math.min(4, (v - N.mu[i]) / N.sd[i])); }
+        miss.forEach(function (i, k) { if (r[i] === null || r[i] !== r[i]) x[(D + k) * T + t] = 1; });
+        x[(D + miss.length + kind) * T + t] = 1;
+      });
+      nets.forEach(function (net) { netRun(net, N.ch, x, N.inputs, T).forEach(function (o, c) { for (let t = 0; t < T; t++) out[c][t] += o[t] / nets.length; }); });
+      return out;
+    };
+    const out = run(N, NET_MISS, D);
+    if (!E || !src.joints || !src.joints.length) return out;
+    const z = poseScores(src.joints, E), n = z.length;   // その 0.5 秒の点と、前後 1 秒の平均
     X.forEach(function (r, t) {
-      r.forEach(function (v, i) { if (v !== null && v === v) x[i * T + t] = Math.max(-4, Math.min(4, (v - N.mu[i]) / N.sd[i])); });
-      NET_MISS.forEach(function (i, k) { if (r[i] === null || r[i] !== r[i]) x[(D + k) * T + t] = 1; });
-      x[(D + NET_MISS.length + kind) * T + t] = 1;
+      let v = NaN, m = NaN;
+      if (t < n) { v = z[t]; m = 0; for (let k = -2; k <= 2; k++) m += z[Math.max(0, Math.min(n - 1, t + k))] / 5; }
+      r.push(v, m);
     });
-    const out = [0, 1, 2].map(function () { return new Float64Array(T); }), nets = netTensors(N);
-    nets.forEach(function (net) { netRun(net, N.ch, x, N.inputs, T).forEach(function (o, c) { for (let t = 0; t < T; t++) out[c][t] += o[t] / nets.length; }); });
+    const two = run(E.rally, NET_MISS.concat([D, D + 1]), D + 2);
+    return out.map(function (o, c) { return o.map(function (v, t) { return (v + two[c][t]) / 2 + (c ? 0 : E.lift); }); });
+  }
+  /* 手前の選手の骨格（毎秒 8 枚、17 点）の動きだけで「プレー中か」を 0.5 秒ごとに当てる小さなモデル（cut/pose_net.js）。
+     joints は 1 コマごとの [x, y, …]（画面の高さに対する割合。見えない点は -1、選手が見えないコマは空） */
+  const POSE_FPS = 8, POSE_PER = 4;
+  function poseInputs(joints) {
+    const T = Math.floor(joints.length / POSE_PER) * POSE_PER, x = new Float32Array(89 * T), clip = function (v, m) { return Math.max(-m, Math.min(m, v)); };
+    let last = null;
+    for (let t = 0; t < T; t++) {
+      const r = joints[t], seen = [];
+      if (r) for (let k = 0; k < 17; k++) if (r[2 * k] > -0.99 && r[2 * k + 1] > -0.99) seen.push(k);
+      if (seen.length < 4) { last = null; continue; }
+      const xs = seen.map(function (k) { return r[2 * k]; }), ys = seen.map(function (k) { return r[2 * k + 1]; });
+      const l = Math.min.apply(null, xs), g = Math.max.apply(null, xs), u = Math.min.apply(null, ys), b = Math.max.apply(null, ys);
+      const h = Math.max(8 / 540, b - u), cx = (l + g) / 2, cy = (u + b) / 2, H = Math.max(h, 0.02), now = { p: new Float64Array(34), on: new Uint8Array(34), x: cx / H, y: b / H };
+      seen.forEach(function (k) { now.p[k] = clip((r[2 * k] - cx) / h, 1); now.p[17 + k] = clip((r[2 * k + 1] - cy) / h, 1); now.on[k] = now.on[17 + k] = 1; });
+      for (let i = 0; i < 34; i++) {
+        x[i * T + t] = 2 * now.p[i];
+        if (i < 17) x[(34 + i) * T + t] = now.on[i];
+        if (last && last.on[i] && now.on[i]) x[(51 + i) * T + t] = clip((now.p[i] - last.p[i]) * 4, 2);
+      }
+      if (last) { x[85 * T + t] = clip((now.x - last.x) * 4, 2); x[86 * T + t] = clip((now.y - last.y) * 4, 2); }
+      x[87 * T + t] = 1; x[88 * T + t] = 3 * h;
+      last = now;
+    }
+    return { x: x, T: T };
+  }
+  function poseTensors(N) {
+    if (N.nets) return N.nets;
+    let k = 0;
+    const C = N.ch, code = N.code;
+    return N.nets = N.range.map(function (R) {
+      let j = 0;
+      const t = function (n) { const r = R[j++], o = new Float32Array(n); for (let i = 0; i < n; i++) { const c = code.charCodeAt(k++) - 35; o[i] = r[0] + (c > 56 ? c - 1 : c) / 89 * r[1]; } return o; };
+      const block = function (d) { return { d: d, w: t(2 * C * C * 3), b: t(2 * C), nw: t(C), nb: t(C) }; };
+      const net = { iw: t(C * 89 * 3), ib: t(C) };
+      net.fast = N.fast.map(block); net.pw = t(C * C * POSE_PER); net.pb = t(C); net.slow = N.slow.map(block); net.ow = t(C); net.ob = t(1);
+      return net;
+    });
+  }
+  function poseRun(net, C, x, T) {
+    // 幅 3 の畳み込み（m 本 → n 本）
+    const conv = function (w, b, a, n, m, d, T) {
+      const o = new Float32Array(n * T);
+      for (let c = 0; c < n; c++) {
+        const at = c * T;
+        for (let t = 0; t < T; t++) o[at + t] = b[c];
+        for (let j = 0; j < m; j++) for (let k = 0; k < 3; k++) {
+          const v = w[(c * m + j) * 3 + k], sh = (k - 1) * d, p = j * T + sh;
+          for (let t = Math.max(0, -sh), e = Math.min(T, T - sh); t < e; t++) o[at + t] += v * a[p + t];
+        }
+      }
+      return o;
+    };
+    const block = function (B, h, T) {
+      const g = new Float32Array(C * T), G = C / 4;
+      for (let q = 0; q < 4; q++) {
+        let m = 0, v = 0;
+        for (let i = q * G * T; i < (q + 1) * G * T; i++) m += h[i];
+        m /= G * T;
+        for (let i = q * G * T; i < (q + 1) * G * T; i++) v += (h[i] - m) * (h[i] - m);
+        const s = 1 / Math.sqrt(v / (G * T) + 1e-5);
+        for (let c = q * G; c < (q + 1) * G; c++) for (let t = 0; t < T; t++) g[c * T + t] = (h[c * T + t] - m) * s * B.nw[c] + B.nb[c];
+      }
+      const o = conv(B.w, B.b, g, 2 * C, C, B.d, T);
+      for (let i = 0; i < C * T; i++) h[i] += Math.tanh(o[i]) / (1 + Math.exp(-o[C * T + i]));
+      return h;
+    };
+    let h = conv(net.iw, net.ib, x, C, 89, 1, T);
+    net.fast.forEach(function (B) { h = block(B, h, T); });
+    const n = T / POSE_PER, z = new Float32Array(C * n), out = new Float64Array(n).fill(net.ob[0]);
+    for (let c = 0; c < C; c++) for (let t = 0; t < n; t++) {
+      let v = net.pb[c];
+      for (let j = 0; j < C; j++) for (let k = 0; k < POSE_PER; k++) v += net.pw[(c * C + j) * POSE_PER + k] * h[j * T + t * POSE_PER + k];
+      z[c * n + t] = Math.max(0, v);
+    }
+    let y = z;
+    net.slow.forEach(function (B) { y = block(B, y, n); });
+    for (let c = 0; c < C; c++) for (let t = 0; t < n; t++) out[t] += net.ow[c] * Math.max(0, y[c * n + t]);
     return out;
+  }
+  function poseScores(joints, N) {
+    const q = poseInputs(joints), nets = poseTensors(N), o = new Float64Array(q.T / POSE_PER);
+    if (q.T) nets.forEach(function (net) { poseRun(net, N.ch, q.x, q.T).forEach(function (v, i) { o[i] += v / nets.length; }); });
+    return o;
   }
   // 点から区間を作る。区間の切り替えには手間賃（turn）をかけ、始まり・終わりらしい所だけ安くする
   const NET = { turn: 3.5, bias: 2.25, pre: 0.5, post: 0.75, head: -1.5, tail: -1.5, peak: -0.5, end: 0.5, start: 0.5, save: -1.5, sure: 3.5, wide: [0.25, 0.5] };
@@ -2540,7 +2638,7 @@
     deadClips: deadClips, absentClips: absentClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    netInputs: netInputs, canNet: canNet, netScores: netScores, netSpans: netSpans, netMerge: netMerge, netHidden: netHidden, netFaults: netFaults, netStarts: netStarts, walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, overInputs: overInputs, overEnds: overEnds, beginInputs: beginInputs, beginStarts: beginStarts, moreInputs: moreInputs, moreEnds: moreEnds, trimClips: trimClips, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    netInputs: netInputs, poseInputs: poseInputs, poseScores: poseScores, canNet: canNet, netScores: netScores, netSpans: netSpans, netMerge: netMerge, netHidden: netHidden, netFaults: netFaults, netStarts: netStarts, walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, overInputs: overInputs, overEnds: overEnds, beginInputs: beginInputs, beginStarts: beginStarts, moreInputs: moreInputs, moreEnds: moreEnds, trimClips: trimClips, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

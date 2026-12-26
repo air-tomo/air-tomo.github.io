@@ -7,9 +7,10 @@ guard args.count >= 2 else { print("usage: serves <video>"); exit(1) }
 let t0 = Date()
 let s = ServeScan()
 if args.count > 3 && args[3] == "plain" { s.rescue = false }
+if args.count > 3 && args[3] == "full" { s.every = 1 }   // 体の向きを全部のコマで見る（比べるとき）
 let t = try s.scan(url: URL(fileURLWithPath: args[1]))
 var o: [String: Any] = ["t": t.map { ($0 * 100).rounded() / 100 }, "sec": Date().timeIntervalSince(t0)]
 if args.count > 2 {
-    o["arms"] = s.arms; o["move"] = s.move; o["spots"] = s.spots; o["wrist"] = s.wristSpeed; o["body"] = s.body; o["flights"] = s.flights; o["how"] = s.how
+    o["arms"] = s.arms; o["move"] = s.move; o["spots"] = s.spots; o["wrist"] = s.wristSpeed; o["body"] = s.body; o["flights"] = s.flights; o["how"] = s.how; o["joints"] = s.joints
 }
 print(String(data: try JSONSerialization.data(withJSONObject: o), encoding: .utf8)!)

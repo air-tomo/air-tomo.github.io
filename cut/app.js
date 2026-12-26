@@ -340,7 +340,7 @@
       const audioPart = tennisVideo ? 0.5 : 0.95;
       if (tennisVideo) band(0, 0.3);
       state.courtPx = null; state.courtLow = false; state.markCourt = null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
-      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.net = null; state.far = null;
+      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.joints = null; state.extra = null; state.net = null; state.far = null;
       // サーブ探し（iPhone アプリ）は他の解析を待たずに進められるので、最初から裏で走らせておく
       let serveP = 0, serveShown = false;
       const serveJob = tennisVideo ? scanServes(function (r) { serveP = r; if (serveShown) setProgress(r); }) : null;
@@ -548,7 +548,7 @@
   // iPhone アプリ: 手前の選手のサーブと飛んでいる球を探す（ServeScan.swift）。低い位置は打球音の区間を直し（Detect.withServes）、
   // いつもの方法が合っていない動画は、サーブと球の軌跡で区間を作り直す（Detect.byNearServes）
   async function scanServes(onProgress) {
-    state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.net = null; state.far = null;
+    state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.joints = null; state.extra = null; state.net = null; state.far = null;
     const run = state.serveRun = {};
     if (state.mode !== 'tennis' || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
     const sub = await NativeBall.addListener('servesProgress', function (e) { onProgress(e.p, 'サーブを探しています'); });
@@ -558,7 +558,7 @@
       if (state.serveRun !== run) return;   // 待っている間に別の動画の解析が始まった
       state.serves = r.t || [];
       if (state.took) state.took.prof = r.prof || null;
-      state.body = r.body || null; state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null; state.arms = r.arms || null; state.move = r.move || null; state.spots = r.spots ? r.spots.map(function (p) { return p.length === 3 ? p : null; }) : null;
+      state.body = r.body || null; state.joints = r.joints || null; state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null; state.arms = r.arms || null; state.move = r.move || null; state.spots = r.spots ? r.spots.map(function (p) { return p.length === 3 ? p : null; }) : null;
       console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length, fly: (state.fly || []).length }));
     } catch (e) { console.warn('serves', e); }
     finally { sub.remove(); }
@@ -906,8 +906,8 @@
   function netNow(src) {
     const n = nearNow(), k = [n, state.prep, state.motion, state.fly, state.courtPx];
     if (state.body && !(state.net && state.netOf && state.netOf.every(function (x, i) { return x === k[i]; }))) {
-      const h = state.courtPx ? Overlay.cameraHeight(state.courtPx) : null, all = Object.assign({}, src, { height: h, arms: state.arms });
-      state.net = Detect.canNet(all, n.body, state.motion, RallyNet) ? Detect.netScores(all, n.body, state.prep, state.motion, RallyNet) : null;
+      const h = state.courtPx ? Overlay.cameraHeight(state.courtPx) : null, all = Object.assign({}, src, { height: h, arms: state.arms, joints: state.joints });
+      state.net = Detect.canNet(all, n.body, state.motion, RallyNet) ? Detect.netScores(all, n.body, state.prep, state.motion, RallyNet, typeof PoseNet !== 'undefined' ? PoseNet : null) : null;
       state.netOf = k;
     }
     return state.net;
@@ -1338,7 +1338,7 @@
       state.emptyCache = rec.emptyCache || {};
       state.cutKind = 'points'; state.mainOut = null;
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow; state.markCourt = rec.markCourt || null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
-      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.extra = rec.extra || null; state.net = rec.net || null; state.netOf = null;
+      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.joints = null; state.extra = rec.extra || null; state.net = rec.net || null; state.netOf = null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);
