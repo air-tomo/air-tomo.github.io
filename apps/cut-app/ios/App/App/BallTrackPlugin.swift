@@ -21,6 +21,8 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
     private var renderer: OverlayRenderer?
     private let queue = DispatchQueue(label: "balltrack", qos: .userInitiated)
+    /// サーブ探しは、球の追跡と同時に走らせる
+    private let serveQueue = DispatchQueue(label: "servescan", qos: .userInitiated)
     private var tracker: BallTracker?
     private var current: BallTracker?
 
@@ -77,18 +79,18 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// 低い位置から撮った動画で、手前の選手のサーブの時刻を探す（ServeScan.swift）。
-    ///   BallTrack.serves({ path }) → { t: [秒...], w: 手首の速さ, fly: ボールの軌跡 }。進み具合は 'progress' イベント（{ p: 0〜1 }）
+    ///   BallTrack.serves({ path }) → { t: [秒...], w: 手首の速さ, fly: ボールの軌跡 }。進み具合は 'servesProgress' イベント（{ p: 0〜1 }）
     @objc func serves(_ call: CAPPluginCall) {
         guard let path = call.getString("path") else { call.reject("path がありません"); return }
         let url = path.hasPrefix("file:") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
-        queue.async {
+        serveQueue.async {
             let s = ServeScan()
             self.serveScan = s
             var lastSent = -1
             do {
                 let t = try s.scan(url: url) { p in
                     let pct = Int(p * 100)
-                    if pct != lastSent { lastSent = pct; self.notifyListeners("progress", data: ["p": p]) }
+                    if pct != lastSent { lastSent = pct; self.notifyListeners("servesProgress", data: ["p": p]) }
                 }
                 self.serveScan = nil
                 if s.cancelled { call.reject("cancelled", "CANCELLED"); return }
@@ -111,7 +113,7 @@ public class BallTrackPlugin: CAPPlugin, CAPBridgedPlugin {
         let windows = rows("windows"), court = rows("court")
         guard court.count == 4, court.allSatisfy({ $0.count == 2 }) else { call.reject("court がありません"); return }
         let url = path.hasPrefix("file:") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
-        queue.async {
+        serveQueue.async {
             let s = FarServeScan()
             s.maxSec = call.getDouble("maxSec") ?? .infinity
             self.farScan = s

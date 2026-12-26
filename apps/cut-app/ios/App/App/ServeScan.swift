@@ -60,26 +60,54 @@ final class ServeScan {
         let useFly = orient == .up || orient == .down
         var fly: OpaquePointer? = nil
         var flyNext = 0.0
-        defer { fly_free(fly) }
+        let aspect = Double(W / max(H, 1))
+        // 「動画を読む」「球を探す」「体の向きを見る」を同時に進める。中身と順番は 1 コマずつ順にやるのと同じなので、結果は変わらない。
+        // 画面全体の体の向きは前のコマに左右されないので数コマ同時に、直前の選手を使う探し直しは seq で時刻の順に行う
+        let flyQ = DispatchQueue(label: "serve.fly", qos: .userInitiated), seq = DispatchQueue(label: "serve.seq", qos: .userInitiated)
+        let poseQ = DispatchQueue(label: "serve.pose", qos: .userInitiated, attributes: .concurrent)
+        let flyRoom = DispatchSemaphore(value: 8), poseRoom = DispatchSemaphore(value: 4)   // ためておくコマの上限（メモリを使いすぎない）
+        final class First { var f: Frame? = nil; let ready = DispatchSemaphore(value: 0) }
+        func drain() { flyQ.sync {}; seq.sync {} }
+        defer { drain(); fly_free(fly) }
         while let sb = out.copyNextSampleBuffer() {
             if cancelled { reader.cancelReading(); return [] }
             let t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb))
             if useFly && t + 0.004 >= flyNext, let pb = CMSampleBufferGetImageBuffer(sb) {
                 flyNext = max(flyNext + 1.0 / 30, t)
-                CVPixelBufferLockBaseAddress(pb, .readOnly)
-                if fly == nil { fly = fly_new(Int32(CVPixelBufferGetWidthOfPlane(pb, 0)), Int32(CVPixelBufferGetHeightOfPlane(pb, 0))) }
-                if let y = CVPixelBufferGetBaseAddressOfPlane(pb, 0) {
-                    fly_push(fly, y.assumingMemoryBound(to: UInt8.self), Int32(CVPixelBufferGetBytesPerRowOfPlane(pb, 0)), t)
+                flyRoom.wait()
+                flyQ.async {
+                    CVPixelBufferLockBaseAddress(pb, .readOnly)
+                    if fly == nil { fly = fly_new(Int32(CVPixelBufferGetWidthOfPlane(pb, 0)), Int32(CVPixelBufferGetHeightOfPlane(pb, 0))) }
+                    if let y = CVPixelBufferGetBaseAddressOfPlane(pb, 0) {
+                        fly_push(fly, y.assumingMemoryBound(to: UInt8.self), Int32(CVPixelBufferGetBytesPerRowOfPlane(pb, 0)), t)
+                    }
+                    CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+                    flyRoom.signal()
                 }
-                CVPixelBufferUnlockBaseAddress(pb, .readOnly)
             }
             if t + 1e-6 < next { continue }
             next += 1 / fps
-            while next <= t { frames.append(nil); how.append(0); next += 1 / fps }
-            guard let pb = CMSampleBufferGetImageBuffer(sb) else { frames.append(nil); how.append(0); continue }
-            frames.append(autoreleasepool { find(pb, orient: orient, t: t, aspect: Double(W / max(H, 1)), last: frames.suffix(12).reversed().compactMap { $0 }.first) })
-            if dur > 0 && frames.count % 40 == 0 { progress?(min(1, t / dur)) }
+            var skipped = 0
+            while next <= t { skipped += 1; next += 1 / fps }
+            guard let pb = CMSampleBufferGetImageBuffer(sb) else { skipped += 1; seq.async { for _ in 0..<skipped { frames.append(nil); self.how.append(0) } }; continue }
+            poseRoom.wait()
+            let first = First()
+            poseQ.async {
+                autoreleasepool { first.f = self.cancelled ? nil : ServeScan.nearPlayer(VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:]), in: CGRect(x: 0, y: 0, width: 1, height: 1), t: t, aspect: aspect, near: nil) }
+                first.ready.signal()
+            }
+            seq.async {
+                first.ready.wait()
+                for _ in 0..<skipped { frames.append(nil); self.how.append(0) }
+                if !self.cancelled {
+                    frames.append(autoreleasepool { self.find(pb, first: first.f, orient: orient, t: t, aspect: aspect, last: frames.suffix(12).reversed().compactMap { $0 }.first) })
+                    if dur > 0 && frames.count % 40 == 0 { progress?(min(1, t / dur)) }
+                }
+                poseRoom.signal()
+            }
         }
+        drain()
+        if cancelled { return [] }
         if let f = fly { flights = ServeScan.collect(f, flip: orient == .down) }
         arms = ServeScan.armsUp(frames, fps: fps, aspect: Double(W / max(H, 1)))
         wristSpeed = ServeScan.wristSpeed(frames, aspect: Double(W / max(H, 1)))
@@ -108,9 +136,7 @@ final class ServeScan {
 
     /// 手前の選手を探す。画面全体で見て、いなければ（または直前の選手から急に離れた小さい人しかいなければ）拡大して探し直す。
     /// 公開の試合 4 本で、手前の選手が見えるコマは 58〜84% → 86〜99%（パソコンの姿勢推定では 94〜100%。金網ごしの 1 本は 17% → 37%、パソコン 48%）
-    private func find(_ pb: CVPixelBuffer, orient: CGImagePropertyOrientation, t: Double, aspect: Double, last: Frame?) -> Frame? {
-        let all = CGRect(x: 0, y: 0, width: 1, height: 1)
-        let f = ServeScan.nearPlayer(VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:]), in: all, t: t, aspect: aspect, near: nil)
+    private func find(_ pb: CVPixelBuffer, first f: Frame?, orient: CGImagePropertyOrientation, t: Double, aspect: Double, last: Frame?) -> Frame? {
         // l は直前（1.5 秒以内）の選手。f がそこから体 1 つ半より離れていて、しかも小さければ別の人とみる
         let l = last.flatMap { t - $0.t <= 1.5 ? $0 : nil }
         func gone(_ f: Frame, _ l: Frame) -> Bool { return abs(f.midX - l.midX) * aspect > 1.5 * l.h && f.h < 0.75 * l.h }

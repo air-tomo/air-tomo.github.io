@@ -337,14 +337,17 @@
       const tennisVideo = state.mode === 'tennis' && window.Play;
       const audioPart = tennisVideo ? 0.5 : 0.95;
       if (tennisVideo) band(0, 0.3);
+      state.courtPx = null; state.courtLow = false; state.markCourt = null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
+      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.net = null; state.far = null;
+      // サーブ探し（iPhone アプリ）は他の解析を待たずに進められるので、最初から裏で走らせておく
+      let serveP = 0, serveShown = false;
+      const serveJob = tennisVideo ? scanServes(function (r) { serveP = r; if (serveShown) setProgress(r); }) : null;
       const acc = await extractAudio(function (r) { setProgress(tennisVideo ? r : r * audioPart, '打球音を探しています'); });
       if (!tennisVideo) setProgress(audioPart + 0.01, '検出しています');
       await new Promise(function (r) { setTimeout(r, 0); });
       state.env = Detect.envelope(acc);
       state.prep = Detect.prepare(state.env);
       state.emptyCache = {};
-      state.courtPx = null; state.courtLow = false; state.markCourt = null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
-      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.net = null; state.far = null;
       if (tennisVideo) {
         band(0.3, 0.6);
         await analyzeVideo(function (r) { setProgress(r); }, null);
@@ -353,7 +356,12 @@
         if (!await rescoreByBall(function (r) { setProgress(r); }) && !state.cancelled) await refineEndsByBall(function (r) { setProgress(r); });
         if (state.cancelled) throw new Error('cancelled');
         band(0.85, 0.95);
-        await scanServes(function (r) { setProgress(r); });
+        serveShown = true; setProgress(serveP);
+        await serveJob;
+        if (state.cancelled) throw new Error('cancelled');
+        if (state.serves === null) await scanServes(function (r) { setProgress(r); });   // 同時に走らせて失敗した端末では、単独でもう一度
+        if (state.cancelled) throw new Error('cancelled');
+        await scanFar();
         if (state.cancelled) throw new Error('cancelled');
         setProgress(1);
       }
@@ -383,6 +391,7 @@
       show('stepReview');
     } catch (e) {
       progBand = null;
+      if (useNativeBall() && NativeBall.cancel) NativeBall.cancel().catch(function () { /* 動いていなければ何もしない */ });   // 裏のサーブ探しも止める
       if (state.cancelled) { releaseWake(); show('stepSelect'); return; }
       console.error(e);
       showError(e.message || String(e));
@@ -525,22 +534,23 @@
   // いつもの方法が合っていない動画は、サーブと球の軌跡で区間を作り直す（Detect.byNearServes）
   async function scanServes(onProgress) {
     state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.extra = null; state.net = null; state.far = null;
+    const run = state.serveRun = {};
     if (state.mode !== 'tennis' || !useNativeBall() || !state.file.nativePath || !NativeBall.serves) return;
-    const sub = await NativeBall.addListener('progress', function (e) { onProgress(e.p, 'サーブを探しています'); });
+    const sub = await NativeBall.addListener('servesProgress', function (e) { onProgress(e.p, 'サーブを探しています'); });
     try {
       const t0 = Date.now();
       const r = await NativeBall.serves({ path: state.file.nativePath });
+      if (state.serveRun !== run) return;   // 待っている間に別の動画の解析が始まった
       state.serves = r.t || [];
       state.body = r.body || null; state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null; state.arms = r.arms || null; state.move = r.move || null; state.spots = r.spots ? r.spots.map(function (p) { return p.length === 3 ? p : null; }) : null;
       console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length, fly: (state.fly || []).length }));
-      await scanFar();
     } catch (e) { console.warn('serves', e); }
     finally { sub.remove(); }
   }
   // 低い位置: 奥の選手のサーブを、元の画質の奥のコート付近だけを見て探す（FarServeScan.swift）。手前のサーブで始まらない区間の頭だけを見る。
   // 失敗しても今までの区間のまま
   async function scanFar() {
-    if (!lowCam() || !state.courtPx || !state.prep || !NativeBall.farServes) return;
+    if (!lowCam() || !state.courtPx || !state.prep || !useNativeBall() || !NativeBall.farServes) return;
     try {
       const t0 = Date.now(), court = state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; });
       const windows = Detect.farWindows(lowClips(state.settings.tennis).clips, state.arms);
@@ -565,6 +575,7 @@
     if (!await rescoreByBall(function (r) { setProgress(r); })) await refineEndsByBall(function (r) { setProgress(r); });
     band(0.8, 1);
     await scanServes(function (r) { setProgress(r); });
+    await scanFar();
     progBand = null;
     releaseWake();
     show('stepReview');

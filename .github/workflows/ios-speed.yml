@@ -1,0 +1,43 @@
+# ServeScan.swift の前の版と今の版を GitHub の Mac で同じ動画にかけ、結果が同じか・何秒かかるかを比べる。手動実行のみ。動画は残さない。
+name: ios-speed
+on:
+  workflow_dispatch:
+    inputs:
+      base: { description: '比べる相手のコミット', required: true }
+      url: { description: '動画の URL', required: true }
+      t0: { description: '開始秒', default: '600' }
+      len: { description: '長さ（秒）', default: '180' }
+permissions:
+  contents: read
+jobs:
+  speed:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Build
+        env: { BASE: '${{ inputs.base }}' }
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)/Contents/Developer"
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" install -q imageio-ffmpeg
+          ln -s "$("$RUNNER_TEMP/v/bin/python" -c 'import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())')" "$RUNNER_TEMP/ffmpeg"
+          A=apps/cut-app/ios/App/App; echo '#include "FlyScan.h"' > "$RUNNER_TEMP/b.h"; sysctl -n hw.ncpu
+          clang -O2 -c $A/FlyScan.c -o "$RUNNER_TEMP/fly.o" -I $A
+          git show "$BASE:$A/ServeScan.swift" > "$RUNNER_TEMP/ServeScan.swift"
+          for k in old new; do
+            f=$A/ServeScan.swift; [ $k = old ] && f="$RUNNER_TEMP/ServeScan.swift"
+            swiftc -O -import-objc-header "$RUNNER_TEMP/b.h" -Xcc -I$A "$f" tests/native/serves/main.swift "$RUNNER_TEMP/fly.o" -o "$RUNNER_TEMP/$k"
+          done
+      - name: Compare
+        env: { U: '${{ inputs.url }}', T: '${{ inputs.t0 }}', L: '${{ inputs.len }}' }
+        run: |
+          "$RUNNER_TEMP/ffmpeg" -nostdin -v error -y -ss "$T" -t "$L" -i "$U" -an -vf fps=30 -c:v libx264 -preset veryfast -crf 10 -pix_fmt yuv420p "$RUNNER_TEMP/w.mp4"
+          for k in old new old2 new2; do "$RUNNER_TEMP/${k%2}" "$RUNNER_TEMP/w.mp4" all > $k.json; done
+          python3 - <<'PY'
+          import json
+          D={k:json.load(open(k+'.json')) for k in ('old','new','old2','new2')}
+          for k,d in D.items(): print(k,'%.1f 秒'%d['sec'])
+          for a,b in (('old','new'),('old','old2'),('new','new2')):
+              print(a,'と',b,{k:'同じ' if D[a][k]==D[b][k] else '違う %d/%d'%(sum(x!=y for x,y in zip(D[a][k],D[b][k])),len(D[a][k])) for k in D[a] if k!='sec'})
+          PY
