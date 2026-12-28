@@ -447,6 +447,12 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       const z = D.poseScores(J, E), Q = D.netScores(Object.assign({}, src, { joints: J }), body, prep, m2, N, E), R = D.netScores(src, body, prep, m2, N, E), T = D.netScores(Object.assign({}, src, { joints: J.slice(0, 800) }), body, prep, m2, N, E);
       check('pose: one finite score every half second', z.length === 2 * n && z.every(isFinite) && D.poseScores([], E).length === 0, z.length + '');
       check('pose: the joints change the scores, and without joints nothing changes', Q.every((p) => p.length === 2 * n && p.every(isFinite)) && Math.abs(Q[0][50] - P[0][50]) > 1e-6 && R[0].every((v, i) => v === P[0][i]), '');
+      { // ダブルスを選んだときだけ、ダブルス用の重みに切り替わる
+        const W = require('../cut/doubles_net.js'), one = D.netFor(false, N, E, W), two = D.netFor(true, N, E, W), js = Object.assign({}, src, { joints: J });
+        const A = D.netScores(js, body, prep, m2, two[0], two[1]), B = D.netScores(src, body, prep, m2, two[0], two[1]), C = D.netScores(js, body, prep, m2, one[0], one[1]);
+        check('doubles: its own weights only when doubles is chosen', one[0] === N && one[1] === E && D.netFor(true, N, E, null)[0] === N && D.netFor(true, N, null, W)[1] === null &&
+          [A, B].every((q) => q.every((p) => p.length === 2 * n && p.every(isFinite))) && Math.abs(A[0][50] - Q[0][50]) > 1e-6 && Math.abs(B[0][50] - P[0][50]) > 1e-6 && C[0].every((v, i) => v === Q[0][i]), '');
+      }
       check('pose: works when the joints end before the video', T.every((p) => p.length === 2 * n && p.every(isFinite)), '');
     }
     const p = new Float64Array(2 * n).fill(-5), z = new Float64Array(2 * n).fill(-6); for (let i = 40; i < 56; i++) p[i] = 4; for (let i = 120; i < 130; i++) p[i] = 3; p[300] = -1.2;

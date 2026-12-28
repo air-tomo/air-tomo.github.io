@@ -920,10 +920,11 @@
 
   // 前後の流れを丸ごと見るモデル（cut/rally_net.js）の点。計算に数秒かかるので使い回す。記録から開いた試合は、残してある点を使う
   function netNow(src) {
-    const n = nearNow(), k = [n, state.prep, state.motion, state.fly, state.courtPx];
+    const pair = !!state.settings.tennis.doubles, n = nearNow(), k = [n, state.prep, state.motion, state.fly, state.courtPx, pair];
     if (state.body && !(state.net && state.netOf && state.netOf.every(function (x, i) { return x === k[i]; }))) {
       const h = state.courtPx ? Overlay.cameraHeight(state.courtPx) : null, all = Object.assign({}, src, { height: h, arms: state.arms, joints: state.joints });
-      state.net = Detect.canNet(all, n.body, state.motion, RallyNet) ? Detect.netScores(all, n.body, state.prep, state.motion, RallyNet, typeof PoseNet !== 'undefined' ? PoseNet : null) : null;
+      state.net = Detect.canNet(all, n.body, state.motion, RallyNet) ? Detect.netScores.apply(null, [all, n.body, state.prep, state.motion].concat(
+        Detect.netFor(pair, RallyNet, typeof PoseNet !== 'undefined' ? PoseNet : null, typeof DoublesNet !== 'undefined' ? DoublesNet : null))) : null;
       state.netOf = k;
     }
     return state.net;
