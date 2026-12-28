@@ -146,6 +146,20 @@ async function run(page, pick) {
       'clips ' + nAdd + '・auto ' + fix.auto.length + '・final ' + fix.final.length + '・hits ' + fix.hits.length + '・env ' + fix.env.length);
     await page.close();
 
+    // シングルス / ダブルス: 選んだ方を覚え、設定の欄にも同じものが出る
+    page = await b.newPage({ viewport: { width: 390, height: 844 } });
+    r = await run(page, async (p) => {
+      const before = await p.isVisible('#sidePick');
+      await p.evaluate((size) => window.CutApp.setFile(MP4.urlFile('/_test_match.mp4', size, 'match.mp4', 'video/mp4')), fs.statSync(video).size);
+      const on = () => p.evaluate(() => document.querySelector('input[name="pickSide"]:checked').value);
+      const first = await on();
+      await p.click('#sidePick label:has(input[value="doubles"])');
+      check('singles / doubles choice', !before && first === 'singles' && await on() === 'doubles', first + ' → ' + await on());
+    });
+    const side = await page.evaluate(() => ({ set: document.querySelector('input[name="setSide"]:checked').value, saved: JSON.parse(localStorage.getItem('cut.settings.v2.tennis')).doubles, old: !!document.getElementById('set_doubles') }));
+    check('doubles is remembered', r.review && side.set === 'doubles' && side.saved === true && !side.old && !r.errors.length, JSON.stringify(side));
+    await page.close();
+
     // サーブ集: 選んだ切り出し方で作り、試合の記録には入れない
     page = await b.newPage({ viewport: { width: 390, height: 844 } });
     r = await run(page, async (p) => {

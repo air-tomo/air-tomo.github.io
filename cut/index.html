@@ -141,6 +141,15 @@
   .kind-pick b { display: block; font-size: 17px; font-weight: 800; color: var(--soft); }
   .kind-pick input:checked + span b { color: var(--accent); }
   .kind-pick small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .side-pick { border: 0; padding: 0; margin: 0 0 22px; min-width: 0; }
+  .side-pick legend { font-size: 17px; font-weight: 900; padding: 0; margin-bottom: 10px; }
+  .side-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .side-two label { position: relative; display: block; cursor: pointer; }
+  .side-two input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .side-two span { display: flex; align-items: center; justify-content: center; height: 52px; border: 1px solid var(--line2); border-radius: 12px; font-size: 16px; font-weight: 800; color: var(--soft); }
+  .side-two input:checked + span { border: 2px solid var(--accent); color: var(--accent); }
+  .side-two input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 3px; }
+  .settings .side-two { margin: 18px 0 6px; }
   .pick { padding: 4px 0 18px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
   button.file-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 64px; border: 0; border-radius: 32px; background: var(--accent); color: var(--accent-text); font-size: 1.05rem; font-weight: 900; padding: 10px 20px; cursor: pointer; word-break: break-all; }
   button.file-btn::before { content: "＋"; font-weight: 900; }
@@ -507,6 +516,13 @@
       <label><input type="radio" name="pickKind" value="serves"><span><b>サーブ集</b><small>サーブだけを 1 本ずつ集める</small></span></label>
       <label><input type="radio" name="pickKind" value="strokes"><span><b>ストローク集</b><small>手前の人が打った球を 1 打ずつ集める</small></span></label>
     </fieldset>
+    <fieldset class="side-pick tennis-only" id="sidePick" hidden>
+      <legend>シングルス？ダブルス？</legend>
+      <div class="side-two">
+        <label><input type="radio" name="pickSide" value="singles" checked><span>シングルス</span></label>
+        <label><input type="radio" name="pickSide" value="doubles"><span>ダブルス</span></label>
+      </div>
+    </fieldset>
     <button type="button" class="primary" id="loadBtn" disabled>ハイライトを作る</button>
   </section>
 
@@ -637,6 +653,10 @@
         <button type="button" class="chip on" data-kind="points">ポイント</button>
         <button type="button" class="chip" data-kind="serves">サーブ集</button>
         <button type="button" class="chip" data-kind="strokes">ストローク集</button>
+      </div>
+      <div class="side-two tennis-only" role="radiogroup" aria-label="シングルスかダブルスか">
+        <label><input type="radio" name="setSide" value="singles" checked><span>シングルス</span></label>
+        <label><input type="radio" name="setSide" value="doubles"><span>ダブルス</span></label>
       </div>
       <p class="hint" id="keyNote" hidden></p>
       <div id="settings"></div>

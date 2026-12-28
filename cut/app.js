@@ -29,7 +29,6 @@
       { key: 'minHits', label: '最少打球数', note: 'これ未満の打球数は物音とみなして除外', type: 'number', min: 1, max: 10, step: 1, unit: '回' },
       { key: 'keepServeOnly', label: 'サーブだけのポイントも残す', note: 'エースなど（大きな打球音のみ）', type: 'checkbox' },
       { key: 'skipServePractice', label: 'サーブ練習を外す', note: '打球 1〜2 回の区間が短い間隔で 5 回以上続いたら外す', type: 'checkbox' },
-      { key: 'doubles', label: 'ダブルス', note: '球の軌道つき動画の IN/OUT をダブルスのラインで判定', type: 'checkbox' },
       { key: 'secondServeGapSec', label: 'セカンドサーブまで', note: 'フォルト後この秒数以内のサーブは同じポイント', type: 'number', min: 0, max: 60, step: 1, unit: '秒' },
     ],
   };
@@ -156,6 +155,22 @@
     r.addEventListener('change', function () { if (r.checked) setPickKind(r.value); });
   });
 
+  // シングルスかダブルスか。選んだ方を覚えておき、試合の記録にも残す（IN/OUT のサイドラインに使う）
+  function setDoubles(on, keep) {
+    const st = state.settings.tennis;
+    st.doubles = !!on;
+    if (!keep) save(SETTINGS_KEY + 'tennis', st);
+    document.querySelectorAll('input[name="pickSide"], input[name="setSide"]').forEach(function (r) { r.checked = (r.value === 'doubles') === st.doubles; });
+  }
+  document.querySelectorAll('input[name="pickSide"], input[name="setSide"]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      if (!r.checked) return;
+      setDoubles(r.value === 'doubles');
+      if (r.name === 'setSide' && state.prep) scheduleRedetect();
+    });
+  });
+  setDoubles(state.settings.tennis.doubles, true);
+
   // 動画を選ぶ: テニスでは最初に撮り方ガイドを出す（「次からは表示しない」まで）。
   // アプリ（apps/cut-app/native.js）は NativePick で写真ライブラリから変換なしで受け取る
   function pickVideo() {
@@ -183,7 +198,7 @@
   // 下の「＋」: 動画を選ぶ画面に移って、そのまま選択を始める
   $('heroStart').addEventListener('click', function () { $('addBtn').click(); });
   $('heroGuide').addEventListener('click', function () { showGuide(false); });
-  $('addBtn').addEventListener('click', function () { state.reopen = null; setPickKind('points'); show('stepSelect'); startPick(); });
+  $('addBtn').addEventListener('click', function () { state.reopen = null; setPickKind('points'); setDoubles((load(SETTINGS_KEY + 'tennis') || {}).doubles, true); show('stepSelect'); startPick(); });
   $('tabHome').addEventListener('click', function () { show('stepHome'); });
   $('tabFriends').addEventListener('click', function () { show('stepFriends'); });
   $('homeRecords').addEventListener('click', function () { show('stepRecords'); });
@@ -210,6 +225,7 @@
     $('fileLabel').classList.toggle('selected', !!f);
     $('loadBtn').disabled = !f;
     $('kindPick').hidden = !f;
+    $('sidePick').hidden = !f;
   }
 
   function formatSize(bytes) {
@@ -1119,7 +1135,7 @@
         off: state.clips.filter(function (c) { return !c.on; }).map(clipKey),
         on: state.clips.filter(function (c) { return c.on; }).map(clipKey),
         file: f ? { name: f.name, size: f.size, url: f.remote ? f.url : null, type: f.type } : null,
-        court: state.courtPx || null, courtLow: !!state.courtLow, markCourt: state.markCourt || null, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null, extra: extraNow(), net: state.net || null,
+        doubles: !!state.settings.tennis.doubles, court: state.courtPx || null, courtLow: !!state.courtLow, markCourt: state.markCourt || null, serves: state.serves || null, far: state.far || null, wsp: state.wsp || null, wspFps: state.wspFps || 8, fly: state.fly || null, arms: state.arms || null, move: state.move || null, spots: state.spots || null, extra: extraNow(), net: state.net || null,
         play: state.play ? Object.assign({}, state.play, { rescore: undefined }) : null, motion: state.motion || null,   // rescore（関数）は IndexedDB に入らない
       });
     };
@@ -1337,6 +1353,7 @@
       state.prep = Detect.prepare(rec.env);
       state.emptyCache = rec.emptyCache || {};
       state.cutKind = 'points'; state.mainOut = null;
+      if (rec.doubles !== undefined) setDoubles(rec.doubles, true);
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow; state.markCourt = rec.markCourt || null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
       state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.joints = null; state.extra = rec.extra || null; state.net = rec.net || null; state.netOf = null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
@@ -2086,7 +2103,7 @@
     return {
       kind: 'tennis-replay-corrections', v: 1, made: new Date().toISOString().slice(0, 10),
       duration: r2(state.prep.duration), low: !!state.courtLow, court: !!state.courtPx, via: state.playVia || '',
-      cut: state.cutKind || 'points',
+      cut: state.cutKind || 'points', doubles: !!state.settings.tennis.doubles,
       auto: state.auto || [],
       final: state.clips.map(function (c) { return [r2(c.start), r2(c.end), c.on ? 1 : 0]; }),
       hits: h.times.map(function (t, i) { return [r2(t), r2(h.strengths[i])]; }),
