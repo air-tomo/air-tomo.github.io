@@ -198,6 +198,13 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const c = O.findBounces(two, court, [], { serve: -9 });
   check('no second bounce on the same side within 0.6 s', c.length === 1, c.length + ' bounce(s)');
 }
+{ // OUT のすぐ後に反対側へ落ちていれば（打ち返された）プレーは続いている。反対側に落ちなければ OUT のまま
+  const hop = (t0, x, y) => { const o = []; for (let i = -7; i <= 7; i++) { const k = i / 7, p = O.apply(court.H, x, y + 2 * k); o.push([t0 + i / 30, p[0], p[1] - 90 * Math.abs(k)]); } return o; };
+  const end = (t) => { const o = []; for (let i = 1; i <= 15; i++) o.push([t + i / 15, null, null]); return o; };
+  const f = (tr) => O.findBounces(tr, court, [], { serve: -9 }).map((b) => b.call).join(' ');
+  const r = [f(hop(1, 4.5, 18).concat(end(4.0))), f(hop(1, 4.5, 18).concat(hop(2.5, 0, 5), end(4.0)))];
+  check('OUT is dropped when the ball comes back', r[0] === 'OUT' && r[1] === 'IN IN', r.join(' / '));
+}
 { // 追跡が見失った落下点を、飛んでいる球の線の谷で補う。反対向きの線・離れた線では足さない
   const line = (t0, t1, x0, x1, y, h0, h1) => { const o = []; for (let i = 0; i <= 4; i++) { const k = i / 4, p = O.apply(court.H, x0 + (x1 - x0) * k, y); o.push(p[0] / 1920, (p[1] - (h0 + (h1 - h0) * k)) / 1080); } return [t0, t1, 0, o]; };
   const tr = []; for (let i = 0; i < 60; i++) tr.push([i / 15, null, null]);

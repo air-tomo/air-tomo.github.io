@@ -100,7 +100,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { fly: 1, chainT: 2.3, serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, up2: 450, du2: 400, link: 60, again: 0.6, drag: 0.2, duDrag: 1400, hitWin: 0, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2, play: 3, rest: 6, lineD: 1 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
+  const BP = { back: 3, backT: 2.2, fly: 1, chainT: 2.3, serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, up2: 450, du2: 400, link: 60, again: 0.6, drag: 0.2, duDrag: 1400, hitWin: 0, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2, play: 3, rest: 6, lineD: 1 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
   /* 隣のコートの球: 途切れずにつながった軌道のうち、どの点を地面に写しても自分のコートの横（ダブルスのサイドライン + 2.5m）より外のもの。
      空中の球は地面に写すとカメラから遠く・外側にずれるので、自分の球なら低いところ（バウンド）のどこかで内側に入る */
   function dropOtherCourts(P, court) {
@@ -287,7 +287,9 @@
     const end = track.length ? track[track.length - 1][0] : 0, hitAt = allHits.slice().sort(function (x, y) { return x - y; });
     const playsOn = function (b) {
       const on = hitAt.filter(function (h) { return h > b.t && h < end; }), left = end - b.t;
-      return left > BP.rest || (left > BP.play && on.length > 1 && on[0] - b.t < 2.5 && on[1] - on[0] < 2.5);
+      // そのあとネットの反対側に球が落ちている（打ち返された）
+      const back = BP.back && left > BP.back && out.some(function (q) { return q.call === 'IN' && q.t - b.t > 0.6 && q.t - b.t < BP.backT && (q.y < NET_Y) !== (b.y < NET_Y); });
+      return left > BP.rest || back || (left > BP.play && on.length > 1 && on[0] - b.t < 2.5 && on[1] - on[0] < 2.5);
     };
     // サーブ: ポイント最初の打球（opts.serve、なければ区間の始め 3 秒以内の最初の打球音）の後の最初のバウンドが
     // どちらのサービスボックスにも入っていなければフォルト（OUT）
