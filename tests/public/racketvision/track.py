@@ -31,7 +31,7 @@ def main():
     def det(f0, f1, f2, x0, y0, w, h, pred=None):
         inp = np.concatenate([f[y0:y0 + h, x0:x0 + w].transpose(2, 0, 1) for f in (f0, f1, f2)], 0)[None].astype(np.float32) / 255
         heat = s.run(None, {'frames': inp})[0].reshape(h, w)
-        thr = 0.5 if heat.dtype == np.float32 and heat.max() <= 1.0 else 128
+        thr = 0.5 if heat.dtype == np.float32 and heat.max() <= 1.0 else int(os.environ.get('THR', '128'))
         B = blob(heat, thr)
         if not B: return None
         B = [(sz, x + x0, y + y0) for sz, x, y in B]

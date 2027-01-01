@@ -12,11 +12,19 @@ on:
         description: '何番目の 5 分を追うか'
         default: '[0, 1, 2, 3]'
 
+      tn:
+        description: '放送映像（TrackNet）の試合（JSON の配列、評価だけ）'
+        default: '[]'
+      models:
+        description: '比べるモデル（new = この枝、old = main）'
+        default: '["new65"]'
+
 permissions:
   contents: read
 
 jobs:
   track:
+    if: inputs.videos != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     strategy:
@@ -25,6 +33,7 @@ jobs:
       matrix:
         v: ${{ fromJSON(inputs.videos) }}
         part: ${{ fromJSON(inputs.parts) }}
+        m: ${{ fromJSON(inputs.models) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,9 +55,49 @@ jobs:
           CORNERS: ${{ toJSON(matrix.v.c) }}
         run: |
           echo "$CORNERS" > c.json
+          [ ${{ matrix.m }} = old ] && { git fetch -q origin main && git show origin/main:cut/bench/model_fp16.onnx > /tmp/old.onnx; export MODEL=/tmp/old.onnx; }
+          case ${{ matrix.m }} in new*) export THR=$(( $(echo ${{ matrix.m }} | tr -d a-z) * 255 / 100 ));; esac
           EVERY=2 LOST=3 python3 tests/public/racketvision/track.py part.mp4 t.json c.json
-          python3 -c "import json;d=json.load(open('t.json'));json.dump({'id':'${{ matrix.v.id }}','t0':$T0,'track':d['track']},open('ball_${{ matrix.v.id }}_${{ matrix.part }}.json','w'))"
+          python3 -c "import json;d=json.load(open('t.json'));json.dump({'id':'${{ matrix.v.id }}','t0':$T0,'track':d['track']},open('ball_${{ matrix.v.id }}_${{ matrix.part }}${{ format('_{0}', matrix.m) }}.json','w'))"
       - uses: actions/upload-artifact@v4
         with:
-          name: ball_${{ matrix.v.id }}_${{ matrix.part }}
-          path: ball_${{ matrix.v.id }}_${{ matrix.part }}.json
+          name: ball_${{ matrix.v.id }}_${{ matrix.part }}${{ format('_{0}', matrix.m) }}
+          path: ball_${{ matrix.v.id }}_${{ matrix.part }}${{ format('_{0}', matrix.m) }}.json
+
+  tn:
+    if: inputs.tn != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        g: ${{ fromJSON(inputs.tn) }}
+        m: ${{ fromJSON(inputs.models) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q onnxruntime numpy scipy
+      - name: Frames
+        run: |
+          curl -sfL https://huggingface.co/datasets/oweng/tracknet_preprocessd_data/resolve/main/tennis.zip -o /tmp/t.zip
+          unzip -q /tmp/t.zip "*/${{ matrix.g }}/*" -d /tmp/f && rm /tmp/t.zip
+      - name: Track
+        run: |
+          [ ${{ matrix.m }} = old ] && { git fetch -q origin main && git show origin/main:cut/bench/model_fp16.onnx > /tmp/old.onnx; export MODEL=/tmp/old.onnx; }
+          case ${{ matrix.m }} in new*) export THR=$(( $(echo ${{ matrix.m }} | tr -d a-z) * 255 / 100 ));; esac
+          G=${{ matrix.g }}; mkdir out; D=$(find /tmp/f -type d -name $G | head -1)
+          python3 -c "import json;json.dump(json.load(open('tests/public/e2e/corners_tn.json'))['$G'],open('c.json','w'))"
+          for c in $(python3 -c "import json;print(*json.load(open('tests/public/e2e/clips_tn.json'))['$G'])"); do
+            ffmpeg -nostdin -v error -y -framerate 30 -pattern_type glob -i "$D/$c/*.jpg" -vf scale=1920:1080 -c:v libx264 -crf 18 -preset veryfast /tmp/c.mp4
+            EVERY=2 LOST=3 python3 tests/public/racketvision/track.py /tmp/c.mp4 out/${G}_$c.track.json c.json
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tn_${{ matrix.g }}_${{ matrix.m }}
+          path: out
