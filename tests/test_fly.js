@@ -465,9 +465,10 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
     }
     { // アプリの applyNet をそのまま動かす
       const code = app.slice(app.indexOf('  function applyNet() {'), app.indexOf('  // ポイントが入っていなさそうな区間（歩き'));
+      const rows = (side) => Array.from({ length: 2 * n }, (_, i) => { const r = new Array(38).fill(0); r[12] = side(i / 2); r[13] = 0.9; return r; });
       const run = function (clips, arms, noCourt, more) {
-        const state = { mode: 'tennis', courtPx: noCourt ? null : [[0, 1]], motion: noCourt ? null : mo, prep: { duration: n }, clips: clips, points: [], count: 0 };
-        new Function('state', 'rallySrc', 'netNow', 'RallyNet', 'Detect', 'armsNow', 'lowCam', 'courtRel', 'plainSrc', 'Overlay', code + '\napplyNet();')(state, () => Object.assign({ hits: [21, 23, 150] }, more), () => [p, z, z], N, D, () => arms || [], () => true, () => null, () => ({ hits: [21, 23, 150] }), { cameraHeight: () => 1 });
+        const state = { mode: 'tennis', courtPx: noCourt ? null : [[0, 1]], motion: noCourt ? null : mo, prep: { duration: n }, clips: clips, points: [], count: 0, settings: { tennis: { doubles: !!(more && more.doubles) } } };
+        new Function('state', 'rallySrc', 'netNow', 'RallyNet', 'Detect', 'armsNow', 'lowCam', 'courtRel', 'plainSrc', 'Overlay', 'nearNow', code + '\napplyNet();')(state, () => Object.assign({ hits: [21, 23, 150] }, more), () => [more && more.p || p, z, z], N, Object.assign({}, D, more && more.side ? { netInputs: () => rows(more.side) } : { netInputs: () => [], netUnreal: () => [] }), () => arms || [], () => true, () => null, () => ({ hits: [21, 23, 150] }), { cameraHeight: () => 1 }, () => ({ body: [] }));
         return state;
       };
       const C = (a, b, o) => Object.assign({ start: a, end: b, on: true, hits: 1, label: 'ポイント 1', detail: '1 打' }, o);
@@ -494,6 +495,13 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       { // コートなし: 余白を少し広く、フォルトの印は使わない
         const w = run([C(59, 66, { on: false, fault: true }), C(148, 153)], [], true);
         check('app: without a court the net is used with a little more room', w.count === 3 && Math.abs(w.clips[0].start - 19.25) < 0.01 && Math.abs(w.clips[0].end - 29.25) < 0.01 && w.clips[1].on && !w.clips[1].fault, JSON.stringify(w.clips.map((c) => [c.start, c.end, c.on])));
+      }
+      { // 弱い区間のすぐ次が同じ側から始まれば外し、反対側からなら残す。ダブルスとコートなしでは使わない
+        const weak = Float64Array.from({ length: 2 * n }, (_, i) => (i >= 40 && i < 50 ? 2.5 : i >= 76 && i < 96 || i >= 140 && i < 160 ? 5 : -6));
+        const same = (t) => (t < 60 ? 0.6 : -0.6), flip = (t) => (t < 32 ? -0.6 : t < 60 ? 0.6 : -0.6);
+        const U = (side, more, noCourt) => run([], [], noCourt, Object.assign({ p: weak, side: side }, more)).clips.filter((c) => c.on).length;
+        const g = [U(same), U(flip), U(same, { doubles: true }), U(same, {}, true)];
+        check('app: a weak clip followed by a serve from the same side is switched off (singles with a court only)', g.join(' ') === '2 3 3 3', g.join(' '));
       }
       const q = run([C(22, 27), C(50, 58, { on: false, practice: true }), C(148, 153)]);
       check('app: nothing is added next to practice', q.clips.filter((c) => c.on).length === 2, JSON.stringify(q.clips.map((c) => [c.start, c.end, c.on])));

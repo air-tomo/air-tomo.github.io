@@ -952,6 +952,11 @@
     Detect.netFaults(made.concat(m.keep), armsNow(), wide || lowCam(), courtRel(), P).forEach(function (c) {
       Object.assign(c, { fault: true, on: false, label: 'フォルト？', detail: (c.hits || 0) + ' 打（1st サーブのフォルトらしいので外しました）' });
     });
+    // 点と長さ、立つ側の入れ替わりから、ポイントではなさそうなものを外す（一覧には残るので戻せる）。
+    // コートが分からない動画では立つ側が分からず、ダブルスでは本物まで外した（テスト専用で見逃し 11→16）ので使わない
+    if (!wide && !state.settings.tennis.doubles) Detect.netUnreal(made.concat(m.keep).filter(function (c) { return !c.fault; }), P, Detect.netInputs(Object.assign({}, src, { arms: state.arms }), nearNow().body, state.prep, state.motion)).forEach(function (c) {
+      c.on = false; c.dead = true;
+    });
     // 手前の選手が画面の外にいるままのラリー（低いカメラだけ）
     Detect.netHidden(made.concat(m.keep), Object.assign({}, src, { height: wide ? null : Overlay.cameraHeight(state.courtPx) })).forEach(function (s) {
       if (next(s).some(function (c) { return c && c.practice; })) return;
