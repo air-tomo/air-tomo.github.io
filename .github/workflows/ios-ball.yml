@@ -4,6 +4,8 @@ name: ios-ball
 on:
   workflow_dispatch:
     inputs:
+      every: { description: '何コマに 1 回探すか（アプリは 2）', default: '2' }
+      still: { description: '同じ所に何回続けて出たら球とみないか（アプリは 8、0 で使わない）', default: '8' }
       video: { description: '動画（Tennis_Data の番号）', default: '002' }
       t0: { description: '開始秒', default: '104' }
       len: { description: '長さ（秒）', default: '9' }
@@ -36,7 +38,7 @@ jobs:
           mkdir -p out; sysctl -n machdep.cpu.brand_string; sysctl -n hw.ncpu
           L=${{ inputs.len }}
           for cfg in ${{ inputs.configs }}; do set -- $cfg
-            "$RUNNER_TEMP/balltrack" apps/cut-app/native/Ball.mlpackage "$RUNNER_TEMP/w.mp4" 0 $L ${{ inputs.crop }} $1 $2 > "out/track_$1_$2.json"
+            STILL=${{ inputs.still }} EVERY=${{ inputs.every }} "$RUNNER_TEMP/balltrack" apps/cut-app/native/Ball.mlpackage "$RUNNER_TEMP/w.mp4" 0 $L ${{ inputs.crop }} $1 $2 > "out/track_$1_$2.json"
             python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[1], json.dumps(d['stats']))" "out/track_$1_$2.json"
           done
       - name: Frames for point detection (SDR, HLG, and 10 minutes of the original file)

@@ -524,7 +524,7 @@
       const c = cs[k], w = { start: Math.max(c.start, c.end - 8), end: c.end };
       const onP = function (r) { onProgress((k + r) / cs.length, 'ポイントの終わりを球で確かめています（' + (k + 1) + ' / ' + cs.length + '）'); };
       try {
-        const track = det ? await Ball.track(state.reader, state.info, w.start, w.end, det, onP, crop, BALL_EVERY) : await trackNative(w, crop, onP);
+        const track = det ? await Ball.track(state.reader, state.info, w.start, w.end, det, onP, crop, BALL_EVERY, BALL_STILL) : await trackNative(w, crop, onP);
         const b = Play.ballEnd(track, width);
         if (b !== null) ends[c.end.toFixed(1)] = +b.toFixed(2);
       } catch (e) { console.warn('ballEnd', e); return; }
@@ -1833,6 +1833,7 @@
   }
   // 球は 2 フレームに 1 回探す（15fps）。公開データ（TrackNet、456 バウンド）で 30fps と比べてバウンドの F1 0.95 → 0.94、IN/OUT の一致 0.99 → 0.97 で、計算は半分
   const BALL_EVERY = 2;
+  const BALL_STILL = 8;      // 同じ所に 8 回（約 0.5 秒）続けて出たもの（落ちている球・かご）は、プレー中の球とみない
   // 解析のときに試合全体の球を追ってあれば（rescoreByBall・同じコートの角）、その区間を切り出す。同じ追い方（BALL_EVERY・lostEvery 3）なので結果は同じ
   function ballFromWhole(c) {
     const B = state.ballTrack;
@@ -1843,7 +1844,7 @@
   async function trackNative(c, crop, onP) {
     const sub = await NativeBall.addListener('progress', function (e) { onP(e.p); });
     try {
-      const r = await NativeBall.track({ path: state.file.nativePath, t0: c.start, t1: c.end, crop: crop, lostEvery: 3, every: BALL_EVERY });   // 見失っている間の全体探索は 3 フレームに 1 回（Mac で確かめて結果はほぼ同じ・全体探索は 4 割減）
+      const r = await NativeBall.track({ path: state.file.nativePath, t0: c.start, t1: c.end, crop: crop, lostEvery: 3, every: BALL_EVERY, stillMin: BALL_STILL });   // 見失っている間の全体探索は 3 フレームに 1 回（Mac で確かめて結果はほぼ同じ・全体探索は 4 割減）
       console.log('BallTrack ' + JSON.stringify(r.stats));
       return r.t.map(function (t, i) { return r.u[i] < 0 ? [t, null, null] : [t, r.u[i], r.v[i]]; });
     } finally { sub.remove(); }
@@ -2048,7 +2049,7 @@
           setProgress(done * 0.75, '動画を作っています' + (left ? '（残り約 ' + (left < 90 ? Math.ceil(left / 10) * 10 + ' 秒' : Math.ceil(left / 60) + ' 分') + '）' : ''));
         };
         const crop = Ball.cropFromCorners(mark), key = c.start.toFixed(2) + '-' + c.end.toFixed(2);
-        const track = memo[key] = memo[key] || (mark === state.courtPx ? ballFromWhole(c) : null) || (det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop, BALL_EVERY) : await trackNative(c, crop, onP));
+        const track = memo[key] = memo[key] || (mark === state.courtPx ? ballFromWhole(c) : null) || (det ? await Ball.track(state.reader, state.info, c.start, c.end, det, onP, crop, BALL_EVERY, BALL_STILL) : await trackNative(c, crop, onP));
         segs.push({ t0: c.start, t1: c.end, track: track, bounces: court ? Overlay.findBounces(track, court, hits, { doubles: !!state.settings.tennis.doubles, serve: c.serve, fly: state.fly }) : [] });
         if (court) c.bounces = segs[k].bounces;     // 一覧で再生するときも右上にコートの図を出す
       }

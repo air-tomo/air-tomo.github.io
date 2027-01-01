@@ -38,6 +38,8 @@ let compiled = try BallTracker.compiledModel(package: URL(fileURLWithPath: a[1])
 let tr = try BallTracker(compiledModel: compiled, computeUnits: units)
 let loadSec = Date().timeIntervalSince(T)
 if a.count > 10 { tr.lostEvery = Int(a[10]) ?? 1 }
+if let v = ProcessInfo.processInfo.environment["STILL"] { tr.stillMin = Int(v) ?? 0 }   // アプリは 8
+if let v = ProcessInfo.processInfo.environment["EVERY"] { tr.every = max(1, Int(v) ?? 1) }   // アプリは 2
 let r = try tr.track(url: URL(fileURLWithPath: a[2]), t0: Double(a[3])!, t1: Double(a[4])!,
                      crop: BallTracker.Crop(x: Double(a[5])!, y: Double(a[6])!, w: Double(a[7])!, h: Double(a[8])!))
 let s = r.stats
