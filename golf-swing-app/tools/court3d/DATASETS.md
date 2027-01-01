@@ -16,6 +16,16 @@
 先生役の重み（TrackNet `model_best.pt`、https://github.com/yastrebksv/TrackNet ）はライセンス不明なので、リポジトリにも配布物にも入れず、
 正解づくりの道具としてだけ使う（前回と同じ扱い）。
 
+## 切り抜きアプリの球を追うモデル（2027-01-01 に学習し直し、`tests/public/balltrain/`）
+
+| データ | ライセンス | 使い方 |
+| --- | --- | --- |
+| Internet Archive の素人の試合 16 本 | 表示なし（オーナーが 2026-12-24 に使ってよいと判断。NC・ND のものは使わない） | 学習 2768 組。正解は途切れた軌道をつないで自動で作る |
+| linfeng302/RacketVision のテニス | MIT | 学習 1000 組・検証 200 組 |
+| Internet Archive の Norton 2 本・Carmel 1 本 | 表示なし | 検証だけ |
+
+出発点の重みは TrackNet `model_best.pt`（ライセンス不明のまま）。
+
 ## 使わなかった候補と理由
 
 | 候補 | 理由 |

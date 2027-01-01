@@ -1,4 +1,5 @@
 # TrackNet weights (yastrebksv/TrackNet model_best.pt, the same weights as cut/bench/model_fp16.onnx) -> Core ML for the iPhone app.
+# ※ いまの Ball.mlpackage と cut/bench/model_fp16.onnx は、この重みを素人の試合で学習し直したもので、tests/public/balltrain/export.py で作る。これは元の重みから作り直すときだけ使う
 # usage: python3 convert_ball.py model_best.pt Ball.mlpackage   (needs torch, coremltools)
 # input frames [1,9,H,W] (newest frame first, BGR, 0-1)
 # output score [1,H,W] = max(logits[128:]) - max(logits[:128])  (> 0 <=> argmax class >= 128, the ONNX model's ball pixels)

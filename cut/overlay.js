@@ -100,7 +100,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, up2: 450, du2: 400, link: 60, again: 0.6, drag: 0.2, duDrag: 1400, hitWin: 0, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2, play: 3, rest: 6, lineD: 1 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
+  const BP = { fly: 1, chainT: 2.3, serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, up2: 450, du2: 400, link: 60, again: 0.6, drag: 0.2, duDrag: 1400, hitWin: 0, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2, play: 3, rest: 6, lineD: 1 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
   /* 隣のコートの球: 途切れずにつながった軌道のうち、どの点を地面に写しても自分のコートの横（ダブルスのサイドライン + 2.5m）より外のもの。
      空中の球は地面に写すとカメラから遠く・外側にずれるので、自分の球なら低いところ（バウンド）のどこかで内側に入る */
   function dropOtherCourts(P, court) {
@@ -116,6 +116,35 @@
     });
     flush();
     return out;
+  }
+  /* 飛んでいる球の線（[t0, t1, ?, [x, y, …（0-1）]]）どうしの谷: 落ちる線が終わった所から 0.2 秒以内に、上がる線が同じ位置・同じ横の速さで始まる */
+  function flyBounces(fly, court) {
+    const F = fly.filter(function (f) { return f[3] && f[3].length >= 6; }).map(function (f) {
+      const n = f[3].length / 2, o = [];
+      for (let i = 0; i < n; i++) o.push([f[0] + (f[1] - f[0]) * i / (n - 1), f[3][2 * i] * 1920, f[3][2 * i + 1] * 1080]);
+      return o;
+    });
+    const out = [];
+    F.forEach(function (a) {
+      const e = a[a.length - 1], A = a.slice(-5), av = fit(A, 2), au = fit(A, 1);
+      const g = apply(court.Hinv, e[1], e[2]), p = apply(court.H, g[0] - 0.5, g[1]), q = apply(court.H, g[0] + 0.5, g[1]);
+      const k = BP.ref / Math.max(5, Math.hypot(q[0] - p[0], q[1] - p[1]));
+      if (!(av[0] * k > 300)) return;
+      F.forEach(function (b) {
+        const gap = b[0][0] - e[0];
+        if (b === a || gap < -0.04 || gap > 0.2) return;
+        const B = b.slice(0, 5), bv = fit(B, 2), bu = fit(B, 1);
+        if (!(bv[0] * k < -50 && (av[0] - bv[0]) * k > 500 && Math.abs(au[0] - bu[0]) * k < 400)) return;
+        const t = (bv[1] - av[1]) / (av[0] - bv[0]);
+        if (t < e[0] - 0.06 || t > b[0][0] + 0.06) return;
+        const u1 = au[0] * t + au[1], u2 = bu[0] * t + bu[1];
+        if (Math.abs(u1 - u2) * k > 40) return;
+        const u = (u1 + u2) / 2, v = av[0] * t + av[1], m = apply(court.Hinv, u, v);
+        out.push({ t: t, u: u, v: v, x: m[0], y: m[1] });
+      });
+    });
+    out.sort(function (x, y) { return x.t - y.t; });
+    return out.filter(function (b, i) { return !i || b.t - out[i - 1].t > 0.2; });
   }
   function inBox(x, y) { return Math.abs(x) <= HALF_S && Math.abs(y - NET_Y) <= 6.40 && Math.abs(y - NET_Y) > 0; }
   function findBounces(track, court, hits, opts) {
@@ -227,6 +256,16 @@
       }
       for (let i = out.length - 1; i >= 0; i--) if (!keep[i]) out.splice(i, 1);
     }
+    // 手前に落ちる速い球は、球の追跡が奥の動かない点に取られて見失いやすい。飛んでいる球の線（FlyScan）の谷で補う
+    if (BP.fly && opts && opts.fly && track.length) {
+      const a = track[0][0], z = track[track.length - 1][0];
+      flyBounces(opts.fly, court).forEach(function (b) {
+        if (b.t < a || b.t > z || Math.abs(b.x) > HALF_D + 1.5 || b.y < -3 || b.y > L + 3) return;
+        if (out.some(function (q) { const d = Math.abs(q.t - b.t); return d < 0.35 || (d < BP.again && (q.y < NET_Y) === (b.y < NET_Y)); })) return;
+        b.call = call(b.x, b.y, doubles); out.push(b);
+      });
+      out.sort(function (x, y) { return x.t - y.t; });
+    }
     // ネットにかかった球: 打球音の直後（netT 秒以内）にネットのすぐ近く（netD m 以内）で落ちた球は、ネットを越えられずに落ちたもの
     if (BP.netT) out.forEach(function (b) {
       if (Math.abs(b.y - L / 2) < BP.netD && allHits.some(function (h) { return b.t - h > 0 && b.t - h < BP.netT; })) b.call = 'NET';
@@ -238,7 +277,9 @@
       let n = 0;
       for (let i = 0; i < out.length; i++) {
         if (out[i].t <= last) continue;
-        if (out[i].t - last > BP.tail || (BP.one && n >= 1)) { out.splice(i, 1); i--; } else n++;
+        // 打球音を拾えない動画もある: 前の落下点からネットの反対側へ続いていれば、ラリーの途中とみて残す
+        const q = out[i - 1], rally = BP.chainT && q && out[i].t - q.t < BP.chainT && out[i].t - q.t > 0.6 && (q.y < NET_Y) !== (out[i].y < NET_Y);
+        if ((out[i].t - last > BP.tail && !rally) || (BP.one && n >= 1)) { out.splice(i, 1); i--; } else n++;
       }
     }
     // 落ちたあともプレーが続いたか: 区間が rest 秒以上残っているか、2 回以上打ち合って play 秒以上残っている
