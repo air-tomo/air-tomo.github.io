@@ -178,5 +178,16 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const r = O.autoCourt(img, W, Hh);
   check('a flat frame (scoreboard) is not a court', O.cameraHeight(box) > 30 && !(r && r.corners && O.cameraHeight(r.corners) > 30), O.cameraHeight(box).toFixed(0) + ' m');
 }
+{ // プレーが続いたのに OUT: 線の近くなら IN、遠ければ外す。区間の残りが短ければ OUT のまま。raw なら直さない
+  const mk = (dx, rest) => {   // 横 dx m に落ちて跳ねる球のあと、rest 秒だけ球の見えない区間が続く
+    const t = [];
+    for (let i = 0; i <= 24; i++) { const k = (i - 12) / 12, p = O.apply(court.H, dx, 17 + 3 * k); t.push([i / 30, p[0], p[1] - 130 * Math.abs(k)]); }
+    for (let i = 25; i / 30 <= 0.4 + rest; i++) t.push([i / 30, null, null]);
+    return t;
+  };
+  const call = (dx, rest, hits, o) => O.findBounces(mk(dx, rest), court, (hits || []).map((h) => ({ t: h })), Object.assign({ serve: -9 }, o)).map((x) => x.call).join(' ') || '-';
+  const r = [call(4.5, 2), call(4.5, 8), call(6.5, 2), call(6.5, 8), call(4.5, 4, [1, 2.2]), call(4.5, 4, [1]), call(4.5, 8, [], { raw: true })];
+  check('OUT while the rally goes on', r.join(',') === 'OUT,IN,OUT,-,IN,OUT,OUT', r.join(','));
+}
 console.log('test_overlay:', fails.length ? 'NG ' + fails.join(', ') : 'OK');
 process.exit(fails.length ? 1 : 0);

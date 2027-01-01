@@ -90,7 +90,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
+  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2, play: 3, rest: 6, lineD: 1 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
   /* 隣のコートの球: 途切れずにつながった軌道のうち、どの点を地面に写しても自分のコートの横（ダブルスのサイドライン + 2.5m）より外のもの。
      空中の球は地面に写すとカメラから遠く・外側にずれるので、自分の球なら低いところ（バウンド）のどこかで内側に入る */
   function dropOtherCourts(P, court) {
@@ -223,6 +223,13 @@
         if (out[i].t - last > BP.tail || (BP.one && n >= 1)) { out.splice(i, 1); i--; } else n++;
       }
     }
+    // 落ちたあともプレーが続いたか: 区間が rest 秒以上残っているか、2 回以上打ち合って play 秒以上残っている
+    // （ポイントが終わると、区間は終わりの数秒後で切れる）
+    const end = track.length ? track[track.length - 1][0] : 0, hitAt = allHits.slice().sort(function (x, y) { return x - y; });
+    const playsOn = function (b) {
+      const on = hitAt.filter(function (h) { return h > b.t && h < end; }), left = end - b.t;
+      return left > BP.rest || (left > BP.play && on.length > 1 && on[0] - b.t < 2.5 && on[1] - on[0] < 2.5);
+    };
     // サーブ: ポイント最初の打球（opts.serve、なければ区間の始め 3 秒以内の最初の打球音）の後の最初のバウンドが
     // どちらのサービスボックスにも入っていなければフォルト（OUT）
     const t0 = track.length ? track[0][0] : 0;
@@ -230,7 +237,18 @@
     const sv = opts && opts.serve != null ? opts.serve : quiet ? allHits.find(function (h) { return h >= t0 - 0.2 && h <= t0 + 3; }) : null;
     if (sv != null && BP.serve) {
       const b = out.find(function (b) { return b.t > sv + 0.2 && b.t < sv + 2.0; });
-      if (b) { b.serve = true; if (!inBox(b.x, b.y)) b.call = 'OUT'; }
+      if (b) {
+        b.serve = true;
+        if (!inBox(b.x, b.y) && !playsOn(b)) b.call = 'OUT';
+      }
+    }
+    // opts.raw: 区間の終わりを OUT・NET で決める側（Play.endByBounces）は、このあとで区間を切るので、ここでは直さない
+    // プレーが続いたのに OUT・NET の落下点は誤り。線から lineD m 以内なら位置のずれとみて IN、それより遠ければ別の球や追い間違いとみて外す
+    for (let i = out.length - 1; i >= 0; i--) {
+      const b = out[i];
+      if (b.call === 'IN' || (opts && opts.raw) || !playsOn(b)) continue;
+      const wide = Math.max(Math.abs(b.x) - (opts && opts.doubles ? HALF_D : HALF_S), -b.y, b.y - L);
+      if (wide <= BP.lineD) b.call = 'IN'; else out.splice(i, 1);
     }
     return out;
   }
