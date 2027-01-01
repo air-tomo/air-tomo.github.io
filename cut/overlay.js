@@ -61,11 +61,21 @@
 
   /* 前後のフレームのどちらからも 80px 以上離れた点（誤検出）を除く */
   // 球の位置の外れ: 前後とつながらない短いかたまり（2 コマまで）。追跡が一瞬だけ人やラインに飛んだところ
+  // 速い球は 1 コマで 80px より大きく動く。前後の動きと速さがそろっていれば（跳ねて上下が逆になってもよい）飛んだ点ではなく同じ球
+  function steady(P, i) {
+    const p = P[i], q = P[i - 1], du = p[1] - q[1], dv = p[2] - q[2], dt = p[0] - q[0];
+    if (!BP.link || dt >= 0.1 || Math.hypot(du, dv) > 250) return false;
+    return [[P[i - 2], q], [p, P[i + 1]]].some(function (e) {
+      if (!e[0] || !e[1] || e[1][0] - e[0][0] >= 0.1) return false;
+      const k = dt / (e[1][0] - e[0][0]), eu = (e[1][1] - e[0][1]) * k, ev = (e[1][2] - e[0][2]) * k;
+      return Math.hypot(eu - du, Math.min(Math.abs(ev - dv), Math.abs(ev + dv))) <= BP.link;
+    });
+  }
   function clean(track) {
     const P = track.filter(function (p) { return p[1] !== null; }), ch = [];
     P.forEach(function (p, i) {
       const q = P[i - 1];
-      if (q && p[0] - q[0] < 0.1 && Math.hypot(p[1] - q[1], p[2] - q[2]) <= 80) ch[ch.length - 1].push(p); else ch.push([p]);
+      if (q && p[0] - q[0] < 0.1 && (Math.hypot(p[1] - q[1], p[2] - q[2]) <= 80 || steady(P, i))) ch[ch.length - 1].push(p); else ch.push([p]);
     });
     const out = [];
     ch.forEach(function (c, k) {
@@ -90,7 +100,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 450, hitWin: 0, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2, play: 3, rest: 6, lineD: 1 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
+  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, up2: 450, du2: 400, link: 60, again: 0.6, drag: 0.2, duDrag: 1400, hitWin: 0, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2, play: 3, rest: 6, lineD: 1 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
   /* 隣のコートの球: 途切れずにつながった軌道のうち、どの点を地面に写しても自分のコートの横（ダブルスのサイドライン + 2.5m）より外のもの。
      空中の球は地面に写すとカメラから遠く・外側にずれるので、自分の球なら低いところ（バウンド）のどこかで内側に入る */
   function dropOtherCourts(P, court) {
@@ -101,7 +111,7 @@
     };
     P.forEach(function (p, i) {
       const q = P[i - 1];
-      if (q && !(p[0] - q[0] < 0.3 && Math.hypot(p[1] - q[1], p[2] - q[2]) <= 150)) flush();
+      if (q && !(p[0] - q[0] < 0.3 && (Math.hypot(p[1] - q[1], p[2] - q[2]) <= 150 || steady(P, i)))) flush();
       ch.push(p);
     });
     flush();
@@ -133,20 +143,25 @@
       const sa = slope(i, -1), sb = slope(i, 1);
       if (sa === null || sb === null) return { s: 0 };
       const k = BP.ref / ppm(m);
-      return { s: (sa - sb) * k, after: sb * k, du: Math.abs(slopeU(i, -1) - slopeU(i, 1)) * k };
+      const ua = slopeU(i, -1), ub = slopeU(i, 1);
+      // 同じ向きのまま遅くなっただけ（跳ねて減速）なら drag。打球なら向きが変わるか速くなる
+      return { s: (sa - sb) * k, after: sb * k, du: Math.abs(ua - ub) * k, drag: ua * ub > 0 && Math.abs(ub) < Math.abs(ua) && Math.abs(ub) > BP.drag * Math.abs(ua) };
     });
     const cand = [];
+    // バウンドではない折れ曲がり: 手前の選手の打球（跳ねた直後に上〔奥〕へ速く動く）・横の速さが急に変わるもの（バウンドでは横の速さはほぼそのまま）
+    const struck = P.map(function (m, i) {
+      if (!(sc[i].s > BP.th)) return true;
+      if ((sc[i].after < -BP.up || (sc[i].after < -BP.up2 && sc[i].du > BP.du2 && !sc[i].drag)) && apply(court.Hinv, m[1], m[2])[1] < NET_Y) return true;
+      return sc[i].du > (sc[i].drag ? BP.duDrag : BP.du);
+    });
     for (let i = 0; i < P.length; i++) {
       const m = P[i];
-      if (!(sc[i].s > BP.th)) continue;
+      if (struck[i]) continue;
       let peak = true;
       for (let j = Math.max(0, i - 3); j <= Math.min(P.length - 1, i + 3); j++) if (sc[j].s > sc[i].s) peak = false;
       if (!peak) continue;
       // 打球音と同時の折れ曲がりは捨てない（hitWin 0）: 実際の音ではバウンドの音も打球音として拾われ、正しいバウンドを捨てていた
-      if (BP.hitWin && allHits.some(function (h) { return Math.abs(m[0] - h) < BP.hitWin; })) continue;           // ラケットで打った瞬間
-      // 手前のコートで、跳ねた直後に上（奥）へ速く動くのは手前の選手の打球
-      if (sc[i].after < -BP.up && apply(court.Hinv, m[1], m[2])[1] < NET_Y) continue;
-      if (sc[i].du > BP.du) continue;                                                              // 横の速さが急に変わるのは打球（バウンドでは横の速さはほぼそのまま）
+      if (BP.hitWin && allHits.some(function (h) { return Math.abs(m[0] - h) < BP.hitWin; })) continue;
       cand.push(i);
     }
     // 打つ直前のバウンド: 跳ねてすぐ打たれると、跳ねた後の傾きに打球が混ざって見逃す。打球の直前までの点だけで測り直す
@@ -185,6 +200,8 @@
       const g = apply(court.Hinv, u1, v1), x = g[0], y = g[1];
       if (Math.abs(x) > HALF_D + 2 || y < -6 || y > L + 6) continue;                              // コートの外の動き・隣のコート
       if (out.length && t1 - out[out.length - 1].t < 0.35) continue;
+      // 同じ側で続けて落ちるには早すぎる: 跳ねた球をすぐ打ったところ
+      if (out.length && t1 - out[out.length - 1].t < BP.again && (y < NET_Y) === (out[out.length - 1].y < NET_Y)) continue;
       // サーブ前のボールつき: 最初の打球（サーブ）より前の、ベースライン近くのバウンド。
       // 打球音を拾えなかった場面で本物のバウンドを消さないよう、2 回目のバウンドなどは打球音では外さない
       if ((y > 22.3 || y < 2.0) && allHits.length && t1 < allHits[0] - 0.05) continue;

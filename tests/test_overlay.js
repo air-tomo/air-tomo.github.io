@@ -189,5 +189,14 @@ check('position', b.length && Math.hypot(b[0].x - 1.0, b[0].y - 18.0) < 0.3, b.l
   const r = [call(4.5, 2), call(4.5, 8), call(6.5, 2), call(6.5, 8), call(4.5, 4, [1, 2.2]), call(4.5, 4, [1]), call(4.5, 8, [], { raw: true })];
   check('OUT while the rally goes on', r.join(',') === 'OUT,IN,OUT,-,IN,OUT,OUT', r.join(','));
 }
+{ // 1 コマ（1/15 秒）で 80px より大きく動く速い球も、つながった道すじとして扱う。飛んだ点は今までどおり除く。跳ねてすぐ打った所は数えない
+  // 公開の試合で実際に見逃した道すじ（手前へ落ちてくる球。落ちる直前だけ 1 コマ 80px を超える）
+  const slow = O.courtFromCorners([[-113, 642], [1038, 859], [1771, 570], [1184, 542]]);
+  const a = O.findBounces([[0.067, 1607, 470], [0.133, 1561, 461], [0.2, 1514, 456], [0.267, 1465, 452], [0.333, 1413, 450], [0.4, 1359, 450], [0.467, 1302, 454], [0.533, 1241, 462], [0.6, 1179, 472], [0.667, 1113, 488], [0.733, 1043, 506], [0.8, 973, 529], [0.867, 895, 558], [0.933, 815, 592], [1, 737, 626], [1.067, 691, 599], [1.133, 647, 578], [1.2, 603, 564], [1.267, 557, 556], [1.333, 509, 551]], slow, [], { serve: -9 });
+  check('fast ball near the camera', a.length === 1 && Math.abs(a[0].t - 1) < 0.1, a.map((b) => b.t.toFixed(2) + ' ' + b.y.toFixed(1)).join(' / ') || '-');
+  const two = path(1.0, [-2.0, 4.0], 7).concat(path(1.5, [-2.2, 3.0], 7)).sort((x, y) => x[0] - y[0]);
+  const c = O.findBounces(two, court, [], { serve: -9 });
+  check('no second bounce on the same side within 0.6 s', c.length === 1, c.length + ' bounce(s)');
+}
 console.log('test_overlay:', fails.length ? 'NG ' + fails.join(', ') : 'OK');
 process.exit(fails.length ? 1 : 0);
