@@ -18,4 +18,4 @@
 
 - 元の重みは 2027-01-01 より前の `cut/bench/model_fp16.onnx`（git の履歴にある）。学習: Internet Archive の試合 16 本・2768 組と RacketVision 1000 組
 - 検証（学習に使わない会場）: Norton 2 本・Carmel 1 本
-- `train.py`・`score.py` は `cut/bench/model_fp16.onnx` を出発点・比べる相手にする。元の重みから始めるときは、履歴から取り出して置き換える
+- `train.py`・`score.py`・`export.py` は、元の重みを環境変数 `ORIG` で受け取る: `git show 443d5f1:cut/bench/model_fp16.onnx > orig.onnx`（いまの `cut/bench/model_fp16.onnx` は出力の形が違うので使えない）。続きから学ぶときは `INIT=前の.pt`

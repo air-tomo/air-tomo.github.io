@@ -3,7 +3,7 @@ import sys,os,numpy as np,torch,cv2
 import tnet_onnx as tnet
 torch.set_num_threads(int(os.environ.get('TH','4')));D=np.load(sys.argv[1]);N=len(D['X']);ids=np.random.default_rng(0).permutation(N)[:int(os.environ.get('N','500'))]
 for p in sys.argv[2:]:
-    m=tnet.load(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../cut/bench/model_fp16.onnx'))
+    m=tnet.load(os.environ['ORIG'])
     if p!='orig':m.load_state_dict(torch.load(p))
     m.eval();R={}
     with torch.no_grad():

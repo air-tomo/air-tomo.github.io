@@ -2,7 +2,7 @@
 import sys,torch,onnx,numpy as np,time,os
 import tnet_onnx as tnet
 from onnxconverter_common import float16
-B=float(sys.argv[4]);M=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../cut/bench/model_fp16.onnx')
+B=float(sys.argv[4]);M=os.environ['ORIG']
 class S(torch.nn.Module):
     def __init__(s,m):super().__init__();s.m=m
     def forward(s,x):y=s.m(x);return y[:,128:].amax(1)-y[:,:128].amax(1)+B

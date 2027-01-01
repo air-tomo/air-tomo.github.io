@@ -2,7 +2,7 @@
 import sys,os,time,numpy as np,torch
 import tnet_onnx as tnet
 torch.set_num_threads(int(os.environ.get('TH','2')));DD=[np.load(f) for f in sys.argv[1].split(',')];X=np.concatenate([d['X'] for d in DD]);Y=np.concatenate([d['Y'] for d in DD]);Z=np.concatenate([np.where(d['V']=='rv',2,d['Z']) for d in DD]);Y[Z==1]-=(.73,.8);Y[Z==0]-=(0,-.41)
-O=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../cut/bench/model_fp16.onnx');m=tnet.load(O);FZ=int(os.environ.get('FREEZE','4'));C=[l for l in m.L if isinstance(l,tnet.B)]
+O=os.environ['ORIG'];m=tnet.load(O);FZ=int(os.environ.get('FREEZE','4'));C=[l for l in m.L if isinstance(l,tnet.B)]
 for b in C[:FZ]:
     for p in b.parameters():p.requires_grad=False
 if os.environ.get('INIT'):m.load_state_dict(torch.load(os.environ['INIT']))
