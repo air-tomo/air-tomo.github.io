@@ -90,7 +90,7 @@
    * track: [[t, u, v|null], ...]（1920x1080 換算）、court: courtFromCorners の結果、
    * hits: [{ t, loud }]（打球音。loud は手前の選手の大きな音）
    */
-  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 600, hitWin: 0.08, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2, play: 3, rest: 6, lineD: 1 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
+  const BP = { serve: 1, chain: 1, dribble: 1, minMs: 1.3, ref: 100, th: 250, up: 450, hitWin: 0, du: 700, win: 0.35, pre: 1.5, tail: 2, one: 0, netT: 0.35, netD: 2, play: 3, rest: 6, lineD: 1 };   // 1m の画素数の基準・バウンドとみなす減速（相当 px/s）・手前の打球とみなす上向きの速さ・打球とみなす横の速さの変化・球が途切れたときに傾きを測る幅（秒）・打つ直前のバウンドの閾値（th の倍）
   /* 隣のコートの球: 途切れずにつながった軌道のうち、どの点を地面に写しても自分のコートの横（ダブルスのサイドライン + 2.5m）より外のもの。
      空中の球は地面に写すとカメラから遠く・外側にずれるので、自分の球なら低いところ（バウンド）のどこかで内側に入る */
   function dropOtherCourts(P, court) {
@@ -142,7 +142,8 @@
       let peak = true;
       for (let j = Math.max(0, i - 3); j <= Math.min(P.length - 1, i + 3); j++) if (sc[j].s > sc[i].s) peak = false;
       if (!peak) continue;
-      if (allHits.some(function (h) { return Math.abs(m[0] - h) < BP.hitWin; })) continue;           // ラケットで打った瞬間
+      // 打球音と同時の折れ曲がりは捨てない（hitWin 0）: 実際の音ではバウンドの音も打球音として拾われ、正しいバウンドを捨てていた
+      if (BP.hitWin && allHits.some(function (h) { return Math.abs(m[0] - h) < BP.hitWin; })) continue;           // ラケットで打った瞬間
       // 手前のコートで、跳ねた直後に上（奥）へ速く動くのは手前の選手の打球
       if (sc[i].after < -BP.up && apply(court.Hinv, m[1], m[2])[1] < NET_Y) continue;
       if (sc[i].du > BP.du) continue;                                                              // 横の速さが急に変わるのは打球（バウンドでは横の速さはほぼそのまま）
