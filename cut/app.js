@@ -532,10 +532,10 @@
     state.play.ballEnds = ends;
   }
   // 前後の流れを見るモデル（applyNet）が使える動画では、試合全体の球は追わない。追っても切り出しは変わらず
-  // （公開の試合 11 本・187 ポイント: どちらも 182）、時間だけがかかる。使えない動画（ブラウザ版・サーブ探しに失敗した端末・サーブ集やストローク集）だけ追う
+  // （公開の試合 11 本・187 ポイント: どちらも 182）、時間だけがかかる。使えない動画（ブラウザ版・サーブ探しに失敗した端末）だけ追う
   async function ballIfNeeded(onProgress) {
     const src = state.motion && state.motion.far && rallySrc();
-    if (state.cutKind !== 'serves' && state.cutKind !== 'strokes' && src && state.body && typeof RallyNet !== 'undefined' && netNow(src)) return;
+    if (src && state.body && typeof RallyNet !== 'undefined' && netNow(src)) return;
     if (!await rescoreByBall(onProgress) && !state.cancelled) await refineEndsByBall(onProgress);
   }
   // 高い位置からの動画（iPhone アプリ）: 試合全体の球を追い、球の動きも入力にしたモデルで判定し直す（Play.rescoreWithBall）。
@@ -624,8 +624,10 @@
     stopPreview();
     const st = state.settings[state.mode];
     const kind = state.mode === 'tennis' ? (state.cutKind || 'points') : '';
-    const r = kind === 'serves' || kind === 'strokes' ? shotCollection(kind, st)
-      : state.mode === 'tennis' ? pointClips(st) : Detect.golfClips(state.prep, st);
+    // サーブ集・ストローク集も、まず試合としての切り出しを最後まで済ませ、そのポイントから集める
+    const shots = kind === 'serves' || kind === 'strokes';
+    if (shots) state.cutKind = 'points';
+    const r = state.mode === 'tennis' ? pointClips(st) : Detect.golfClips(state.prep, st);
     document.querySelectorAll('#kindChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.kind === (kind || 'points')); });
     state.clips = r.clips.map(function (c) { if (c.on === undefined) c.on = true; return c; });
     state.points = r.points || null;
@@ -638,6 +640,13 @@
     cutOver();
     applyNet();
     numberClips();
+    if (shots) {
+      state.cutKind = kind;
+      const q = shotCollection(kind, st);
+      state.clips = q.clips.map(function (c) { if (c.on === undefined) c.on = true; return c; });
+      state.points = q.points || null; state.count = q.count; state.unit = q.unit;
+      applyEmpty();
+    }
     // 自動で出した区間を覚えておく（修正データの書き出しで、手で直した結果と並べる）
     state.auto = state.clips.map(function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2), c.on ? 1 : 0]; });
     renderClips();
@@ -650,7 +659,8 @@
   // サーブ集・ストローク集。切り出したポイントをもとに集める（サーブ集は外した 1st サーブのフォルトも入れる）。
   // 腕の動きが取れていない時（ブラウザ版など）のサーブは、今までどおり打球音の間隔で探す
   function shotCollection(kind, st) {
-    const C = pointClips(st).clips;
+    // 外した区間のうち、練習（サーブ練習・ラリー練習）とフォルトは使い、歩きやボール拾いは使わない
+    const C = state.clips.filter(function (c) { return c.on || c.fault || c.practice; });
     if (kind === 'strokes') return Detect.tennisShots(state.prep, st, kind, C.filter(function (c) { return !c.fault; }));
     if (!state.arms || !state.arms.length) return Detect.tennisShots(state.prep, st, kind, state.play ? state.play.clips : null);
     return Detect.serveShots(C, Detect.detectHits(state.prep, 7, 0.3).times, Detect.detectHits(state.prep, 10, 0.3).times, armsNow(),
