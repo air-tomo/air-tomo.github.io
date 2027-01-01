@@ -56,6 +56,7 @@ jobs:
         run: |
           echo "$CORNERS" > c.json
           [ ${{ matrix.m }} = old ] && { git fetch -q origin main && git show origin/main:cut/bench/model_fp16.onnx > /tmp/old.onnx; export MODEL=/tmp/old.onnx; }
+          case ${{ matrix.m }} in *s8) export STATIC=8;; esac
           case ${{ matrix.m }} in new*) export THR=$(( $(echo ${{ matrix.m }} | tr -d a-z) * 255 / 100 ));; esac
           EVERY=2 LOST=3 python3 tests/public/racketvision/track.py part.mp4 t.json c.json
           python3 -c "import json;d=json.load(open('t.json'));json.dump({'id':'${{ matrix.v.id }}','t0':$T0,'track':d['track']},open('ball_${{ matrix.v.id }}_${{ matrix.part }}${{ format('_{0}', matrix.m) }}.json','w'))"
@@ -90,6 +91,7 @@ jobs:
       - name: Track
         run: |
           [ ${{ matrix.m }} = old ] && { git fetch -q origin main && git show origin/main:cut/bench/model_fp16.onnx > /tmp/old.onnx; export MODEL=/tmp/old.onnx; }
+          case ${{ matrix.m }} in *s8) export STATIC=8;; esac
           case ${{ matrix.m }} in new*) export THR=$(( $(echo ${{ matrix.m }} | tr -d a-z) * 255 / 100 ));; esac
           G=${{ matrix.g }}; mkdir out; D=$(find /tmp/f -type d -name $G | head -1)
           python3 -c "import json;json.dump(json.load(open('tests/public/e2e/corners_tn.json'))['$G'],open('c.json','w'))"
