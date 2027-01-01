@@ -14,7 +14,7 @@
 - 動画と切り出した画はリポジトリに入れない。学習に使える会場・テスト専用の会場は `docs/tennis-plan.md` の分け方に従う。放送（TrackNet）は評価だけ
 - 学習に使った公開の材料: Internet Archive の表示の無い素人の試合と、RacketVision（MIT）
 
-## いまのモデル（ビルド 193）
+## いまのモデル（ビルド 194）
 
 - 元の重みは 2027-01-01 より前の `cut/bench/model_fp16.onnx`（git の履歴にある）。学習: Internet Archive の試合 16 本・2768 組と RacketVision 1000 組
 - 検証（学習に使わない会場）: Norton 2 本・Carmel 1 本
