@@ -97,3 +97,16 @@ python3 make_fixture.py ../../data/play_ref.json   # tests/test_play.js の照�
 - 球が落ちた所で終える（Play.endByBounces）: ネット、またはサイドラインのはっきり外（0.3 m 以上）へのアウトのあと、4 秒 IN が無く 1.5 秒速い球が無ければ、
   その 2 秒後で終える（前に IN が 2 回あること）。厳しい採点 207 → 210 / 228、終わりが 3 秒を超えて遅い区間 24 → 18、1 秒より早く切れる区間 4 → 4。
   アウトをすべて使うと 150 / 228 に下がる（奥の選手がベースラインの後ろで打った瞬間を「後ろへのアウト」と見間違える）。
+
+## アプリ丸ごとの切り出しを再現する（`app_clips.js`・`matches.json`、2027-01-02）
+
+`matches.json`: これまで使った公開試合の場所（URL・開始秒・長さ）と使い道（`use` が tune は調整用、test はテスト専用。`scan` は iPhone の値を取った ios-scan の実行番号、`court` は人が確かめたコートの角 1920x1080）。
+動画も iPhone の値もリポジトリには入れない。iPhone の値は Actions の成果物（90 日で消える）にある。消えたら ios-scan.yml を同じ `url`・`t`・`d` で動かして取り直す。
+
+```
+# DATA/v/<id>.mp4（960x540・30fps・音つき）と DATA/scan/<id>.json（ios-scan の出力）を用意して
+NODE_PATH=$(npm root -g) DATA=$DATA node tests/public/play/app_clips.js sh yc …
+```
+
+アプリの画面をそのまま Chromium で動かし、iPhone のサーブ探しだけを取ってある値に差し替えるので、規則やモデルを直したときの結果がアプリと同じ流れで出る。
+違いは、奥のサーブ探し（低い位置）が「失敗した」扱いになることと、動画が 960x540 なこと。

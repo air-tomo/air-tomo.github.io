@@ -1,0 +1,63 @@
+// app_clips.js <id>…: 実際のアプリ（apps/cut-app/www）を Chromium で動かし、iPhone 側の部品（サーブ探し）だけを
+// ios-scan で取った値に差し替えて、最後に残る区間を出す。アプリの規則を直したときに、前の結果と比べるための道具。
+//   DATA/v/<id>.mp4    動画（960x540・音つき）
+//   DATA/scan/<id>.json ios-scan の出力（tests/native/serves/main.swift … all）
+//   DATA/out/<id>.json  結果 { clips: [[始まり, 終わり]…], all, court, low, height }
+// 奥のサーブ探し（farServes）と球の追跡は差し替えが無いので「失敗した」ことにする（アプリは無しで続ける）。
+const fs = require('fs'), path = require('path'), http = require('http');
+const { chromium } = require('playwright');
+const ROOT = path.resolve(__dirname, '../../..'), DATA = process.env.DATA || '/tmp/app_clips', WWW = path.join(ROOT, 'apps/cut-app/www');
+require('child_process').execFileSync('node', [path.join(ROOT, 'apps/cut-app/build.js')]);
+fs.mkdirSync(path.join(DATA, 'out'), { recursive: true });
+function swap(s, a, b) { if (s.split(a).length !== 2) throw new Error('app.js の形が変わった: ' + a); return s.replace(a, function () { return b; }); }
+function appJs() {
+  let s = fs.readFileSync(path.join(WWW, 'app.js'), 'utf8');
+  s = swap(s, 'state.reader = MP4.fileReader(state.file);\n', "state.file.nativePath = '/x.mp4'; state.reader = MP4.fileReader(state.file);\n");
+  return swap(s, 'async function cutVideo(clips, suffix, keep) {', 'async function cutVideo(clips, suffix, keep) { window.__out = state; return new Promise(function () {});');
+}
+const server = http.createServer(function (req, res) {
+  const u = decodeURIComponent(req.url.split('?')[0]), p = path.join(WWW, u);
+  if (u === '/app.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(appJs()); }
+  if (u === '/capacitor.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(''); }   // 下の差し替えを上書きしない
+  if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': p.endsWith('.html') ? 'text/html' : p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : 'application/octet-stream' });
+  fs.createReadStream(p).pipe(res);
+}).listen(0);
+function stub(scan) {
+  const off = function () { return Promise.reject(new Error('差し替えなし')); }, none = function () { return Promise.resolve({}); };
+  const ball = { addListener: function () { return Promise.resolve({ remove: function () {} }); }, cancel: none, frames: off, track: off, render: off, farServes: off,
+    serves: function () { return Promise.resolve({ t: scan.t, w: scan.wrist, fps: 8, fly: scan.flights, arms: scan.arms, move: scan.move, spots: scan.spots, body: scan.body, joints: scan.joints }); } };
+  const other = new Proxy({}, { get: function (o, k) { return k === 'then' ? undefined : k === 'addListener' ? ball.addListener : none; } });
+  window.Capacitor = { getPlatform: function () { return 'ios'; }, isNativePlatform: function () { return true; }, isPluginAvailable: function () { return false; }, convertFileSrc: function (s) { return s; },
+    registerPlugin: function (n) { return n === 'BallTrack' ? ball : other; }, Plugins: {} };
+}
+(async function () {
+  const b = await chromium.launch();
+  for (const id of process.argv.slice(2)) {
+    const t0 = Date.now(), scan = JSON.parse(fs.readFileSync(path.join(DATA, 'scan', id + '.json'))), log = [];
+    const page = await b.newPage({ viewport: { width: 390, height: 844 } });
+    page.on('pageerror', function (e) { log.push('E ' + e.message); });
+    page.on('console', function (m) { if (m.type() === 'warning' || m.type() === 'error') log.push(m.text().slice(0, 160)); });
+    await page.addInitScript(stub, scan);
+    await page.goto('http://localhost:' + server.address().port + '/index.html');
+    await page.evaluate(function () { try { localStorage.clear(); } catch (e) { /* 使えなければそのまま */ } });
+    await page.reload();
+    await page.evaluate(function () { document.querySelector('button[data-mode="tennis"]').click(); });   // アプリでは隠れている
+    await page.setInputFiles(process.env.INPUT || '#file', path.join(DATA, 'v', id + '.mp4'));
+    await page.evaluate(function () { document.getElementById('loadBtn').click(); });
+    await page.waitForFunction(function () { return window.__out || !document.getElementById('stepReview').hidden || !document.getElementById('error').hidden; }, null, { timeout: 1500000 });
+    const r = await page.evaluate(function () {
+      const s = window.__out;
+      if (!s) return { clips: [], error: document.getElementById('error').hidden ? null : document.getElementById('error').textContent };
+      const g = function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2)]; };
+      return { clips: s.clips.filter(function (c) { return c.on; }).map(g), off: s.clips.filter(function (c) { return !c.on; }).map(g), court: s.courtPx, low: s.courtLow, net: !!s.net, play: !!s.play,
+        height: s.courtPx && window.Overlay && Overlay.cameraHeight ? Overlay.cameraHeight(s.courtPx) : null, 
+        has: { extra: !!s.extra, motion: !!s.motion, far: !!(s.motion && s.motion.far), steps: s.motion && s.motion.steps ? s.motion.steps.length : 0, body: (s.body || []).length, wsp: (s.wsp || []).length, spots: (s.spots || []).length, move: (s.move || []).length, kind: s.cutKind, mode: s.mode, net: typeof RallyNet, playReason: s.playReason } };
+    });
+    r.log = Array.from(new Set(log)).slice(0, 12);
+    fs.writeFileSync(path.join(DATA, 'out', id + '.json'), JSON.stringify(r));
+    console.log(id, ((Date.now() - t0) / 1000).toFixed(0) + '秒', '区間', r.clips.length, 'コート', !!r.court, '低い', r.low, r.height && r.height.toFixed(2), 'モデル', r.net, r.error || '', r.log.join(' / ').slice(0, 300));
+    await page.close();
+  }
+  await b.close(); server.close();
+})().catch(function (e) { console.error(e); process.exit(1); });
