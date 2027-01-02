@@ -486,6 +486,11 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
     const p = new Float64Array(2 * n).fill(-5), z = new Float64Array(2 * n).fill(-6); for (let i = 40; i < 56; i++) p[i] = 4; for (let i = 120; i < 130; i++) p[i] = 3; p[300] = -1.2;
     const S = D.netSpans([p, z, z], n);
     check('net: scores become clips with a little room', S.length === 2 && Math.abs(S[0].start - 19.5) < 0.6 && Math.abs(S[0].end - 28.75) < 0.6, JSON.stringify(S));
+    { // つながった 2 ポイントを、間の谷で分ける。選手が見えない短い谷と、片側にラリーが無い谷では分けない
+      const cut = (low, seen, late, arms) => { const q = new Float64Array(2 * n).fill(-5); for (let i = 40; i < 100; i++) q[i] = i < 56 ? 4 : i < 56 + low * 2 ? -2 : late; return D.netSplit([{ start: 19.5, end: 50 }], [q, z, z], Array.from({ length: 2 * n }, () => [0.5, 0.8, seen]), arms, null).map((c) => c.start + '-' + c.end).join(' '); };
+      const r = [cut(7, 0.3, 4), cut(7, 0, 4), cut(11, 0, 4), cut(5, 0.3, 4), cut(5, 0.3, 4, [[33, 33.6, 1, 0.5, 0.8]]), cut(5, 0.3, 4, [[33, 33.1, 1, 0.5, 0.8]]), cut(7, 0.3, -0.5)].map((x) => x.split(' ').length).join('');
+      check('net: two points joined in one clip are split at the long quiet part', r === '2121211', r);
+    }
     const old = [{ start: 22, end: 27 }, { start: 148, end: 153 }, { start: 170, end: 175 }], M = D.netMerge(old, [p, z, z], n, [{ start: 59, end: 66 }]);
     { // 前の段階でフォルトとされた所でも、モデルが強く確信していれば残す
       const w = Float64Array.from(p, (x, i) => i >= 118 && i <= 132 && x > 0 ? 3.8 : x), M2 = D.netMerge(old, [w, z, z], n, [{ start: 59, end: 66 }]);
