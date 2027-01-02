@@ -13,7 +13,7 @@ if (!process.env.NOBUILD) require('child_process').execFileSync('node', [path.jo
 fs.mkdirSync(path.join(DATA, 'out'), { recursive: true }); fs.mkdirSync(path.join(DATA, 'memo'), { recursive: true });
 // ダブルスの試合は、アプリで「ダブルス」を選んだときと同じ設定で解析する
 const PAIRS = new Set(JSON.parse(fs.readFileSync(path.join(__dirname, 'matches.json'), 'utf8')).filter(function (m) { return m.doubles; }).map(function (m) { return m.id; }));
-const KEEP = ['people', 'info', 'env', 'prep', 'motion', 'play', 'courtPx', 'courtLow', 'markCourt', 'serves', 'far', 'wsp', 'wspFps', 'fly', 'arms', 'move', 'spots', 'body', 'joints', 'extra', 'emptyCache'];
+const KEEP = ['people', 'boxes', 'info', 'env', 'prep', 'motion', 'play', 'courtPx', 'courtLow', 'markCourt', 'serves', 'far', 'wsp', 'wspFps', 'fly', 'arms', 'move', 'spots', 'body', 'joints', 'extra', 'emptyCache'];
 function swap(s, a, b) { if (s.split(a).length !== 2) throw new Error('app.js の形が変わった: ' + a); return s.replace(a, function () { return b; }); }
 function appJs() {
   let s = fs.readFileSync(path.join(WWW, 'app.js'), 'utf8');
@@ -35,7 +35,7 @@ function stub(scan) {
   window.__unpack = function (t) { return JSON.parse(t, function (k, v) { return v && v.__t ? new window[v.__t](v.a) : v; }); };
   const off = function () { return Promise.reject(new Error('差し替えなし')); }, none = function () { return Promise.resolve({}); };
   const ball = { addListener: function () { return Promise.resolve({ remove: function () {} }); }, cancel: none, frames: off, track: off, render: off, farServes: off,
-    serves: function () { return Promise.resolve({ t: scan.t, w: scan.wrist, fps: 8, fly: scan.flights, arms: scan.arms, move: scan.move, spots: scan.spots, people: scan.people, body: scan.body, joints: scan.joints }); } };
+    serves: function () { return Promise.resolve({ t: scan.t, w: scan.wrist, fps: 8, fly: scan.flights, arms: scan.arms, move: scan.move, spots: scan.spots, people: scan.people, boxes: scan.boxes, body: scan.body, joints: scan.joints }); } };
   const other = new Proxy({}, { get: function (o, k) { return k === 'then' ? undefined : k === 'addListener' ? ball.addListener : none; } });
   window.Capacitor = { getPlatform: function () { return 'ios'; }, isNativePlatform: function () { return true; }, isPluginAvailable: function () { return false; }, convertFileSrc: function (s) { return s; },
     registerPlugin: function (n) { return n === 'BallTrack' ? ball : other; }, Plugins: {} };

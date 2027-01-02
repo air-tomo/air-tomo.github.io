@@ -356,7 +356,7 @@
       const audioPart = tennisVideo ? 0.5 : 0.95;
       if (tennisVideo) band(0, 0.3);
       state.courtPx = null; state.courtLow = false; state.markCourt = null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
-      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.joints = null; state.people = null; state.sideByHand = state.sideAuto = false; state.extra = null; state.net = null; state.far = null;
+      state.play = null; state.motion = null; state.ballTrack = null; state.serves = null; state.wsp = null; state.fly = null; state.arms = null; state.move = null; state.spots = null; state.body = null; state.joints = null; state.people = state.boxes = null; state.sideByHand = state.sideAuto = false; state.extra = null; state.net = null; state.far = null;
       // サーブ探し（iPhone アプリ）は他の解析を待たずに進められるので、最初から裏で走らせておく
       let serveP = 0, serveShown = false;
       const serveJob = tennisVideo ? scanServes(function (r) { serveP = r; if (serveShown) setProgress(r); }) : null;
@@ -574,7 +574,7 @@
       if (state.serveRun !== run) return;   // 待っている間に別の動画の解析が始まった
       state.serves = r.t || [];
       if (state.took) state.took.prof = r.prof || null;
-      state.body = r.body || null; state.joints = r.joints || null; state.people = r.people || null; state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null; state.arms = r.arms || null; state.move = r.move || null; state.spots = r.spots ? r.spots.map(function (p) { return p.length === 3 ? p : null; }) : null;
+      state.body = r.body || null; state.joints = r.joints || null; state.people = r.people || null; state.boxes = r.boxes || null; state.wsp = r.w || null; state.wspFps = r.fps || 8; state.fly = r.fly || null; state.arms = r.arms || null; state.move = r.move || null; state.spots = r.spots ? r.spots.map(function (p) { return p.length === 3 ? p : null; }) : null;
       console.log('serves ' + JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), n: state.serves.length, fly: (state.fly || []).length }));
     } catch (e) { console.warn('serves', e); }
     finally { sub.remove(); }
@@ -640,8 +640,8 @@
     cutOver();
     applyNet();
     // 「ダブルス」の選び忘れ: シングルスのままだと本物のポイントを外すことがあるので、この動画だけ切り替えてやり直す（検出の設定で戻せる）
-    if (state.mode === 'tennis' && !state.settings.tennis.doubles && !state.sideByHand && !state.sideAuto && state.people &&
-      Detect.nearPair(state.people, state.clips.filter(function (c) { return c.on && !c.fault; }), courtRel()).pair) {
+    if (state.mode === 'tennis' && !state.settings.tennis.doubles && !state.sideByHand && !state.sideAuto &&
+      Detect.nearPair(state.people, state.boxes, state.clips.filter(function (c) { return c.on && !c.fault; }), courtRel())) {
       state.sideAuto = true; state.cutKind = kind;
       setDoubles(true, true);
       return redetect();
@@ -1382,7 +1382,7 @@
       state.cutKind = 'points'; state.mainOut = null;
       if (rec.doubles !== undefined) setDoubles(rec.doubles, true);
       state.courtPx = rec.court || null; state.courtLow = !!rec.courtLow; state.markCourt = rec.markCourt || null; state.courtMasks = null; state.trackMemo = null; state.trackOf = null;
-      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.people = null; state.sideByHand = state.sideAuto = false; state.joints = null; state.extra = rec.extra || null; state.net = rec.net || null; state.netOf = null;
+      state.play = rec.play || null; state.ballTrack = null; state.serves = rec.serves || null; state.far = rec.far || null; state.wsp = rec.wsp || null; state.wspFps = rec.wspFps || 8; state.fly = rec.fly || null; state.arms = rec.arms || null; state.move = rec.move || null; state.spots = rec.spots || null; state.body = null; state.people = state.boxes = null; state.sideByHand = state.sideAuto = false; state.joints = null; state.extra = rec.extra || null; state.net = rec.net || null; state.netOf = null;
       state.motion = rec.motion || (rec.play && rec.play.motion) || null;
       if (state.srcUrl && state.srcUrl.indexOf('blob:') === 0) URL.revokeObjectURL(state.srcUrl);
       state.srcUrl = f.remote ? f.url : URL.createObjectURL(f);

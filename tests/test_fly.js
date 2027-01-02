@@ -84,9 +84,9 @@ check('practice video: nothing removed', D.warmupEnd(wc, [], wf, court, 400) ===
   const court = [[0.1, 0.9], [0.9, 0.9], [0.65, 0.4], [0.35, 0.4]], clips = [{ start: 10, end: 30 }], k = 16 / 9;
   const rows = (t0, n, ...who) => Array.from({ length: n }, (x, i) => [t0 + i * 0.5].concat(...who));
   const a = [0.5 * k, 0.88, 0.3], b = [0.4 * k, 0.6, 0.15], far = [0.5 * k, 0.42, 0.08], out = [0.02 * k, 0.6, 0.2];
-  const pair = (r) => D.nearPair(r, clips, court).pair;
-  const got = [pair(rows(10, 40, a, b)), pair(rows(10, 40, a)), pair(rows(10, 40, a, far)), pair(rows(10, 40, a, out)), pair(rows(40, 40, a, b)), pair(rows(10, 2, a, b)), pair(null)];
-  check('doubles only when two stand on the near court during points', got.join() === 'true,false,false,false,false,false,false', got.join(' '));
+  const pair = (r, b) => D.nearPair(r, b || null, clips, court), twice = [0.52 * k, 0.87, 0.25];
+  const got = [pair(rows(10, 40, a, b)), pair(rows(10, 40, a)), pair(rows(10, 40, a, far)), pair(rows(10, 40, a, out)), pair(rows(40, 40, a, b)), pair(rows(10, 2, a, b)), pair(null), pair(null, rows(10, 40, a, b)), pair(null, rows(10, 40, a, twice)), pair(null, rows(10, 3, a, b).concat(rows(11.5, 37, a)))];
+  check('doubles only when two stand on the near court during points', got.join() === 'true,false,false,false,false,false,false,true,false,false', got.join(' '));
 }
 { // モデルの計算: WebAssembly でも、JavaScript だけで計算しても同じ値になる
   const r = (n) => Float32Array.from({ length: n }, (x, i) => Math.sin(i * 12.9898) * 2), far = [];

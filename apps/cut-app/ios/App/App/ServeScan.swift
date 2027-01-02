@@ -50,10 +50,10 @@ final class ServeScan {
     /// 手前のコートに 2 人いるか（ダブルスか）を見るのに使う
     var people: [[Double]] = []
 
-    /// 2 秒ごとの、人の枠 [秒, 真ん中の x, 一番下の y, 高さ, …]（people と同じ並び）。体の検出より小さい人に強い。
-    /// boxes は画面全体、boxesZoom はネットのあたり（画面の真ん中の帯）を拡大して探したもの。testCrowd のときだけ取る（比べるため）
-    var testCrowd = false
-    var boxes: [[Double]] = [], boxesZoom: [[Double]] = []
+    /// 人の枠 [秒, 真ん中の x, 一番下の y, 高さ, …]（people と同じ並び）。体の検出より小さい人（ネット際の味方）に強い。
+    /// 画面全体と、ネットのあたりを拡大した 2 枚で探す。同じ人が重なって入るので、cut/detect.js nearPair で 1 人にまとめる。
+    /// 2 秒に 1 回。長い動画では間隔を広げて、1 本で 240 回くらいまでにする
+    var boxes: [[Double]] = []
 
     /// どこで時間がかかったか（秒）。read は動画を読む、poseWait / flyWait は体の検出・ボール探しの空きを待った時間、all は全体
     var prof: [String: Double] = [:]
@@ -88,7 +88,8 @@ final class ServeScan {
         let flyQ = DispatchQueue(label: "serve.fly", qos: .userInitiated), seq = DispatchQueue(label: "serve.seq", qos: .userInitiated)
         let poseQ = DispatchQueue(label: "serve.pose", qos: .userInitiated, attributes: .concurrent)
         let flyRoom = DispatchSemaphore(value: 8), poseRoom = DispatchSemaphore(value: 4)   // ためておくコマの上限（メモリを使いすぎない）
-        final class First { var f: Frame? = nil; let all = People(); var box: [Double] = [], boxZoom: [Double] = []; let ready = DispatchSemaphore(value: 0) }
+        let boxStep = dur.isFinite && dur > 0 ? max(16, Int(dur * fps / 240 / 2) * 2) : 16   // every が 2 なので偶数
+        final class First { var f: Frame? = nil; let all = People(); var box: [Double] = []; let ready = DispatchSemaphore(value: 0) }
         func drain() { flyQ.sync {}; seq.sync {} }
         defer { drain(); fly_free(fly) }
         let began = CFAbsoluteTimeGetCurrent()
@@ -122,12 +123,12 @@ final class ServeScan {
             let first = First()
             poseQ.async {
                 autoreleasepool { first.f = self.cancelled ? nil : ServeScan.nearPlayer(VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:]), in: CGRect(x: 0, y: 0, width: 1, height: 1), t: t, aspect: aspect, near: nil, all: at % 4 == 0 ? first.all : nil) }
-                if self.testCrowd && at % 16 == 0 && !self.cancelled {
+                if at % boxStep == 0 && !self.cancelled {
                     autoreleasepool {
                         let im = CIImage(cvPixelBuffer: pb).oriented(orient)
                         first.box = ServeScan.humanBoxes(VNImageRequestHandler(ciImage: im, options: [:]), in: CGRect(x: 0, y: 0, width: 1, height: 1), aspect: aspect)
                         for x in [0.1, 0.45] {
-                            if let (h, r) = self.zoom(im, CGRect(x: x, y: 0.3, width: 0.45, height: 0.45)) { first.boxZoom += ServeScan.humanBoxes(h, in: r, aspect: aspect) }
+                            if let (h, r) = self.zoom(im, CGRect(x: x, y: 0.3, width: 0.45, height: 0.45)) { first.box += ServeScan.humanBoxes(h, in: r, aspect: aspect) }
                         }
                     }
                 }
@@ -137,9 +138,7 @@ final class ServeScan {
                 first.ready.wait()
                 for _ in 0..<skipped { frames.append(nil); self.how.append(0) }
                 if !self.cancelled {
-                    if self.testCrowd && at % 16 == 0 {
-                        self.boxes.append([(t * 100).rounded() / 100] + first.box); self.boxesZoom.append([(t * 100).rounded() / 100] + first.boxZoom)
-                    }
+                    if at % boxStep == 0 { self.boxes.append([(t * 100).rounded() / 100] + first.box) }
                     if !first.all.list.isEmpty { self.people.append([(t * 100).rounded() / 100] + first.all.list) }
                     frames.append(autoreleasepool { self.find(pb, first: first.f, orient: orient, t: t, aspect: aspect, last: frames.suffix(12).reversed().compactMap { $0 }.first) })
                     if dur > 0 && at % 40 == 0 { progress?(min(1, t / dur)) }
