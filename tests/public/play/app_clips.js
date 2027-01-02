@@ -13,7 +13,7 @@ if (!process.env.NOBUILD) require('child_process').execFileSync('node', [path.jo
 fs.mkdirSync(path.join(DATA, 'out'), { recursive: true }); fs.mkdirSync(path.join(DATA, 'memo'), { recursive: true });
 // ダブルスの試合は、アプリで「ダブルス」を選んだときと同じ設定で解析する
 const PAIRS = new Set(JSON.parse(fs.readFileSync(path.join(__dirname, 'matches.json'), 'utf8')).filter(function (m) { return m.doubles; }).map(function (m) { return m.id; }));
-const KEEP = ['info', 'env', 'prep', 'motion', 'play', 'courtPx', 'courtLow', 'markCourt', 'serves', 'far', 'wsp', 'wspFps', 'fly', 'arms', 'move', 'spots', 'body', 'joints', 'extra', 'emptyCache'];
+const KEEP = ['people', 'info', 'env', 'prep', 'motion', 'play', 'courtPx', 'courtLow', 'markCourt', 'serves', 'far', 'wsp', 'wspFps', 'fly', 'arms', 'move', 'spots', 'body', 'joints', 'extra', 'emptyCache'];
 function swap(s, a, b) { if (s.split(a).length !== 2) throw new Error('app.js の形が変わった: ' + a); return s.replace(a, function () { return b; }); }
 function appJs() {
   let s = fs.readFileSync(path.join(WWW, 'app.js'), 'utf8');
@@ -35,7 +35,7 @@ function stub(scan) {
   window.__unpack = function (t) { return JSON.parse(t, function (k, v) { return v && v.__t ? new window[v.__t](v.a) : v; }); };
   const off = function () { return Promise.reject(new Error('差し替えなし')); }, none = function () { return Promise.resolve({}); };
   const ball = { addListener: function () { return Promise.resolve({ remove: function () {} }); }, cancel: none, frames: off, track: off, render: off, farServes: off,
-    serves: function () { return Promise.resolve({ t: scan.t, w: scan.wrist, fps: 8, fly: scan.flights, arms: scan.arms, move: scan.move, spots: scan.spots, body: scan.body, joints: scan.joints }); } };
+    serves: function () { return Promise.resolve({ t: scan.t, w: scan.wrist, fps: 8, fly: scan.flights, arms: scan.arms, move: scan.move, spots: scan.spots, people: scan.people, body: scan.body, joints: scan.joints }); } };
   const other = new Proxy({}, { get: function (o, k) { return k === 'then' ? undefined : k === 'addListener' ? ball.addListener : none; } });
   window.Capacitor = { getPlatform: function () { return 'ios'; }, isNativePlatform: function () { return true; }, isPluginAvailable: function () { return false; }, convertFileSrc: function (s) { return s; },
     registerPlugin: function (n) { return n === 'BallTrack' ? ball : other; }, Plugins: {} };
@@ -52,7 +52,8 @@ function stub(scan) {
     await page.evaluate(function () { try { localStorage.clear(); } catch (e) { /* 使えなければそのまま */ } });
     await page.reload();
     await page.evaluate(function () { document.querySelector('button[data-mode="tennis"]').click(); });   // アプリでは隠れている
-    if (PAIRS.has(id)) await page.evaluate(function () { const r = document.querySelector('input[name="pickSide"][value="doubles"]'); r.checked = true; r.dispatchEvent(new Event('change')); });
+    // AUTO=1: ダブルスの選び忘れ。アプリが自分で見分けるかを見る
+    if (PAIRS.has(id) && !process.env.AUTO) await page.evaluate(function () { const r = document.querySelector('input[name="pickSide"][value="doubles"]'); r.checked = true; r.dispatchEvent(new Event('change')); });
     const memo = path.join(DATA, 'memo', id + '.json');
     if (process.env.MEMO) await page.evaluate(function (t) { const v = window.__unpack(t); return window.__redo(v); }, fs.readFileSync(memo, 'utf8'));
     else {
@@ -65,7 +66,7 @@ function stub(scan) {
       const s = window.__out;
       if (!s) return { clips: [], error: document.getElementById('error').hidden ? null : document.getElementById('error').textContent };
       const g = function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2)]; };
-      return { clips: s.clips.filter(function (c) { return c.on; }).map(g), off: s.clips.filter(function (c) { return !c.on; }).map(function (c) { return g(c).concat(c.fault ? 'フォルト' : c.practice ? '練習' : c.dead ? 'プレーではない' : c.empty ? '人の動きなし' : 'その他', c.detail || ''); }), took: s.took && s.took.parts, court: s.courtPx, low: s.courtLow, net: !!s.net, play: !!s.play,
+      return { clips: s.clips.filter(function (c) { return c.on; }).map(g), off: s.clips.filter(function (c) { return !c.on; }).map(function (c) { return g(c).concat(c.fault ? 'フォルト' : c.practice ? '練習' : c.dead ? 'プレーではない' : c.empty ? '人の動きなし' : 'その他', c.detail || ''); }), took: s.took && s.took.parts, pair: !!s.sideAuto, court: s.courtPx, low: s.courtLow, net: !!s.net, play: !!s.play,
         height: s.courtPx && window.Overlay && Overlay.cameraHeight ? Overlay.cameraHeight(s.courtPx) : null, 
         has: { extra: !!s.extra, motion: !!s.motion, far: !!(s.motion && s.motion.far), steps: s.motion && s.motion.steps ? s.motion.steps.length : 0, body: (s.body || []).length, wsp: (s.wsp || []).length, spots: (s.spots || []).length, move: (s.move || []).length, kind: s.cutKind, mode: s.mode, net: typeof RallyNet, playReason: s.playReason } };
     });

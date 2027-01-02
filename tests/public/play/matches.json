@@ -101,7 +101,7 @@
 {"id": "s5", "url": "https://archive.org/download/WHS_Tennis_vs_Medfield_5_18_2017/WHS_Tennis_vs_Medfield_5_18_2017.mp4", "t": 1500, "d": 480, "use": "tune", "scan": 51776994204},
 {"id": "sb1", "url": "https://archive.org/download/soatvma-SBRHS_Girl_s_Tennis_-_S-B_Blue_Raiders_vs._Apponequet_Lakers/SBRHS_Girl_s_Tennis_-_S-B_Blue_Raiders_vs._Apponequet_Lakers.mp4", "t": 900, "d": 480, "use": "", "scan": 51845189048},
 {"id": "sc", "url": "https://archive.org/download/WHS_Tennis_vs_Medfield_5_18_2017/WHS_Tennis_vs_Medfield_5_18_2017.mp4", "t": 3600, "d": 300, "use": "tune", "scan": 51927009526},
-{"id": "se", "url": "https://archive.org/download/WHS_Boys_Tennis_States_Tournament_5_13_17/WHS_Boys_Tennis_States_Tournament_5_13_17.mp4", "t": 180, "d": 360, "use": "", "scan": 51927009526},
+{"id": "se", "url": "https://archive.org/download/WHS_Boys_Tennis_States_Tournament_5_13_17/WHS_Boys_Tennis_States_Tournament_5_13_17.mp4", "t": 180, "d": 360, "use": "", "scan": 51927009526, "doubles": true},
 {"id": "sf", "url": "https://archive.org/download/WHS_Boys_Tennis_vs_Holliston_5_12_17/WHS_Boys_Tennis_vs_Holliston_5_12_17.mp4", "t": 776, "d": 300, "use": "", "scan": 51927009526},
 {"id": "sg", "url": "https://archive.org/download/WHS_Boys_Tennis_V_Medfield_4_28_17/WHS_Boys_Tennis_V_Medfield_4_28_17.mp4", "t": 6246, "d": 300, "use": "", "scan": 51927009526},
 {"id": "sh", "url": "https://archive.org/download/WHS_Boys_Tennis_Vs_Dover_Sherborn/WHS_Boys_Tennis_Vs_Dover_Sherborn.mp4", "t": 3220, "d": 300, "use": "tune", "scan": 51917645975},

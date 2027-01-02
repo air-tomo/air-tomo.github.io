@@ -80,6 +80,14 @@ check('practice video: nothing removed', D.warmupEnd(wc, [], wf, court, 400) ===
   const c = (d, hits) => D.longRally({ start: 10, end: 10 + d, hits });
   check('only a dense long rally counts as warm-up', c(60, 45) && !c(50.5, 20) && !c(52, 27) && !c(40, 40), [c(60, 45), c(50.5, 20), c(52, 27), c(40, 40)].join(' '));
 }
+{ // ダブルス: 切り出した区間の中で、手前のコートに 2 人いるコマが続けてあるときだけ
+  const court = [[0.1, 0.9], [0.9, 0.9], [0.65, 0.4], [0.35, 0.4]], clips = [{ start: 10, end: 30 }], k = 16 / 9;
+  const rows = (t0, n, ...who) => Array.from({ length: n }, (x, i) => [t0 + i * 0.5].concat(...who));
+  const a = [0.5 * k, 0.88, 0.3], b = [0.4 * k, 0.6, 0.15], far = [0.5 * k, 0.42, 0.08], out = [0.02 * k, 0.6, 0.2];
+  const pair = (r) => D.nearPair(r, clips, court).pair;
+  const got = [pair(rows(10, 40, a, b)), pair(rows(10, 40, a)), pair(rows(10, 40, a, far)), pair(rows(10, 40, a, out)), pair(rows(40, 40, a, b)), pair(rows(10, 2, a, b)), pair(null)];
+  check('doubles only when two stand on the near court during points', got.join() === 'true,false,false,false,false,false,false', got.join(' '));
+}
 { // モデルの計算: WebAssembly でも、JavaScript だけで計算しても同じ値になる
   const r = (n) => Float32Array.from({ length: n }, (x, i) => Math.sin(i * 12.9898) * 2), far = [];
   [[7, 5, 1, 1, 613], [8, 6, 3, 4, 300], [6, 7, 5, 16, 1037], [4, 3, 5, 2, 9]].forEach(([n, m, K, d, T]) => {
@@ -580,7 +588,7 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       check('more: a finished point is left alone', k2.every((x, i) => x.end === s2[i].end && !x.join), '');
       check('more: without the balls nothing changes', D.moreEnds(two(), two(), Object.assign({}, src3, { fly: [] }), mo, RM).every((x) => !x.join), '');
       const app = require('fs').readFileSync(__dirname + '/../cut/app.js', 'utf8');
-      check('app cuts the tails after dropping empty clips', /applyDead\(\);\s+cutOver\(\);\s+applyNet\(\);\s+numberClips\(\);/.test(app), 'cut/app.js');
+      check('app cuts the tails after dropping empty clips', /applyDead\(\);\s+cutOver\(\);\s+applyNet\(\);[^}]*Detect\.nearPair\([^]*?return redetect\(\);\s+\}\s+numberClips\(\);/.test(app), 'cut/app.js');
     }
     const off = (o, m) => !D.walkClips(c, Object.assign({}, base, { spots: walk }, o), m || mo, RM).some(Boolean);
     check('walk rule stays off: eye level, few balls, no positions, no far motion', off({ near: true }) && off({ fly: [] }) && off({ spots: null }) && off({}, { steps: mo.steps }), 'ok');
