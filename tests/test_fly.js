@@ -491,6 +491,14 @@ check('app cuts walking to the net only for a low camera', /lowCam\(\) && state\
       const r = [cut(7, 0.3, 4), cut(7, 0, 4), cut(11, 0, 4), cut(5, 0.3, 4), cut(5, 0.3, 4, [[33, 33.6, 1, 0.5, 0.8]]), cut(5, 0.3, 4, [[33, 33.1, 1, 0.5, 0.8]]), cut(7, 0.3, -0.5)].map((x) => x.split(' ').length).join('');
       check('net: two points joined in one clip are split at the long quiet part', r === '2121211', r);
     }
+    { // 構える側が左右入れ替わったのに、間に区間が無い: 点が少し上がっていれば足す。同じ側・点が低い・もう区間がある所では足さない
+      const ct = [[0.1, 0.8], [0.9, 0.8], [0.6, 0.35], [0.4, 0.35]];
+      const turn = (x2, top, taken) => { const q = new Float64Array(2 * n).fill(-6); for (let i = 58; i < 63; i++) q[i] = top;
+        const sp = Array.from({ length: 2 * n }, (_, i) => i >= 40 && i < 60 ? [0.75 * 16 / 9, 0.82, 0.3] : i >= 76 && i < 100 ? [x2 * 16 / 9, 0.82, 0.3] : [0.5, 0.5, 0]);
+        return D.netTurns(taken, [q, z, z], sp, ct, n).map((c) => c.start + '-' + c.end).join(' '); };
+      const r = [turn(0.25, 0.2, []), turn(0.75, 0.2, []), turn(0.25, -2, []), turn(0.25, 0.2, [{ start: 28, end: 33 }]), turn(0.25, 0.2, [{ start: 12, end: 19 }])];
+      check('net: a side change with no clip in between gets one', r.join('/') === '28.5-32.25////28.5-32.25', r.join('/'));
+    }
     const old = [{ start: 22, end: 27 }, { start: 148, end: 153 }, { start: 170, end: 175 }], M = D.netMerge(old, [p, z, z], n, [{ start: 59, end: 66 }]);
     { // 前の段階でフォルトとされた所でも、モデルが強く確信していれば残す
       const w = Float64Array.from(p, (x, i) => i >= 118 && i <= 132 && x > 0 ? 3.8 : x), M2 = D.netMerge(old, [w, z, z], n, [{ start: 59, end: 66 }]);
