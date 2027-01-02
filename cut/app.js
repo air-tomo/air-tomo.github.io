@@ -1006,11 +1006,11 @@
     drop(Detect.walkClips(state.clips, more, state.motion, RallyModel));
   }
 
-  // 試合前のラリー練習（ウォームアップ）: 45 秒以上つづく打ち合い。試合のポイントは公開の試合 322 本で最長 38 秒だった
+  // 試合前のラリー練習（ウォームアップ）: 45 秒以上、休みなくつづく打ち合い（Detect.longRally）
   function applyWarmup() {
     const real = state.mode === 'tennis' ? Detect.inMatch(state.clips, armsNow(), state.spots && nearNow().spots, courtRel()) : [];
     state.clips.forEach(function (c, i) {
-      if (!c.fault && !real[i] && c.end - c.start >= 45 && (c.hits || 0) >= 20) { c.on = false; c.practice = true; c.practiceKind = 'ラリー練習（ウォームアップ）'; }
+      if (!c.fault && !real[i] && Detect.longRally(c)) { c.on = false; c.practice = true; c.practiceKind = 'ラリー練習（ウォームアップ）'; }
     });
     // 動画の頭から続く打ち合い（サーブで始まらない）
     if (state.mode !== 'tennis' || !state.arms || !state.fly || !state.courtPx) return;

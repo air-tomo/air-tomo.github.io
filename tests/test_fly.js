@@ -76,6 +76,10 @@ check('warm-up before the match is found', we >= 200 && we <= 300, we);
 check('serves in the first minutes: not a warm-up', D.warmupEnd(wc, wc.map((c) => [c.start + 1, c.start + 1.4, 1]), wf, court, 1200) === 0, 0);
 check('match from the start: nothing removed', D.warmupEnd(wc.slice(7), wa, wf.slice(75), court, 1200) === 0, 0);
 check('practice video: nothing removed', D.warmupEnd(wc, [], wf, court, 400) === 0, 0);
+{ // 長い打ち合いだけを練習とみなす。打球がまばらな長い区間は、ポイントがつながったもの
+  const c = (d, hits) => D.longRally({ start: 10, end: 10 + d, hits });
+  check('only a dense long rally counts as warm-up', c(60, 45) && !c(50.5, 20) && !c(52, 27) && !c(40, 40), [c(60, 45), c(50.5, 20), c(52, 27), c(40, 40)].join(' '));
+}
 { // モデルの計算: WebAssembly でも、JavaScript だけで計算しても同じ値になる
   const r = (n) => Float32Array.from({ length: n }, (x, i) => Math.sin(i * 12.9898) * 2), far = [];
   [[7, 5, 1, 1, 613], [8, 6, 3, 4, 300], [6, 7, 5, 16, 1037], [4, 3, 5, 2, 9]].forEach(([n, m, K, d, T]) => {
