@@ -12,6 +12,8 @@ import CoreImage
 /// 公開の試合 1 本と自分たちの試合 4 本で、同じ決まり（別の姿勢推定モデル）がポイントの始まりの 41 本中 40 本を捉えた
 final class ServeScan {
     struct Frame { let t: Double; let h: Double; let footX: Double; let footY: Double; let up: Bool; let wrists: [(Double, Double)?]; let midX: Double; let bottom: Double; let shape: [Double]; var joints: [Double] = [] }
+    /// 1 コマで見つけた人（別々のコマを同時に見るので、コマごとに持つ）
+    final class People { var list: [Double] = [] }
     var cancelled = false
     /// 見失ったコマを拡大して探し直すか（比べるときだけ切る）
     var rescue = true
@@ -43,6 +45,10 @@ final class ServeScan {
     /// 1 コマごとの手前の選手の骨格 17 点（鼻・目・耳・肩・ひじ・手首・腰・ひざ・足首。左右の順）を [x, y, x, y, …] で。
     /// x は横÷縦を掛けて画面の高さに対する割合にそろえる。はっきり見えない点は -1、選手が見えないコマは空
     var joints: [[Double]] = []
+
+    /// 0.5 秒ごとの、画面全体で見つけた人全員 [秒, 真ん中の x, 一番下の y, 体の高さ, 次の人の x, …]。x は横÷縦を掛けて高さにそろえる。
+    /// 手前のコートに 2 人いるか（ダブルスか）を見るのに使う
+    var people: [[Double]] = []
 
     /// どこで時間がかかったか（秒）。read は動画を読む、poseWait / flyWait は体の検出・ボール探しの空きを待った時間、all は全体
     var prof: [String: Double] = [:]
@@ -77,7 +83,7 @@ final class ServeScan {
         let flyQ = DispatchQueue(label: "serve.fly", qos: .userInitiated), seq = DispatchQueue(label: "serve.seq", qos: .userInitiated)
         let poseQ = DispatchQueue(label: "serve.pose", qos: .userInitiated, attributes: .concurrent)
         let flyRoom = DispatchSemaphore(value: 8), poseRoom = DispatchSemaphore(value: 4)   // ためておくコマの上限（メモリを使いすぎない）
-        final class First { var f: Frame? = nil; let ready = DispatchSemaphore(value: 0) }
+        final class First { var f: Frame? = nil; let all = People(); let ready = DispatchSemaphore(value: 0) }
         func drain() { flyQ.sync {}; seq.sync {} }
         defer { drain(); fly_free(fly) }
         let began = CFAbsoluteTimeGetCurrent()
@@ -110,13 +116,14 @@ final class ServeScan {
             timed(&poseWait) { poseRoom.wait() }
             let first = First()
             poseQ.async {
-                autoreleasepool { first.f = self.cancelled ? nil : ServeScan.nearPlayer(VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:]), in: CGRect(x: 0, y: 0, width: 1, height: 1), t: t, aspect: aspect, near: nil) }
+                autoreleasepool { first.f = self.cancelled ? nil : ServeScan.nearPlayer(VNImageRequestHandler(cvPixelBuffer: pb, orientation: orient, options: [:]), in: CGRect(x: 0, y: 0, width: 1, height: 1), t: t, aspect: aspect, near: nil, all: at % 4 == 0 ? first.all : nil) }
                 first.ready.signal()
             }
             seq.async {
                 first.ready.wait()
                 for _ in 0..<skipped { frames.append(nil); self.how.append(0) }
                 if !self.cancelled {
+                    if !first.all.list.isEmpty { self.people.append([(t * 100).rounded() / 100] + first.all.list) }
                     frames.append(autoreleasepool { self.find(pb, first: first.f, orient: orient, t: t, aspect: aspect, last: frames.suffix(12).reversed().compactMap { $0 }.first) })
                     if dur > 0 && at % 40 == 0 { progress?(min(1, t / dur)) }
                 }
@@ -203,7 +210,7 @@ final class ServeScan {
     /// 画面下側（足が画面の 46% より下）にいる一番大きい人の、手首・頭・足。
     /// 1.5 m より低いカメラでは、手前の選手の足が 46% より上に来ることがある（足元が金網やネットで隠れたときも）。背が画面の 2 割を超える人は奥の選手ではないので、足の位置によらず入れる
     /// r は h の画像が画面のどこか（Vision の座標）。near があれば、その選手の近くにいる同じくらいの大きさの人だけ
-    static func nearPlayer(_ h: VNImageRequestHandler, in r: CGRect, t: Double, aspect: Double, near: Frame?) -> Frame? {
+    static func nearPlayer(_ h: VNImageRequestHandler, in r: CGRect, t: Double, aspect: Double, near: Frame?, all: People? = nil) -> Frame? {
         let req = VNDetectHumanBodyPoseRequest()
         do { try h.perform([req]) } catch { return nil }
         var best: Frame? = nil
@@ -219,6 +226,10 @@ final class ServeScan {
                 return Double(r.minX + p.location.x * r.width)
             }
             let ys = pts.values.filter { $0.confidence >= 0.3 }.map { 1 - Double(r.minY + $0.location.y * r.height) }
+            if let all = all, let u = ys.min(), let b = ys.max(), b - u > 0.05 {
+                let px = pts.values.filter { $0.confidence >= 0.3 }.map { Double(r.minX + $0.location.x * r.width) }
+                all.list += [((px.min() ?? 0) + (px.max() ?? 0)) / 2 * aspect, b, b - u].map { ($0 * 1000).rounded() / 1000 }
+            }
             guard let top = ys.min(), let bottom = ys.max(), bottom > 0.46 || bottom - top > 0.2 else { continue }
             let height = bottom - top
             guard height > 0.05 else { continue }

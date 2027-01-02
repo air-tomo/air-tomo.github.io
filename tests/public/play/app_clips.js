@@ -11,6 +11,8 @@ const { chromium } = require('playwright');
 const ROOT = path.resolve(__dirname, '../../..'), DATA = process.env.DATA || '/tmp/app_clips', WWW = path.join(ROOT, 'apps/cut-app/www');
 if (!process.env.NOBUILD) require('child_process').execFileSync('node', [path.join(ROOT, 'apps/cut-app/build.js')]);
 fs.mkdirSync(path.join(DATA, 'out'), { recursive: true }); fs.mkdirSync(path.join(DATA, 'memo'), { recursive: true });
+// ダブルスの試合は、アプリで「ダブルス」を選んだときと同じ設定で解析する
+const PAIRS = new Set(JSON.parse(fs.readFileSync(path.join(__dirname, 'matches.json'), 'utf8')).filter(function (m) { return m.doubles; }).map(function (m) { return m.id; }));
 const KEEP = ['info', 'env', 'prep', 'motion', 'play', 'courtPx', 'courtLow', 'markCourt', 'serves', 'far', 'wsp', 'wspFps', 'fly', 'arms', 'move', 'spots', 'body', 'joints', 'extra', 'emptyCache'];
 function swap(s, a, b) { if (s.split(a).length !== 2) throw new Error('app.js の形が変わった: ' + a); return s.replace(a, function () { return b; }); }
 function appJs() {
@@ -50,6 +52,7 @@ function stub(scan) {
     await page.evaluate(function () { try { localStorage.clear(); } catch (e) { /* 使えなければそのまま */ } });
     await page.reload();
     await page.evaluate(function () { document.querySelector('button[data-mode="tennis"]').click(); });   // アプリでは隠れている
+    if (PAIRS.has(id)) await page.evaluate(function () { const r = document.querySelector('input[name="pickSide"][value="doubles"]'); r.checked = true; r.dispatchEvent(new Event('change')); });
     const memo = path.join(DATA, 'memo', id + '.json');
     if (process.env.MEMO) await page.evaluate(function (t) { const v = window.__unpack(t); return window.__redo(v); }, fs.readFileSync(memo, 'utf8'));
     else {
