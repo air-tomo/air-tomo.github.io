@@ -76,6 +76,14 @@ check('warm-up before the match is found', we >= 200 && we <= 300, we);
 check('serves in the first minutes: not a warm-up', D.warmupEnd(wc, wc.map((c) => [c.start + 1, c.start + 1.4, 1]), wf, court, 1200) === 0, 0);
 check('match from the start: nothing removed', D.warmupEnd(wc.slice(7), wa, wf.slice(75), court, 1200) === 0, 0);
 check('practice video: nothing removed', D.warmupEnd(wc, [], wf, court, 400) === 0, 0);
+{ // 練習とみなして外す前に、試合の途中かを見る: 相手のサーブを受けて左右交互に立つ・手前のサーブで始まる
+  const cs = [0, 30, 60, 100].map((t) => ({ start: t, end: t + 8 })), L = [court[0][0] + 0.05, court[0][1]], R = [court[1][0] - 0.05, court[1][1]];
+  const stand = (f) => { const o = []; cs.forEach((c, k) => { for (let i = 0; i < 8; i++) { const q = f(k); o[c.start * 2 + i] = [q[0] * 16 / 9, q[1], 0.3]; } }); return Array.from(o, (x) => x || null); };
+  const mid = [(L[0] + R[0]) / 2, L[1]];
+  check('receiving from alternating sides is a match', D.inMatch(cs, [], stand((k) => (k % 2 ? L : R)), court).every(Boolean), 'ok');
+  check('standing in the middle or on one side is not proof of a match', !D.inMatch(cs, [], stand(() => mid), court).some(Boolean) && !D.inMatch(cs, [], stand(() => L), court).some(Boolean), 'ok');
+  check('a clip that starts with a near serve is a match', D.inMatch(cs, [[31, 31.5, 1]], null, court).join() === 'false,true,false,false', 'ok');
+}
 // 7) 高い位置: 取りこぼした手前のサーブを足し、1st サーブのフォルトを外す
 const an = D.addNearServes([{ start: 98.5, end: 104 }, { start: 200, end: 210 }], [[100, 100.4, 1], [108, 108.4, 1], [150, 150.4, 1], [190, 190.4, 1]],
   [fl(100.6), fl(108.6), fl(109.8), fl(150.6), fl(151.8), fl(190.6)], court);

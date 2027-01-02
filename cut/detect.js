@@ -1362,6 +1362,37 @@
     });
   }
 
+  /* 試合の途中だと分かる区間。返り値は clips と同じ並びの true / false。練習とみなして外す前に確かめる。
+       ・手前の選手のサーブで始まる、または前に手前のサーブが 2 本以上ある
+       ・相手のサーブを受けるとき、手前の選手は 1 ポイントごとに右と左へ交互に立つ（真ん中から 1.6 m 以上）。その並びの中にある
+     公開の試合 31 本で、練習とみなして外した 4 本・15 区間は、全部が本物のポイントを含んでいた
+     （45 秒つづいたラリー、打球音の小さい屋内、となりのコートの球が飛び続ける会場での相手のサービスゲーム）。
+     spots は 0.5 秒ごとの [体の真ん中の x × 横÷縦, 一番下の y, 体の高さ] */
+  const STAND_M = 1.6, STAND_RUN = 3;
+  function inMatch(clips, arms, spots, court, aspect) {
+    const serves = (arms || []).filter(function (a) { return a[2]; });
+    const ok = clips.map(function (c) {
+      return serves.some(function (a) { return a[0] > c.start - 2 && a[0] < c.start + 5; }) || serves.filter(function (a) { return a[0] < c.start; }).length >= 2;
+    });
+    if (!court || !spots || !spots.length) return ok;
+    const side = netDistance(court, true);
+    const at = clips.map(function (c) {
+      const v = [];
+      for (let i = Math.round(c.start * 2); i < (c.start + 3) * 2; i++) if (spots[i] && spots[i].length) v.push(side(spots[i][0] / (aspect || 16 / 9), spots[i][1]));
+      v.sort(function (x, y) { return x - y; });
+      const m = v.length ? v[v.length >> 1] : 0;
+      return Math.abs(m) >= STAND_M && Math.abs(m) <= FOOT_WIDE ? Math.sign(m) : 0;
+    });
+    // 左右が交互に続くところ。間が 1 分より空いたら別に数える
+    for (let i = 0; i < clips.length; i++) {
+      let j = i;
+      while (at[j] && j + 1 < clips.length && at[j + 1] === -at[j] && clips[j + 1].start - clips[j].start < 90) j++;
+      if (j - i + 1 >= STAND_RUN) for (let k = i; k <= j; k++) ok[k] = true;
+      i = Math.max(i, j - 1);
+    }
+    return ok;
+  }
+
   // 試合前の打ち合いの終わり（秒）。動画の頭から 3 分以上、球が休みなく飛び続けていて、サーブで始まる区間がほとんど無いときだけ返す。
   // 頭の 3 分のうち球が飛んでいる割合（3 秒きざみ）: 打ち合い 2 本は 0.65・0.72、試合 17 本は 1 本を除いて 0.57 以下。
   // その 1 本（0.65）は、手前の選手のサーブが並んでいるので分かれる。無い・決められないときは 0
@@ -2673,7 +2704,7 @@
     deadClips: deadClips, absentClips: absentClips, deadScores: deadScores,
     SR: SR, HOP_SEC: HOP_SEC, GOLF: GOLF, TENNIS: TENNIS,
     createAccumulator: createAccumulator, accumulate: accumulate, envelope: envelope, prepare: prepare,
-    netInputs: netInputs, poseInputs: poseInputs, poseScores: poseScores, canNet: canNet, netScores: netScores, netFor: netFor, netSpans: netSpans, netMerge: netMerge, netHidden: netHidden, netFaults: netFaults, netRealInputs: netRealInputs, netUnreal: netUnreal, netStarts: netStarts, walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, overInputs: overInputs, overEnds: overEnds, beginInputs: beginInputs, beginStarts: beginStarts, moreInputs: moreInputs, moreEnds: moreEnds, trimClips: trimClips, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
+    netInputs: netInputs, poseInputs: poseInputs, poseScores: poseScores, canNet: canNet, netScores: netScores, netFor: netFor, netSpans: netSpans, netMerge: netMerge, netHidden: netHidden, netFaults: netFaults, netRealInputs: netRealInputs, netUnreal: netUnreal, netStarts: netStarts, walkClips: walkClips, missedPoints: missedPoints, missedInputs: missedInputs, overInputs: overInputs, overEnds: overEnds, beginInputs: beginInputs, beginStarts: beginStarts, moreInputs: moreInputs, moreEnds: moreEnds, trimClips: trimClips, walkScores: walkScores, deadInputs: deadInputs, walkMoves: walkMoves, detectHits: detectHits, fillReturns: fillReturns, cutDead: cutDead, golfClips: golfClips, tennisClips: tennisClips, tennisShots: tennisShots, serveShots: serveShots, fmt: fmt, withServes: withServes, dropTaps: dropTaps, tapTimes: tapTimes, withFlights: withFlights, longServes: longServes, byNearServes: byNearServes, addNearServes: addNearServes, sideFaults: sideFaults, footFaults: footFaults, returnFaults: returnFaults, netDistance: netDistance, nearOnly: nearOnly, endsAtNet: endsAtNet, showEnds: showEnds, endsWhenQuiet: endsWhenQuiet, sameSpotFaults: sameSpotFaults, fromSecondServe: fromSecondServe, fastTaps: fastTaps, cutAtTaps: cutAtTaps, startsAtMove: startsAtMove, endsAtRhythm: endsAtRhythm, farWindows: farWindows, startsAtFarServe: startsAtFarServe, loneServes: loneServes, serveSide: serveSide, warmupEnd: warmupEnd, inMatch: inMatch, serveClips: serveClips, rallyFeatures: rallyFeatures, rallyExtra: rallyExtra, rallySegments: rallySegments, rallyClips: rallyClips, splitAtRest: splitAtRest, trimHeads: trimHeads, trimIdle: trimIdle, cutTails: cutTails, endsAfterBall: endsAfterBall, noCourtClips: noCourtClips, mixRally: mixRally, startsByHits: startsByHits, startsAtServe: startsAtServe, endsAtSilence: endsAtSilence, hiddenRallies: hiddenRallies, joinHidden: joinHidden, fillGaps: fillGaps, splitAtServe: splitAtServe, addReturns: addReturns, rallyScores: rallyScores, startsWhileHidden: startsWhileHidden, joinShort: joinShort, courtFlights: courtFlights,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Detect;
   else root.Detect = Detect;

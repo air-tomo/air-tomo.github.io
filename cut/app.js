@@ -874,7 +874,9 @@
       let j = i;
       while (j < C.length && !C[j].rally && (C[j].hits || 0) <= 2 && (j === i || C[j].start - C[j - 1].start <= 30)) j++;
       const run = C.slice(i, j);
-      if (run.length >= 5 && run.filter(function (c) { return c.hits === 1; }).length >= 4) {
+      // サーブ練習は 7〜10 秒おきに打つ。それより間が空くのは、打球音が小さくてラリーの打球を拾えていない試合
+      const gaps = run.slice(1).map(function (c, k) { return c.start - run[k].start; }).sort(function (a, b) { return a - b; });
+      if (run.length >= 5 && gaps[gaps.length >> 1] <= 12 && run.filter(function (c) { return c.hits === 1; }).length >= 4) {
         run.forEach(function (c) { c.on = false; c.practice = true; });
       }
       i = Math.max(j, i + 1);
@@ -1006,13 +1008,14 @@
 
   // 試合前のラリー練習（ウォームアップ）: 45 秒以上つづく打ち合い。試合のポイントは公開の試合 322 本で最長 38 秒だった
   function applyWarmup() {
-    state.clips.forEach(function (c) {
-      if (!c.fault && c.end - c.start >= 45 && (c.hits || 0) >= 20) { c.on = false; c.practice = true; c.practiceKind = 'ラリー練習（ウォームアップ）'; }
+    const real = state.mode === 'tennis' ? Detect.inMatch(state.clips, armsNow(), state.spots && nearNow().spots, courtRel()) : [];
+    state.clips.forEach(function (c, i) {
+      if (!c.fault && !real[i] && c.end - c.start >= 45 && (c.hits || 0) >= 20) { c.on = false; c.practice = true; c.practiceKind = 'ラリー練習（ウォームアップ）'; }
     });
     // 動画の頭から続く打ち合い（サーブで始まらない）
     if (state.mode !== 'tennis' || !state.arms || !state.fly || !state.courtPx) return;
     const end = Detect.warmupEnd(state.clips, armsNow(), state.fly, state.courtPx.map(function (p) { return [p[0] / 1920, p[1] / 1080]; }), state.prep.duration);
-    if (end) state.clips.forEach(function (c) {
+    if (end && !state.clips.some(function (c, i) { return real[i] && c.end <= end; })) state.clips.forEach(function (c) {
       if (!c.fault && c.end <= end) { c.on = false; c.practice = true; c.practiceKind = 'ラリー練習（ウォームアップ）'; }
     });
   }
