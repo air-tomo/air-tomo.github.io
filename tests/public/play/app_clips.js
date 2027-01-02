@@ -2,18 +2,22 @@
 // ios-scan で取った値に差し替えて、最後に残る区間を出す。アプリの規則を直したときに、前の結果と比べるための道具。
 //   DATA/v/<id>.mp4    動画（960x540・音つき）
 //   DATA/scan/<id>.json ios-scan の出力（tests/native/serves/main.swift … all）
+//   DATA/memo/<id>.json 取り出した値（自動で残る）。MEMO=1 で、映像を読まずにこれで計算し直す（1 本 1〜2 秒）。detect.js・app.js の規則やモデルを直したときに使う
 //   DATA/out/<id>.json  結果 { clips: [[始まり, 終わり]…], all, court, low, height }
+// 並べて動かすときは、先に 1 回だけ build.js を動かして NOBUILD=1 を付ける（www を同時に作り直すと壊れる）。
 // 奥のサーブ探し（farServes）と球の追跡は差し替えが無いので「失敗した」ことにする（アプリは無しで続ける）。
 const fs = require('fs'), path = require('path'), http = require('http');
 const { chromium } = require('playwright');
 const ROOT = path.resolve(__dirname, '../../..'), DATA = process.env.DATA || '/tmp/app_clips', WWW = path.join(ROOT, 'apps/cut-app/www');
-require('child_process').execFileSync('node', [path.join(ROOT, 'apps/cut-app/build.js')]);
-fs.mkdirSync(path.join(DATA, 'out'), { recursive: true });
+if (!process.env.NOBUILD) require('child_process').execFileSync('node', [path.join(ROOT, 'apps/cut-app/build.js')]);
+fs.mkdirSync(path.join(DATA, 'out'), { recursive: true }); fs.mkdirSync(path.join(DATA, 'memo'), { recursive: true });
+const KEEP = ['info', 'env', 'prep', 'motion', 'play', 'courtPx', 'courtLow', 'markCourt', 'serves', 'far', 'wsp', 'wspFps', 'fly', 'arms', 'move', 'spots', 'body', 'joints', 'extra', 'emptyCache'];
 function swap(s, a, b) { if (s.split(a).length !== 2) throw new Error('app.js の形が変わった: ' + a); return s.replace(a, function () { return b; }); }
 function appJs() {
   let s = fs.readFileSync(path.join(WWW, 'app.js'), 'utf8');
   s = swap(s, 'state.reader = MP4.fileReader(state.file);\n', "state.file.nativePath = '/x.mp4'; state.reader = MP4.fileReader(state.file);\n");
-  return swap(s, 'async function cutVideo(clips, suffix, keep) {', 'async function cutVideo(clips, suffix, keep) { window.__out = state; return new Promise(function () {});');
+  return swap(s, 'async function cutVideo(clips, suffix, keep) {', 'async function cutVideo(clips, suffix, keep) { window.__out = state; return new Promise(function () {});')
+    .replace('  function redetect() {', '  window.__redo = async function (v) { Object.assign(state, v); redetect(); await state.emptyJob; window.__out = state; };\n  function redetect() {');
 }
 const server = http.createServer(function (req, res) {
   const u = decodeURIComponent(req.url.split('?')[0]), p = path.join(WWW, u);
@@ -24,6 +28,9 @@ const server = http.createServer(function (req, res) {
   fs.createReadStream(p).pipe(res);
 }).listen(0);
 function stub(scan) {
+  // 型つきの配列も元の型のまま残す
+  window.__pack = function (o) { return JSON.stringify(o, function (k, v) { return ArrayBuffer.isView(v) ? { __t: v.constructor.name, a: Array.from(v) } : v; }); };
+  window.__unpack = function (t) { return JSON.parse(t, function (k, v) { return v && v.__t ? new window[v.__t](v.a) : v; }); };
   const off = function () { return Promise.reject(new Error('差し替えなし')); }, none = function () { return Promise.resolve({}); };
   const ball = { addListener: function () { return Promise.resolve({ remove: function () {} }); }, cancel: none, frames: off, track: off, render: off, farServes: off,
     serves: function () { return Promise.resolve({ t: scan.t, w: scan.wrist, fps: 8, fly: scan.flights, arms: scan.arms, move: scan.move, spots: scan.spots, body: scan.body, joints: scan.joints }); } };
@@ -43,14 +50,19 @@ function stub(scan) {
     await page.evaluate(function () { try { localStorage.clear(); } catch (e) { /* 使えなければそのまま */ } });
     await page.reload();
     await page.evaluate(function () { document.querySelector('button[data-mode="tennis"]').click(); });   // アプリでは隠れている
-    await page.setInputFiles(process.env.INPUT || '#file', path.join(DATA, 'v', id + '.mp4'));
-    await page.evaluate(function () { document.getElementById('loadBtn').click(); });
+    const memo = path.join(DATA, 'memo', id + '.json');
+    if (process.env.MEMO) await page.evaluate(function (t) { const v = window.__unpack(t); return window.__redo(v); }, fs.readFileSync(memo, 'utf8'));
+    else {
+      await page.setInputFiles('#file', path.join(DATA, 'v', id + '.mp4'));
+      await page.evaluate(function () { document.getElementById('loadBtn').click(); });
+    }
     await page.waitForFunction(function () { return window.__out || !document.getElementById('stepReview').hidden || !document.getElementById('error').hidden; }, null, { timeout: 1500000 });
+    if (!process.env.MEMO) fs.writeFileSync(memo, await page.evaluate(function (keep) { const o = {}; keep.forEach(function (k) { if (window.__out) o[k] = window.__out[k]; }); return window.__pack(o); }, KEEP));
     const r = await page.evaluate(function () {
       const s = window.__out;
       if (!s) return { clips: [], error: document.getElementById('error').hidden ? null : document.getElementById('error').textContent };
       const g = function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2)]; };
-      return { clips: s.clips.filter(function (c) { return c.on; }).map(g), off: s.clips.filter(function (c) { return !c.on; }).map(g), court: s.courtPx, low: s.courtLow, net: !!s.net, play: !!s.play,
+      return { clips: s.clips.filter(function (c) { return c.on; }).map(g), off: s.clips.filter(function (c) { return !c.on; }).map(function (c) { return g(c).concat(c.fault ? 'フォルト' : c.practice ? '練習' : c.dead ? 'プレーではない' : c.empty ? '人の動きなし' : 'その他', c.detail || ''); }), court: s.courtPx, low: s.courtLow, net: !!s.net, play: !!s.play,
         height: s.courtPx && window.Overlay && Overlay.cameraHeight ? Overlay.cameraHeight(s.courtPx) : null, 
         has: { extra: !!s.extra, motion: !!s.motion, far: !!(s.motion && s.motion.far), steps: s.motion && s.motion.steps ? s.motion.steps.length : 0, body: (s.body || []).length, wsp: (s.wsp || []).length, spots: (s.spots || []).length, move: (s.move || []).length, kind: s.cutKind, mode: s.mode, net: typeof RallyNet, playReason: s.playReason } };
     });
