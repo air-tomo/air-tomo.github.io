@@ -22,11 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: swiftc -O apps/cut-app/ios/App/App/FarServeScan.swift tests/native/farserves/main.swift -o "$RUNNER_TEMP/far"
+        run: |
+          swiftc -O apps/cut-app/ios/App/App/FarServeScan.swift tests/native/farserves/main.swift -o "$RUNNER_TEMP/far"
+          mkdir "$RUNNER_TEMP/o"; git fetch -q --depth 1 origin main; git show FETCH_HEAD:apps/cut-app/ios/App/App/FarServeScan.swift > "$RUNNER_TEMP/o/FarServeScan.swift"
+          swiftc -O "$RUNNER_TEMP/o/FarServeScan.swift" tests/native/farserves/main.swift -o "$RUNNER_TEMP/old"; sysctl -n hw.ncpu
       - name: Get the clip
         run: |
           python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" install -q imageio-ffmpeg   # brew の ffmpeg は Intel 機だと 40 分以上かかる
           F=$("$RUNNER_TEMP/v/bin/python" -c 'import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())')
           "$F" -nostdin -v error -y -ss ${{ inputs.t0 }} -t ${{ inputs.len }} -i "${{ inputs.url }}" -an -c:v libx264 -preset veryfast -crf 20 "$RUNNER_TEMP/w.mp4"
       - name: Scan
-        run: '"$RUNNER_TEMP/far" "$RUNNER_TEMP/w.mp4" "${{ inputs.court }}" "${{ inputs.windows }}" "${{ inputs.crops }}" ${{ inputs.trace }}'
+        run: for k in old far old far old far; do echo "版 $k"; "$RUNNER_TEMP/$k" "$RUNNER_TEMP/w.mp4" "${{ inputs.court }}" "${{ inputs.windows }}" "${{ inputs.crops }}"; done
