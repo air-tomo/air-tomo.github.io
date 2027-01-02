@@ -37,11 +37,10 @@ final class FarServeScan {
         let ay = max(0, fy - ah * 0.6), by = min(H, ay + ah)
         let area = CGRect(x: ax, y: ay, width: bx - ax, height: by - ay)
         let total = windows.reduce(0) { $0 + max(0, $1[1] - $1[0]) }
-        var done = 0.0, out: [[Double]] = []
-        let began = Date()
-        for win in windows where win.count == 2 && win[1] > win[0] {
-            if cancelled { return [] }
-            if Date().timeIntervalSince(began) > maxSec { break }
+        final class Part { var out: [[Double]] = []; var looked = 0, seen = 0 }
+        /// 1 つの区間を見る。ほかの区間の結果に左右されない
+        func look(_ win: [Double]) throws -> Part {
+            let part = Part()
             let reader = try AVAssetReader(asset: asset)
             reader.timeRange = CMTimeRange(start: CMTime(seconds: max(0, win[0]), preferredTimescale: 600), end: CMTime(seconds: win[1], preferredTimescale: 600))
             let o = AVAssetReaderTrackOutput(track: vt, outputSettings: [
@@ -49,33 +48,59 @@ final class FarServeScan {
                 kCVPixelBufferWidthKey as String: Int(W), kCVPixelBufferHeightKey as String: Int(H)])
             o.alwaysCopiesSampleData = false
             reader.add(o)
-            guard reader.startReading() else { continue }
+            guard reader.startReading() else { return part }
             let flip = vt.preferredTransform.a < 0     // 180 度回して撮った動画
             var F: [Frame?] = [], next = max(0, win[0]), k = 0
             var box: CGRect? = nil, boxT = -9.0
             while let sb = o.copyNextSampleBuffer() {
-                if cancelled { reader.cancelReading(); return [] }
+                if cancelled { reader.cancelReading(); return part }
                 let t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb))
                 if t + 1e-6 < next { continue }
                 next += 1 / fps
                 while next <= t { F.append(nil); next += 1 / fps }
                 guard let pb = CMSampleBufferGetImageBuffer(sb) else { F.append(nil); continue }
-                looked += 1
+                part.looked += 1
                 autoreleasepool {
                     var im = CIImage(cvPixelBuffer: pb)
                     if flip { im = im.oriented(.down) }
                     if k % 2 == 0, let b = person(im, area, H: H, xl: xl, xr: xr, fy: fy, ph: ph, last: t - boxT <= 1.5 ? box : nil) { box = b; boxT = t }
                     k += 1
                     if let tr = trace, let b = box { tr(String(format: "%.2f 枠 %.0f,%.0f %.0fx%.0f 古さ %.2f", t, b.minX, b.minY, b.width, b.height, t - boxT)) }
-                    if let b = box, t - boxT <= 1.5, let f = pose(im, b, H: H, ph: ph, t: t) { seen += 1; F.append(f) } else { F.append(nil) }
+                    if let b = box, t - boxT <= 1.5, let f = pose(im, b, H: H, ph: ph, t: t) { part.seen += 1; F.append(f) } else { F.append(nil) }
                 }
             }
-            out += FarServeScan.arms(F, fps: fps, H: H)
+            part.out = FarServeScan.arms(F, fps: fps, H: H)
             if trace != nil { for u in [0.05, 0.1] { trace?("  しきい値 \(u): " + FarServeScan.arms(F, fps: fps, H: H, minUp: u).map { String(format: "%.2f/%.0f/%.2f", $0[0], $0[2], $0[3]) }.joined(separator: " ")) } }
-            done += win[1] - win[0]
-            if total > 0 { progress?(min(1, done / total)) }
+            return part
         }
-        return out
+        // 区間どうしは別々に見られるので、2 つずつ同時に進める（動画を読む・切り出す・体の向きを見るが重なって、待ち時間が減る）。
+        // 並びは区間の順のまま。様子を書き出すときは 1 つずつ
+        let wins = windows.filter { $0.count == 2 && $0[1] > $0[0] }
+        var parts = [Part?](repeating: nil, count: wins.count), failed: Error? = nil, next = 0, done = 0.0
+        let lock = NSLock(), began = Date()
+        DispatchQueue.concurrentPerform(iterations: trace == nil ? 2 : 1) { _ in
+            while true {
+                lock.lock()
+                let k = next
+                next += 1
+                let stop = k >= wins.count || failed != nil || cancelled || Date().timeIntervalSince(began) > maxSec
+                lock.unlock()
+                if stop { return }
+                do {
+                    let p = try autoreleasepool { try look(wins[k]) }
+                    lock.lock()
+                    parts[k] = p
+                    done += wins[k][1] - wins[k][0]
+                    let r = total > 0 ? min(1, done / total) : 1
+                    lock.unlock()
+                    progress?(r)
+                } catch { lock.lock(); failed = error; lock.unlock() }
+            }
+        }
+        if let e = failed { throw e }
+        if cancelled { return [] }
+        for p in parts { looked += p?.looked ?? 0; seen += p?.seen ?? 0 }
+        return parts.flatMap { $0?.out ?? [] }
     }
 
     private func cut(_ im: CIImage, _ r: CGRect, H: Double, to width: Double) -> CGImage? {
