@@ -171,33 +171,26 @@
   });
   setDoubles(state.settings.tennis.doubles, true);
 
-  // 動画を選ぶ: テニスでは最初に撮り方ガイドを出す（「次からは表示しない」まで）。
+  // 動画を選ぶ: テニスでは最初に「精度を上げる方法」を出す（「次からは表示しない」まで）。
   // アプリ（apps/cut-app/native.js）は NativePick で写真ライブラリから変換なしで受け取る
   function pickVideo() {
     if (window.NativePick) window.NativePick();
     else $('file').click();
   }
   function startPick() {
-    if (state.mode === 'tennis' && !load('cut.guideSeen')) showGuide(true);
+    if (state.mode === 'tennis' && !load('cut.guideSeen')) $('guide').hidden = false;
     else pickVideo();
-  }
-  function showGuide(thenPick) {
-    state.guidePick = thenPick;
-    $('guidePick').textContent = thenPick ? '動画を選ぶ' : 'わかった';
-    $('guide').hidden = false;
   }
   function closeGuide() {
     if ($('guideSkip').checked) save('cut.guideSeen', true);
     $('guide').hidden = true;
   }
   $('fileLabel').addEventListener('click', startPick);
-  $('guideLink').addEventListener('click', function () { showGuide(false); });
-  $('guidePick').addEventListener('click', function () { const p = state.guidePick; closeGuide(); if (p) pickVideo(); });
+  $('guidePick').addEventListener('click', function () { closeGuide(); pickVideo(); });
   $('guideClose').addEventListener('click', closeGuide);
   $('guide').addEventListener('click', function (e) { if (e.target === $('guide')) closeGuide(); });
   // 下の「＋」: 動画を選ぶ画面に移って、そのまま選択を始める
   $('heroStart').addEventListener('click', function () { $('addBtn').click(); });
-  $('heroGuide').addEventListener('click', function () { showGuide(false); });
   $('addBtn').addEventListener('click', function () { state.reopen = null; setPickKind('points'); setDoubles((load(SETTINGS_KEY + 'tennis') || {}).doubles, true); show('stepSelect'); startPick(); });
   $('tabHome').addEventListener('click', function () { show('stepHome'); });
   $('tabFriends').addEventListener('click', function () { show('stepFriends'); });

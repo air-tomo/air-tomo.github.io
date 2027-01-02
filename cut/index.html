@@ -459,7 +459,6 @@
         <h2 class="hero-title" id="heroTitle">プレーを<br>撮って残す。</h2>
         <p class="hero-sub">試合の動画から、ポイントだけをつなぎます。</p>
         <button type="button" class="primary" id="heroStart">試合動画を選ぶ</button>
-        <button type="button" class="secondary" id="heroGuide">撮り方を見る</button>
       </div>
     </div>
     <div id="homeLog" hidden>
@@ -506,7 +505,6 @@
       <button type="button" class="file-btn" id="fileLabel">動画を選ぶ</button>
       <!-- QuickTime を明示すると、iPhone が選んだ動画を変換せずに渡しやすい -->
       <input type="file" id="file" accept="video/quicktime,video/mp4,video/x-m4v,video/*,.mov,.mp4,.m4v">
-      <button type="button" class="link tennis-only" id="guideLink">撮り方を見る</button>
       <p class="hint">動画は端末の外に送りません。</p>
       <p class="hint web-only">長い動画は、先に「"ファイル"に保存」してから選ぶと早く始まります。</p>
     </div>
@@ -526,10 +524,10 @@
     <button type="button" class="primary" id="loadBtn" disabled>ハイライトを作る</button>
   </section>
 
-<!-- 撮り方ガイド（テニス・動画を選ぶ前） -->
+<!-- 精度を上げる方法（テニス・動画を選ぶ前） -->
   <div class="sheet-back" id="guide" hidden>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
-      <h2 id="guideTitle">撮り方</h2>
+      <h2 id="guideTitle">精度を上げる方法</h2>
       <div class="guide-art">
         <figure>
           <svg viewBox="0 0 200 120" role="img" aria-label="横から見た図: コートの後ろ、高さ 1.8m 以上にスマホを固定">
