@@ -76,6 +76,14 @@ check('warm-up before the match is found', we >= 200 && we <= 300, we);
 check('serves in the first minutes: not a warm-up', D.warmupEnd(wc, wc.map((c) => [c.start + 1, c.start + 1.4, 1]), wf, court, 1200) === 0, 0);
 check('match from the start: nothing removed', D.warmupEnd(wc.slice(7), wa, wf.slice(75), court, 1200) === 0, 0);
 check('practice video: nothing removed', D.warmupEnd(wc, [], wf, court, 400) === 0, 0);
+{ // モデルの計算: WebAssembly でも、JavaScript だけで計算しても同じ値になる
+  const r = (n) => Float32Array.from({ length: n }, (x, i) => Math.sin(i * 12.9898) * 2), far = [];
+  [[7, 5, 1, 1, 613], [8, 6, 3, 4, 300], [6, 7, 5, 16, 1037], [4, 3, 5, 2, 9]].forEach(([n, m, K, d, T]) => {
+    const v = [r(n * m * K), r(n), r(m * T), n, m, K, d, T], f = D.convFast(...v), p = D.convPlain(...v);
+    far.push(f && f.length === p.length ? Math.max(...p.map((x, i) => Math.abs(x - f[i]))) : 9);
+  });
+  check('fast convolution gives the same values', Math.max(...far) < 2e-5, far.join(' '));
+}
 { // 練習とみなして外す前に、試合の途中かを見る: 相手のサーブを受けて左右交互に立つ・手前のサーブで始まる
   const cs = [0, 30, 60, 100].map((t) => ({ start: t, end: t + 8 })), L = [court[0][0] + 0.05, court[0][1]], R = [court[1][0] - 0.05, court[1][1]];
   const stand = (f) => { const o = []; cs.forEach((c, k) => { for (let i = 0; i < 8; i++) { const q = f(k); o[c.start * 2 + i] = [q[0] * 16 / 9, q[1], 0.3]; } }); return Array.from(o, (x) => x || null); };

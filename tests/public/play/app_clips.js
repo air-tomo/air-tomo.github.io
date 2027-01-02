@@ -62,7 +62,7 @@ function stub(scan) {
       const s = window.__out;
       if (!s) return { clips: [], error: document.getElementById('error').hidden ? null : document.getElementById('error').textContent };
       const g = function (c) { return [+c.start.toFixed(2), +c.end.toFixed(2)]; };
-      return { clips: s.clips.filter(function (c) { return c.on; }).map(g), off: s.clips.filter(function (c) { return !c.on; }).map(function (c) { return g(c).concat(c.fault ? 'フォルト' : c.practice ? '練習' : c.dead ? 'プレーではない' : c.empty ? '人の動きなし' : 'その他', c.detail || ''); }), court: s.courtPx, low: s.courtLow, net: !!s.net, play: !!s.play,
+      return { clips: s.clips.filter(function (c) { return c.on; }).map(g), off: s.clips.filter(function (c) { return !c.on; }).map(function (c) { return g(c).concat(c.fault ? 'フォルト' : c.practice ? '練習' : c.dead ? 'プレーではない' : c.empty ? '人の動きなし' : 'その他', c.detail || ''); }), took: s.took && s.took.parts, court: s.courtPx, low: s.courtLow, net: !!s.net, play: !!s.play,
         height: s.courtPx && window.Overlay && Overlay.cameraHeight ? Overlay.cameraHeight(s.courtPx) : null, 
         has: { extra: !!s.extra, motion: !!s.motion, far: !!(s.motion && s.motion.far), steps: s.motion && s.motion.steps ? s.motion.steps.length : 0, body: (s.body || []).length, wsp: (s.wsp || []).length, spots: (s.spots || []).length, move: (s.move || []).length, kind: s.cutKind, mode: s.mode, net: typeof RallyNet, playReason: s.playReason } };
     });
